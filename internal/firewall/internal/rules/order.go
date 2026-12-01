@@ -17,26 +17,56 @@ func PrintRuleOrder(rules []Rule, selected string) {
 		fmt.Println("暂无附加规则")
 		return
 	}
-	fmt.Println(ui.InfoText("   " + ui.TableCell("顺序", 6) + ui.TableCell("规则 ID", 11) + ui.TableCell("IP 版本", 12) + ui.TableCell("协议", 10) + ui.TableCell("来源", 43) + "端口"))
+	requiredHeadings := []string{"顺序", "规则 ID", "IP 版本", "协议", "动作", "来源", "目标", "目标端口"}
+	headings := append(requiredHeadings, "来源端口", "来源网卡", "目标网卡")
+	widths := make([]int, len(headings))
+	visible := make([]bool, len(headings))
+	for i, heading := range headings {
+		widths[i] = ui.DisplayWidth(heading)
+		visible[i] = i < len(requiredHeadings)
+	}
+	rows := make([][]string, 0, len(rules))
 	for index, rule := range rules {
-		source, ports := rule.SourceLabel(), rule.Ports
+		source, destination, ports := rule.SourceLabel(), rule.destinationLabel(), rule.Ports
 		if rule.Kind == "port" {
 			source = "任意来源（旧规则）"
 		}
-		if rule.Kind == "rule" {
-			source = rule.MatchLabel()
+		if destination == "" {
+			destination = "任意"
 		}
+		action := "放行"
 		if rule.Verdict == "drop" {
-			source = "拒绝 " + source
+			action = "拒绝"
 		}
 		if ports == "" {
 			ports = "全部端口"
 		}
+		row := []string{
+			strconv.Itoa(index + 1), rule.ID, rule.FamilyLabel(), configuration.ProtocolLabel(rule.Protocol),
+			action, source, destination, ports, rule.Sport, rule.Iif, rule.Oif,
+		}
+		for i, cell := range row {
+			widths[i] = max(widths[i], ui.DisplayWidth(cell))
+			visible[i] = visible[i] || cell != ""
+		}
+		rows = append(rows, row)
+	}
+	formatRow := func(cells []string) string {
+		var row strings.Builder
+		for i, cell := range cells {
+			if visible[i] {
+				row.WriteString(ui.TableCell(cell, widths[i]+2))
+			}
+		}
+		return strings.TrimRight(row.String(), " ")
+	}
+	fmt.Println(ui.InfoText("   " + formatRow(headings)))
+	for index, row := range rows {
 		prefix := "   "
-		if rule.ID == selected {
+		if rules[index].ID == selected {
 			prefix = ui.PrimaryText(" > ")
 		}
-		fmt.Println(prefix + ui.TableCell(strconv.Itoa(index+1), 6) + ui.TableCell(rule.ID, 11) + ui.TableCell(rule.FamilyLabel(), 12) + ui.TableCell(configuration.ProtocolLabel(rule.Protocol), 10) + ui.TableCell(source, 43) + " " + ports)
+		fmt.Println(prefix + formatRow(row))
 	}
 }
 

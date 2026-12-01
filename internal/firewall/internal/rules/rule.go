@@ -301,16 +301,31 @@ func (rule Rule) MatchLabel() string {
 	if rule.Source != "" || rule.SourceIPv6 != "" {
 		parts = append(parts, "来源 "+rule.SourceLabel())
 	}
-	if rule.Dest != "" || rule.DestIPv6 != "" {
-		dest := rule.Dest
-		if rule.DestIPv6 != "" {
-			if dest != "" {
-				dest += " / "
-			}
-			dest += rule.DestIPv6
-		}
+	if dest := rule.destinationLabel(); dest != "" {
 		parts = append(parts, "目标 "+dest)
 	}
+	parts = append(parts, rule.otherMatchConditions()...)
+	if rule.Ports != "" {
+		parts = append(parts, "端口 "+rule.Ports)
+	}
+	if len(parts) == 0 {
+		return "未限制"
+	}
+	return strings.Join(parts, " ")
+}
+
+func (rule Rule) destinationLabel() string {
+	if rule.Dest == "" {
+		return rule.DestIPv6
+	}
+	if rule.DestIPv6 == "" {
+		return rule.Dest
+	}
+	return rule.Dest + " / " + rule.DestIPv6
+}
+
+func (rule Rule) otherMatchConditions() []string {
+	var parts []string
 	if rule.Iif != "" {
 		parts = append(parts, "入 "+rule.Iif)
 	}
@@ -320,13 +335,7 @@ func (rule Rule) MatchLabel() string {
 	if rule.Sport != "" {
 		parts = append(parts, "源端口 "+rule.Sport)
 	}
-	if rule.Ports != "" {
-		parts = append(parts, "端口 "+rule.Ports)
-	}
-	if len(parts) == 0 {
-		return "未限制"
-	}
-	return strings.Join(parts, " ")
+	return parts
 }
 
 func (rule Rule) NftLines() []string {

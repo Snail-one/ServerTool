@@ -271,6 +271,34 @@ func TestEditDualStackSourcesToOneVersionKeepsTheChosenAddress(t *testing.T) {
 	}
 }
 
+func TestRuleOrderDisplaysMatchFieldsInSeparateColumns(t *testing.T) {
+	rule := rulespkg.Rule{
+		ID: "6d01f740", Kind: "rule", Family: "ipv4", Protocol: "tcp",
+		Source: "172.16.0.0/12", Dest: "192.168.31.108", Sport: "8443", Ports: "443, 8000-8100",
+		Iif: "eth0", Oif: "br-lan",
+	}
+	output := testenv.CaptureOutput(t, func() { rulespkg.PrintRuleOrder([]rulespkg.Rule{rule}, "") })
+	lines := strings.Split(strings.Trim(output, "\n"), "\n")
+	if len(lines) != 2 || strings.Count(output, rule.Ports) != 1 {
+		t.Fatalf("incorrect rule table:\n%s", output)
+	}
+	for _, column := range []struct{ heading, value string }{
+		{"来源", rule.Source}, {"目标", rule.Dest}, {"目标端口", rule.Ports},
+		{"来源端口", rule.Sport}, {"来源网卡", rule.Iif}, {"目标网卡", rule.Oif},
+	} {
+		headingStart := strings.Index(lines[0], column.heading)
+		valueStart := strings.Index(lines[1], column.value)
+		if headingStart < 0 || valueStart < 0 || ui.DisplayWidth(lines[0][:headingStart]) != ui.DisplayWidth(lines[1][:valueStart]) {
+			t.Fatalf("column %s is missing or misaligned:\n%s", column.heading, output)
+		}
+	}
+	rule.Sport, rule.Iif = "", ""
+	output = testenv.CaptureOutput(t, func() { rulespkg.PrintRuleOrder([]rulespkg.Rule{rule}, "") })
+	if strings.Contains(output, "来源端口") || strings.Contains(output, "来源网卡") || !strings.Contains(output, "目标网卡") {
+		t.Fatalf("incorrect optional columns:\n%s", output)
+	}
+}
+
 func TestDualStackSourceRuleIsSavedMovedQueriedAndDeletedAsOneID(t *testing.T) {
 	env := testenv.New(t)
 	other := rulespkg.Rule{ID: "aaaaaaaa", Kind: "port", Family: "ipv4", Ports: "53", Protocol: "udp"}

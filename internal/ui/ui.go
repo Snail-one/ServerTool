@@ -680,6 +680,11 @@ func TableCell(text string, width int) string {
 	return text + strings.Repeat(" ", padding)
 }
 
+// DisplayWidth returns the number of terminal columns occupied by text.
+func DisplayWidth(text string) int {
+	return displayWidth(text)
+}
+
 // StatusBadge colors report states consistently by their meaning.
 func StatusBadge(text string) string {
 	color := yellow
