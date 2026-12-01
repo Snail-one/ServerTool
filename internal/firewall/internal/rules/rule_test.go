@@ -124,6 +124,26 @@ func TestNormalizedDuplicatesAreRejectedButOverlappingRulesStayIndependent(t *te
 	}
 }
 
+func TestRulePortRelationsRespectGapsInBothFields(t *testing.T) {
+	base := rulespkg.Rule{Sport: "1000, 2000", Ports: "80, 443, 8000-8100", Protocol: "tcp"}
+	for _, tc := range []struct {
+		source, destination string
+		overlaps, covers    bool
+	}{
+		{"1000", "443, 8000-8005", true, true},
+		{"1000-2000", "443", true, false},
+		{"1000", "80-443", true, false},
+		{"1500", "443", false, false},
+		{"1000", "808", false, false},
+		{"", "", true, false},
+	} {
+		other := rulespkg.Rule{Sport: tc.source, Ports: tc.destination, Protocol: "tcp"}
+		if overlap, cover := base.Overlaps(other), base.Covers(other); overlap != tc.overlaps || cover != tc.covers {
+			t.Errorf("source %q, destination %q: overlaps=%v covers=%v", tc.source, tc.destination, overlap, cover)
+		}
+	}
+}
+
 func TestFullRuleDropsAtTheFrontAndLegacyLinesStayUnchanged(t *testing.T) {
 	legacy, err := rulespkg.NormalizeAllowRule(rulespkg.Rule{ID: "aaaaaaaa", Kind: "source_port", Source: "192.168.1.10", Ports: "443", Protocol: "tcp"})
 	if err != nil {
@@ -143,12 +163,12 @@ func TestFullRuleDropsAtTheFrontAndLegacyLinesStayUnchanged(t *testing.T) {
 	}
 	drop, err := rulespkg.NormalizeAllowRule(rulespkg.Rule{
 		ID: "dddddddd", Family: "ipv4", Verdict: "drop", Source: "203.0.113.10", Dest: "192.0.2.20",
-		Iif: "eth0", Oif: "br-*", Sport: "40000-40010", Ports: "3000", Protocol: "tcp",
+		Iif: "eth0", Oif: "br-*", Sport: "41000,40000-40010", Ports: "3000, 443", Protocol: "tcp",
 	})
 	if err != nil || drop.Kind != "rule" {
 		t.Fatalf("drop rule was not accepted: %+v %v", drop, err)
 	}
-	wantDrop := `iifname "eth0" oifname "br-*" ip saddr 203.0.113.10 ip daddr 192.0.2.20 tcp sport 40000-40010 tcp dport 3000 counter drop comment "snail-rule:dddddddd"`
+	wantDrop := `iifname "eth0" oifname "br-*" ip saddr 203.0.113.10 ip daddr 192.0.2.20 tcp sport { 40000-40010, 41000 } tcp dport { 443, 3000 } counter drop comment "snail-rule:dddddddd"`
 	if got := strings.Join(drop.NftLines(), "\n"); got != wantDrop || strings.Contains(got, dockermark.MarkExpression) {
 		t.Fatalf("drop line = %s", got)
 	}

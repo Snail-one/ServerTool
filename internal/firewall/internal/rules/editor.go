@@ -187,7 +187,7 @@ func askOptionalPorts(view *ui.UI, current, label string) (string, error) {
 		if value == "" {
 			return current, nil
 		}
-		ports, _, _, err := configuration.ParsePortRange(value)
+		ports, err := NormalizeOptionalPorts(value)
 		if err != nil {
 			log.Warn(err)
 			continue
@@ -322,7 +322,7 @@ func (session Session) AskAllowRule(view *ui.UI, current Rule) (Rule, error) {
 		}},
 		ui.PromptStep{Enabled: func() bool { return rule.Kind != "port" }, Run: func() error {
 			session.sourceRulePage("填写来源端口", rule)
-			ui.PrintField("说明", "回车跳过。输入 - 清除。例如 443 或 8000-8100")
+			ui.PrintField("说明", "多个端口或范围用逗号分隔，例如 80,443,8000-8100。回车跳过，输入 - 清除")
 			ui.MenuExit("0/q", "返回上一步")
 			value, err := askOptionalPorts(view, current.Sport, "来源端口")
 			if err == nil {
@@ -332,7 +332,7 @@ func (session Session) AskAllowRule(view *ui.UI, current Rule) (Rule, error) {
 		}},
 		ui.PromptStep{Enabled: func() bool { return rule.Kind != "port" }, Run: func() error {
 			session.sourceRulePage("填写目标端口", rule)
-			ui.PrintField("说明", "回车跳过。输入 - 清除。空着表示全部目标端口")
+			ui.PrintField("说明", "多个端口或范围用逗号分隔，例如 80,443,8000-8100。空着表示全部目标端口，输入 - 清除")
 			ui.MenuExit("0/q", "返回上一步")
 			value, err := askOptionalPorts(view, current.Ports, "目标端口")
 			if err == nil {
@@ -508,11 +508,10 @@ func (session Session) QueryRulesByPort(view *ui.UI, rules []Rule) ([]Rule, erro
 	if err != nil {
 		return nil, err
 	}
-	_, start, end, _ := configuration.ParsePortRange(ports)
+	query := matchPortIntervals(ports)
 	var matches []Rule
 	for _, rule := range rules {
-		a, b := rule.PortBounds()
-		if a <= end && start <= b {
+		if len(configuration.IntersectPorts(matchPortIntervals(rule.Ports), query)) > 0 {
 			matches = append(matches, rule)
 		}
 	}

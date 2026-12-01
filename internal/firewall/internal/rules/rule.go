@@ -109,18 +109,15 @@ func NormalizeAllowRule(rule Rule) (Rule, error) {
 	default:
 		return rule, fmt.Errorf("规则类型无效")
 	}
-	if rule.Kind != "source" && rule.Kind != "rule" {
+	if rule.Kind == "port" {
 		rule.Ports, _, _, err = configuration.ParsePortRange(rule.Ports)
-		if err != nil {
-			return rule, err
-		}
 	} else if rule.Ports != "" {
-		rule.Ports, _, _, err = configuration.ParsePortRange(rule.Ports)
-		if err != nil {
-			return rule, err
+		rule.Ports, err = NormalizeOptionalPorts(rule.Ports)
+		if err == nil && rule.Ports == "" {
+			return rule, fmt.Errorf("端口必须在 1-65535 之间")
 		}
 	}
-	return rule, nil
+	return rule, err
 }
 
 func normalizeAddressPair(family, v4, v6, label string) (string, string, error) {
@@ -169,11 +166,8 @@ func normalizeAddressPair(family, v4, v6, label string) (string, string, error) 
 }
 
 func NormalizeOptionalPorts(raw string) (string, error) {
-	if strings.TrimSpace(raw) == "" {
-		return "", nil
-	}
-	ports, _, _, err := configuration.ParsePortRange(raw)
-	return ports, err
+	ports, err := configuration.ParsePorts(raw)
+	return configuration.PortsText(ports), err
 }
 
 func (rule *Rule) finalizeKind() {
@@ -360,7 +354,7 @@ func (rule Rule) NftLines() []string {
 			}
 			match := "meta l4proto " + protocol
 			if rule.Ports != "" {
-				match = protocol + " dport " + rule.Ports
+				match = protocol + " dport " + nftPortMatch(rule.Ports)
 			}
 			result = append(result, prefix+match+` counter accept comment "snail-rule:`+rule.ID+`"`)
 		}
@@ -414,10 +408,10 @@ func (rule Rule) fullLines() []string {
 			}
 			var matches []string
 			if rule.Sport != "" {
-				matches = append(matches, protocol+" sport "+rule.Sport)
+				matches = append(matches, protocol+" sport "+nftPortMatch(rule.Sport))
 			}
 			if rule.Ports != "" {
-				matches = append(matches, protocol+" dport "+rule.Ports)
+				matches = append(matches, protocol+" dport "+nftPortMatch(rule.Ports))
 			}
 			l4 := "meta l4proto " + protocol
 			if len(matches) > 0 {
@@ -440,12 +434,19 @@ func addressHead(family, source, dest string) string {
 	return head
 }
 
-func (rule Rule) PortBounds() (int, int) {
-	if rule.Ports == "" {
-		return 1, 65535
+func nftPortMatch(ports string) string {
+	if strings.Contains(ports, ",") {
+		return "{ " + ports + " }"
 	}
-	_, start, end, _ := configuration.ParsePortRange(rule.Ports)
-	return start, end
+	return ports
+}
+
+func matchPortIntervals(ports string) configuration.PortIntervals {
+	if ports == "" {
+		return configuration.AllPorts()
+	}
+	intervals, _ := configuration.ParsePorts(ports)
+	return intervals
 }
 
 func (rule Rule) Covers(other Rule) bool {
@@ -463,11 +464,8 @@ func (rule Rule) Covers(other Rule) bool {
 	if !textCovers(rule.Iif, other.Iif) || !textCovers(rule.Oif, other.Oif) {
 		return false
 	}
-	a, b := rule.PortBounds()
-	c, d := other.PortBounds()
-	e, f := rule.sportBounds()
-	g, h := other.sportBounds()
-	return a <= c && b >= d && e <= g && f >= h
+	return len(configuration.SubtractPorts(matchPortIntervals(other.Ports), matchPortIntervals(rule.Ports))) == 0 &&
+		len(configuration.SubtractPorts(matchPortIntervals(other.Sport), matchPortIntervals(rule.Sport))) == 0
 }
 
 func (rule Rule) destForFamily(family int) string {
@@ -475,14 +473,6 @@ func (rule Rule) destForFamily(family int) string {
 		return rule.DestIPv6
 	}
 	return rule.Dest
-}
-
-func (rule Rule) sportBounds() (int, int) {
-	if rule.Sport == "" {
-		return 1, 65535
-	}
-	_, start, end, _ := configuration.ParsePortRange(rule.Sport)
-	return start, end
 }
 
 func prefixCovers(general, specific string) bool {
@@ -516,11 +506,8 @@ func (rule Rule) Overlaps(other Rule) bool {
 	if !familiesOverlap || !textOverlaps(rule.Iif, other.Iif) || !textOverlaps(rule.Oif, other.Oif) {
 		return false
 	}
-	a, b := rule.PortBounds()
-	c, d := other.PortBounds()
-	e, f := rule.sportBounds()
-	g, h := other.sportBounds()
-	return a <= d && c <= b && e <= h && g <= f
+	return len(configuration.IntersectPorts(matchPortIntervals(rule.Ports), matchPortIntervals(other.Ports))) > 0 &&
+		len(configuration.IntersectPorts(matchPortIntervals(rule.Sport), matchPortIntervals(other.Sport))) > 0
 }
 
 func prefixOverlaps(left, right string) bool {

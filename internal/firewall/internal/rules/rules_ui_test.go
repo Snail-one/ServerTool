@@ -18,11 +18,11 @@ func TestRuleManagerAddsSourceExceptionForBothProtocols(t *testing.T) {
 	env.RuleConfig(t, nil)
 	calls := env.AcceptRuleCommands(t)
 	// Unified draft -> source exceptions -> add -> both IP versions and protocols.
-	if err := env.AccessPolicy().Run(testenv.Input(t, "5\nn\n\n3\n192.168.1.0/24\nfd12::/48\n\n\n\n\n8000-8100\n3\n\nq\ns\n\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
+	if err := env.AccessPolicy().Run(testenv.Input(t, "5\nn\n\n3\n192.168.1.0/24\nfd12::/48\n\n\n\n\n8000-8100，443,8005\n3\n\nq\ns\n\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
 		t.Fatal(err)
 	}
 	rules, err := rulespkg.ManagedRules(storage.ReadFileString(env.ConfigPath))
-	if err != nil || len(rules) != 1 || rules[0].Kind != "source_port" || rules[0].Family != "both" || rules[0].Ports != "8000-8100" || rules[0].Protocol != "both" {
+	if err != nil || len(rules) != 1 || rules[0].Kind != "source_port" || rules[0].Family != "both" || rules[0].Ports != "443, 8000-8100" || rules[0].Protocol != "both" {
 		t.Fatalf("incorrect saved rule: %v %v", rules, err)
 	}
 	if !reflect.DeepEqual(*calls, []string{"check", "load"}) {
@@ -34,11 +34,11 @@ func TestEditRuleKeepsIDAndCanonicalizesCIDR(t *testing.T) {
 	env := testenv.New(t)
 	initial := []rulespkg.Rule{{ID: "aaaaaaaa", Kind: "source_port", Source: "192.168.1.0/24", Ports: "443", Protocol: "tcp"}}
 	version := env.RuleConfig(t, initial)
-	rules, err := env.AccessPolicy().ChangeAllowRuleDraft(testenv.Input(t, "\n\n192.168.1.1/16\n\n\n\n\n21069\n3\n"), initial, "aaaaaaaa")
+	rules, err := env.AccessPolicy().ChangeAllowRuleDraft(testenv.Input(t, "\n\n192.168.1.1/16\n\n\n\n8100-8200,8000\n21069,443\n3\n"), initial, "aaaaaaaa")
 	if storage.ReadFileString(env.ConfigPath) != string(version.Content) {
 		t.Fatal("editing a draft wrote the configuration")
 	}
-	want := []rulespkg.Rule{{ID: "aaaaaaaa", Kind: "source_port", Family: "ipv4", Source: "192.168.0.0/16", Ports: "21069", Protocol: "both"}}
+	want := []rulespkg.Rule{{ID: "aaaaaaaa", Kind: "rule", Family: "ipv4", Source: "192.168.0.0/16", Sport: "8000, 8100-8200", Ports: "443, 21069", Protocol: "both"}}
 	if err != nil || !reflect.DeepEqual(rules, want) {
 		t.Fatalf("editing changed ID or failed to normalize: %v %v", rules, err)
 	}
@@ -87,9 +87,9 @@ func TestChooseRuleAcceptsNumbersAndPrefersFullNumericIDs(t *testing.T) {
 func TestDeleteByNumberUsesTheDisplayedFilteredList(t *testing.T) {
 	env := testenv.New(t)
 	rules := []rulespkg.Rule{
-		{ID: "aaaaaaaa", Kind: "port", Ports: "443", Protocol: "tcp"},
-		{ID: "bbbbbbbb", Kind: "port", Ports: "8080", Protocol: "tcp"},
-		{ID: "cccccccc", Kind: "port", Ports: "443", Protocol: "udp"},
+		{ID: "aaaaaaaa", Kind: "rule", Ports: "443, 8000-8100", Protocol: "tcp"},
+		{ID: "bbbbbbbb", Kind: "rule", Ports: "80, 8080", Protocol: "tcp"},
+		{ID: "cccccccc", Kind: "rule", Ports: "80, 443", Protocol: "udp"},
 	}
 	version := env.RuleConfig(t, rules)
 	// The second matching row is rule C, which was third in the full list.
