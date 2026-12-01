@@ -85,11 +85,8 @@ func TestForwardSourceRulesDoNotChangeAccessRules(t *testing.T) {
 	if err != nil || len(accessPorts) != 0 {
 		t.Fatalf("access rules changed: %+v %v", accessPorts, err)
 	}
-	if _, err := rulespkg.ChangePolicyValue(forward.Lists[8], "172.16.0.0/12, 192.168.0.0/16", "reset", "", -1); err != nil {
-		t.Fatal(err)
-	}
-	reset, err := rulespkg.ChangePolicyValue(forward.Lists[8], "10.1.0.0/16", "reset", "", -1)
-	if err != nil || reset != forward.Lists[8].Defaults {
+	reset, err := rulespkg.ChangePolicyValue(forward.Lists[8], "172.16.0.0/12, 192.168.0.0/16", "reset", "", -1)
+	if err != nil || reset != "192.168.0.0/16" {
 		t.Fatalf("forward range reset = %q, err=%v", reset, err)
 	}
 }

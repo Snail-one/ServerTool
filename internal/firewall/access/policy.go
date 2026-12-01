@@ -17,7 +17,7 @@ func inputPolicyLists() []rules.PolicyList {
 		}
 	}
 	return append(lists,
-		rules.PolicyList{Name: "snail_private_ipv4", Label: "IPv4 内网范围", Family: 4, Defaults: "172.16.0.0/12, 192.168.0.0/16"},
+		rules.PolicyList{Name: "snail_private_ipv4", Label: "IPv4 内网范围", Family: 4, Defaults: "192.168.0.0/16"},
 		rules.PolicyList{Name: "snail_private_ipv6", Label: "IPv6 内网范围", Family: 6, Defaults: "fc00::/7, fe80::/10"},
 	)
 }
