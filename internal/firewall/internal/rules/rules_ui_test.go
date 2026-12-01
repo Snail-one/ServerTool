@@ -18,8 +18,13 @@ func TestRuleManagerAddsSourceExceptionForBothProtocols(t *testing.T) {
 	env.RuleConfig(t, nil)
 	calls := env.AcceptRuleCommands(t)
 	// Unified draft -> source exceptions -> add -> both IP versions and protocols.
-	if err := env.AccessPolicy().Run(testenv.Input(t, "5\nn\n\n3\n192.168.1.0/24\nfd12::/48\n\n\n\n\n8000-8100，443,8005\n3\n\nq\ns\n\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
-		t.Fatal(err)
+	output := testenv.CaptureOutput(t, func() {
+		if err := env.AccessPolicy().Run(testenv.Input(t, "5\nn\n\n3\n192.168.1.0/24\nfd12::/48\n\n\n\n\n8000-8100，443,8005\n3\n\nq\ns\n\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
+			t.Fatal(err)
+		}
+	})
+	if !strings.Contains(output, "按 0/q 返回访问规则管理，再按 s 保存并立即生效") || !strings.Contains(output, "草稿状态") {
+		t.Fatal("rule configuration page must show the save shortcut and unsaved draft status")
 	}
 	rules, err := rulespkg.ManagedRules(storage.ReadFileString(env.ConfigPath))
 	if err != nil || len(rules) != 1 || rules[0].Kind != "source_port" || rules[0].Family != "both" || rules[0].Ports != "443, 8000-8100" || rules[0].Protocol != "both" {

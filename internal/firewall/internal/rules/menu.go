@@ -307,7 +307,7 @@ func (session Session) EditPolicyDraft(view *ui.UI, original string, generating 
 					break
 				}
 			case "5":
-				updated, err = session.EditSourceRulesDraft(view, draft)
+				updated, err = session.editSourceRulesDraft(view, original, draft, generating)
 			default:
 				ui.InvalidChoice()
 				continue

@@ -73,18 +73,25 @@ func (session Session) ruleChangeFields(before, after string) []ui.CardField {
 	return fields
 }
 
-func (session Session) EditSourceRulesDraft(view *ui.UI, original string) (string, error) {
-	draft := original
+func (session Session) editSourceRulesDraft(view *ui.UI, original, draft string, generating bool) (string, error) {
+	saveHint := "按 0/q 返回" + session.title + "，再按 s 保存并立即生效"
+	if generating {
+		saveHint = "按 0/q 返回" + session.title + "，再按 s 采用草稿并进入最终确认"
+	}
 	for {
 		rules, err := ManagedRulesIn(draft, session.block)
 		if err != nil {
 			return "", err
 		}
 		session.sourceRulePage("", Rule{})
-		ui.PrintInfoCard("规则配置",
-			ui.CardField{Label: "匹配顺序", Value: "从上到下，先命中的规则生效"},
-			ui.CardField{Label: "保存方式", Value: "修改后返回" + session.title + "统一保存"},
-		)
+		fields := []ui.CardField{
+			{Label: "匹配顺序", Value: "从上到下，先命中的规则生效"},
+			{Label: "保存方式", Value: saveHint},
+		}
+		if len(session.PolicyChangeFields(original, draft)) > 0 {
+			fields = append(fields, ui.CardField{Label: "草稿状态", Value: "有未保存的修改", Changed: true})
+		}
+		ui.PrintInfoCard("规则配置", fields...)
 		PrintRuleOrder(rules, "")
 		fmt.Println()
 		ui.MenuShortcutHint("n", "新建规则", "默认放行，拒绝会插到最前面")
