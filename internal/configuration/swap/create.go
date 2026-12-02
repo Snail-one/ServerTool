@@ -16,6 +16,21 @@ import (
 
 const btrfsMagic = 0x9123683e
 
+type swapCommand func(string, ...string) error
+
+func commandRunner(run func(string, ...string) (string, error)) swapCommand {
+	return func(name string, args ...string) error {
+		output, err := run(name, args...)
+		if err != nil {
+			if detail := strings.TrimSpace(output); detail != "" {
+				return fmt.Errorf("%s 失败 (%s): %w", name, detail, err)
+			}
+			return fmt.Errorf("%s 失败: %w", name, err)
+		}
+		return nil
+	}
+}
+
 func checkSwapPath(path string) error {
 	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 		if err != nil {
@@ -27,6 +42,11 @@ func checkSwapPath(path string) error {
 }
 
 func create(path, fstab string, size int64, run func(string, ...string) (string, error)) error {
+	unlock, err := lockSwapDirectory(path)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := checkSwapPath(path); err != nil {
 		return err
 	}
@@ -34,42 +54,8 @@ func create(path, fstab string, size int64, run func(string, ...string) (string,
 		return err
 	}
 
-	dir := filepath.Dir(path)
-	var fs syscall.Statfs_t
-	if err := syscall.Statfs(dir, &fs); err != nil {
-		return fmt.Errorf("检查 Swap 所在文件系统失败: %w", err)
-	}
-	blockSize := uint64(fs.Bsize)
-	neededBlocks := (uint64(size) + blockSize - 1) / blockSize
-	if neededBlocks >= uint64(fs.Bavail) {
-		return fmt.Errorf("剩余磁盘空间不足，无法创建 %d MiB 的 Swap", size/mib)
-	}
-
-	command := func(name string, args ...string) error {
-		output, err := run(name, args...)
-		if err != nil {
-			if detail := strings.TrimSpace(output); detail != "" {
-				return fmt.Errorf("%s 失败 (%s): %w", name, detail, err)
-			}
-			return fmt.Errorf("%s 失败: %w", name, err)
-		}
-		return nil
-	}
-	btrfs := uint32(fs.Type) == btrfsMagic
-	original, retry, err := activate(path, btrfs, command, func(file *os.File) error {
-		return command("fallocate", "-l", strconv.FormatInt(size, 10), file.Name())
-	})
-	if retry {
-		log.Info("使用 /dev/zero 写入 Swap 文件并重试")
-		firstErr := err
-		original, _, err = activate(path, btrfs, command, func(file *os.File) error {
-			return writeZeroes(file, size)
-		})
-		if err != nil {
-			return errors.Join(fmt.Errorf("使用 fallocate 创建 Swap 失败: %w", firstErr),
-				fmt.Errorf("使用 /dev/zero 创建 Swap 失败: %w", err))
-		}
-	}
+	command := commandRunner(run)
+	original, err := buildSwap(path, size, command, nil, func() error { return command("swapon", path) })
 	if err != nil {
 		return err
 	}
@@ -96,8 +82,37 @@ func create(path, fstab string, size int64, run func(string, ...string) (string,
 	return errors.Join(err, removeSwapFile(path, original))
 }
 
+func buildSwap(path string, size int64, command swapCommand, beforePublish, enable func() error) (os.FileInfo, error) {
+	var fs syscall.Statfs_t
+	if err := syscall.Statfs(filepath.Dir(path), &fs); err != nil {
+		return nil, fmt.Errorf("检查 Swap 所在文件系统失败: %w", err)
+	}
+	blockSize := uint64(fs.Bsize)
+	neededBlocks := (uint64(size) + blockSize - 1) / blockSize
+	if neededBlocks >= uint64(fs.Bavail) {
+		return nil, fmt.Errorf("剩余磁盘空间不足，无法准备 %d MiB 的 Swap 文件", size/mib)
+	}
+	btrfs := uint32(fs.Type) == btrfsMagic
+	original, retry, err := activate(path, btrfs, command, beforePublish, enable, func(file *os.File) error {
+		return command("fallocate", "-l", strconv.FormatInt(size, 10), file.Name())
+	})
+	if !retry {
+		return original, err
+	}
+	log.Info("使用 /dev/zero 写入 Swap 文件并重试")
+	firstErr := err
+	original, _, err = activate(path, btrfs, command, beforePublish, enable, func(file *os.File) error {
+		return writeZeroes(file, size)
+	})
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("使用 fallocate 创建 Swap 失败: %w", firstErr),
+			fmt.Errorf("使用 /dev/zero 创建 Swap 失败: %w", err))
+	}
+	return original, nil
+}
+
 // activate permits a second allocation attempt only after the first file has been cleaned up.
-func activate(path string, btrfs bool, command func(string, ...string) error, allocate func(*os.File) error) (original os.FileInfo, retry bool, resultErr error) {
+func activate(path string, btrfs bool, command swapCommand, beforePublish, enable func() error, allocate func(*os.File) error) (original os.FileInfo, retry bool, resultErr error) {
 	file, err := os.CreateTemp(filepath.Dir(path), ".servertool-swap-*")
 	if err != nil {
 		return nil, false, fmt.Errorf("创建临时 Swap 文件失败: %w", err)
@@ -136,6 +151,11 @@ func activate(path string, btrfs bool, command func(string, ...string) error, al
 	if err != nil {
 		return nil, false, fmt.Errorf("检查临时 Swap 文件失败: %w", err)
 	}
+	if beforePublish != nil {
+		if err := beforePublish(); err != nil {
+			return nil, false, err
+		}
+	}
 	// Link publishes the initialized file without replacing anything at path.
 	if err := os.Link(temp, path); err != nil {
 		return nil, false, fmt.Errorf("建立 Swap 文件 %s 失败: %w", path, err)
@@ -145,9 +165,11 @@ func activate(path string, btrfs bool, command func(string, ...string) error, al
 		return nil, false, errors.Join(fmt.Errorf("移除临时 Swap 文件名失败: %w", err), removeSwapFile(path, original))
 	}
 	temp = ""
-	if err := command("swapon", path); err != nil {
-		cleanupErr := removeSwapFile(path, original)
-		return nil, cleanupErr == nil, errors.Join(err, cleanupErr)
+	if enable != nil {
+		if err := enable(); err != nil {
+			cleanupErr := removeSwapFile(path, original)
+			return nil, cleanupErr == nil, errors.Join(err, cleanupErr)
+		}
 	}
 	return original, false, nil
 }

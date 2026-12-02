@@ -65,6 +65,7 @@ func parseActiveSwaps(data string) ([]swapEntry, error) {
 
 func printSwapInfo(entries []swapEntry) {
 	var total, used uint64
+	var files, devices int
 	status := "未启用"
 	if len(entries) > 0 {
 		status = "已启用"
@@ -76,9 +77,11 @@ func printSwapInfo(entries []swapEntry) {
 		kind := entry.kind
 		switch kind {
 		case "file":
-			kind = "文件"
+			kind = "Swap 文件"
+			files++
 		case "partition":
-			kind = "块设备"
+			kind = "Swap 分区或块设备"
+			devices++
 		}
 		details = append(details, ui.CardField{
 			Label: entry.path,
@@ -94,6 +97,8 @@ func printSwapInfo(entries []swapEntry) {
 	ui.PrintInfoCard("Swap 概览",
 		ui.CardField{Label: "当前状态", Value: status},
 		ui.CardField{Label: "已启用数量", Value: strconv.Itoa(len(entries))},
+		ui.CardField{Label: "Swap 文件", Value: strconv.Itoa(files)},
+		ui.CardField{Label: "Swap 分区或块设备", Value: strconv.Itoa(devices)},
 		ui.CardField{Label: "总容量", Value: formatSwapSize(total)},
 		ui.CardField{Label: "已用容量", Value: formatSwapSize(used)},
 		ui.CardField{Label: "剩余容量", Value: formatSwapSize(total - used)},
