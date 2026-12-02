@@ -3,9 +3,7 @@ package swap
 import (
 	"fmt"
 	"math"
-	"os"
 	"strconv"
-	"strings"
 
 	"snail_tool/internal/system"
 	"snail_tool/internal/ui"
@@ -17,18 +15,26 @@ const (
 	mib       = 1024 * 1024
 )
 
+func StatusBadge() string {
+	active, err := activeSwaps()
+	if err != nil {
+		return ui.SoftwareBadge("检测失败", false)
+	}
+	if len(active) != 0 {
+		return ui.SoftwareBadge("已启用", true)
+	}
+	return ui.SoftwareBadge("未启用", false)
+}
+
 func Run(view *ui.UI) error {
 	for {
 		ui.ClearScreen()
 		ui.MenuTitle("配置管理", "Swap 管理")
-		active, err := os.ReadFile("/proc/swaps")
+		active, err := activeSwaps()
 		if err != nil {
-			return fmt.Errorf("读取当前 Swap 失败: %w", err)
-		}
-		if strings.Contains(strings.TrimSpace(string(active)), "\n") {
-			fmt.Println(strings.TrimSpace(string(active)))
+			ui.PrintWarningCard("Swap 信息", ui.CardField{Label: "当前状态", Value: "检测失败", Detail: err.Error()})
 		} else {
-			ui.PrintField("当前状态", "未启用 Swap")
+			printSwapInfo(active)
 		}
 		fmt.Println()
 		ui.MenuOptionHint("1", "创建 Swap", swapPath)

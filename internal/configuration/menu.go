@@ -34,7 +34,7 @@ func Run(view *ui.UI) error {
 		ui.MenuOptionStatusHint("2", "Vim 配置", ui.ConfiguredBadge(status.vim), "~/.vimrc")
 		ui.MenuOptionStatus("3", "Bash 配置", ui.ConfiguredBadge(status.bash))
 		ui.MenuOptionStatusHint("4", "Bash 自动补全", ui.InstallationBadge(status.completion), "bash-completion")
-		ui.MenuOption("5", "Swap 管理")
+		ui.MenuOptionStatus("5", "Swap 管理", swap.StatusBadge())
 		ui.MenuOptionStatusHint("6", "tmux 配置", ui.ConfiguredBadge(status.tmux), "~/.tmux.conf")
 		fmt.Println()
 		ui.MenuShortcutStatusHint("p", "HTTP/HTTPS 代理", ui.ConfiguredBadge(status.proxy), "")
