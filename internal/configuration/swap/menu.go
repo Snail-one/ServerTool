@@ -4,15 +4,17 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 
 	"snail_tool/internal/system"
 	"snail_tool/internal/ui"
 )
 
 const (
-	swapPath  = "/swapfile"
-	fstabPath = "/etc/fstab"
-	mib       = 1024 * 1024
+	swapPath       = "/swapfile"
+	fstabPath      = "/etc/fstab"
+	mib            = 1024 * 1024
+	defaultSwapMiB = 1024
 )
 
 func StatusBadge() string {
@@ -72,7 +74,13 @@ func promptCreate(view *ui.UI) error {
 	}
 	ui.ClearScreen()
 	ui.MenuTitle("配置管理", "Swap 管理", "创建 Swap")
-	size, err := askSwapSize(view, "请输入 Swap 容量（MiB，默认 1024，0/q 返回）：", 1024)
+	ui.PrintInfoCard("Swap 容量示例",
+		ui.CardField{Label: "默认容量", Value: fmt.Sprintf("%d MiB（直接回车）", defaultSwapMiB)},
+		ui.CardField{Label: "常用容量", Value: "2G、4G、8G、16G"},
+		ui.CardField{Label: "输入示例", Value: "4G、4g 或 4096 都表示 4 GiB"},
+	)
+	fmt.Println()
+	size, err := askSwapSize(view, "请输入 Swap 容量（MiB 或 G，0/q 返回）：", defaultSwapMiB)
 	if err != nil {
 		return err
 	}
@@ -103,12 +111,24 @@ func askSwapSize(view *ui.UI, prompt string, defaultMiB int64) (int64, error) {
 		if raw == "" && defaultMiB > 0 {
 			return defaultMiB * mib, nil
 		}
-		size, err := strconv.ParseInt(raw, 10, 64)
-		if err == nil && size > 0 && size <= math.MaxInt64/mib {
-			return size * mib, nil
+		if size, ok := parseSwapSize(raw); ok {
+			return size, nil
 		}
-		fmt.Println(ui.WarningText("请输入有效的正整数容量（MiB）"))
+		fmt.Println(ui.WarningText("请输入正整数容量，例如 4096 或 4G"))
 	}
+}
+
+func parseSwapSize(raw string) (int64, bool) {
+	unit := int64(mib)
+	number, inGiB := strings.CutSuffix(strings.ToLower(raw), "g")
+	if inGiB {
+		unit *= 1024
+	}
+	size, err := strconv.ParseInt(number, 10, 64)
+	if err != nil || size <= 0 || size > math.MaxInt64/unit {
+		return 0, false
+	}
+	return size * unit, true
 }
 
 func confirmSwapChange(view *ui.UI, prompt string) error {
@@ -171,7 +191,7 @@ func promptResize(view *ui.UI) error {
 	if err != nil {
 		return err
 	}
-	size, err := askSwapSize(view, "请输入新的 Swap 容量（MiB，0/q 返回）：", 0)
+	size, err := askSwapSize(view, "请输入新的 Swap 容量（MiB 或 G，0/q 返回）：", 0)
 	if err != nil {
 		return err
 	}
