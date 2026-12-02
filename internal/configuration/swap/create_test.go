@@ -1,8 +1,10 @@
 package swap
 
 import (
+	"bytes"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -23,6 +25,12 @@ func TestCreateEnablesSwapAndPreservesFstab(t *testing.T) {
 			return "", nil
 		}
 		calls = append(calls, name)
+		if name == "fallocate" {
+			if len(args) != 3 || args[0] != "-l" || args[1] != "1048576" {
+				t.Fatalf("fallocate arguments = %v", args)
+			}
+			return "", os.Truncate(args[2], mib)
+		}
 		if name == "swapon" {
 			assertSwapFile(t, args[0])
 			if args[0] != path {
@@ -38,7 +46,7 @@ func TestCreateEnablesSwapAndPreservesFstab(t *testing.T) {
 	if err := create(path, fstab, mib, run); err == nil {
 		t.Fatal("creating an existing swapfile succeeded")
 	}
-	if !slices.Equal(calls, []string{"mkswap", "swapon"}) {
+	if !slices.Equal(calls, []string{"fallocate", "mkswap", "swapon"}) {
 		t.Fatalf("command calls = %v", calls)
 	}
 	data, err := os.ReadFile(fstab)
@@ -57,6 +65,66 @@ func TestCreateEnablesSwapAndPreservesFstab(t *testing.T) {
 	}
 }
 
+func TestCreateFallsBackToZeroes(t *testing.T) {
+	for _, failure := range []string{"missing fallocate", "fallocate", "mkswap", "swapon"} {
+		t.Run(failure, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "swapfile")
+			fstab := filepath.Join(dir, "fstab")
+			var preallocated string
+			var fallbackChecked bool
+			var enabled bool
+			run := func(name string, args ...string) (string, error) {
+				switch name {
+				case "chattr":
+				case "fallocate":
+					preallocated = args[2]
+					if failure == "missing fallocate" {
+						return "", exec.ErrNotFound
+					}
+					if err := os.WriteFile(preallocated, bytes.Repeat([]byte{0xff}, mib), 0600); err != nil {
+						t.Fatal(err)
+					}
+					if failure == name {
+						return "", errors.New("simulated incomplete allocation")
+					}
+				case "mkswap":
+					if args[0] == preallocated {
+						if failure == name {
+							return "", errors.New("simulated mkswap failure")
+						}
+						break
+					}
+					if _, err := os.Lstat(preallocated); !errors.Is(err, os.ErrNotExist) {
+						t.Fatalf("preallocated temporary file remains: %v", err)
+					}
+					data, err := os.ReadFile(args[0])
+					if err != nil || !bytes.Equal(data, make([]byte, mib)) {
+						t.Fatalf("fallback did not write %d zero bytes: %v", mib, err)
+					}
+					fallbackChecked = true
+				case "swapon":
+					if !fallbackChecked {
+						return "", errors.New("simulated rejection of preallocated file")
+					}
+					assertSwapFile(t, args[0])
+					assertNoTemporarySwap(t, dir)
+					enabled = true
+				default:
+					t.Fatalf("unexpected command %q", name)
+				}
+				return "", nil
+			}
+			if err := create(path, fstab, mib, run); err != nil {
+				t.Fatal(err)
+			}
+			if !fallbackChecked || !enabled {
+				t.Fatal("fallback file was not verified and enabled")
+			}
+		})
+	}
+}
+
 func TestCreateRollsBackAfterFailure(t *testing.T) {
 	for _, failure := range []string{"mkswap", "swapon", "fstab", "swapoff"} {
 		t.Run(failure, func(t *testing.T) {
@@ -69,6 +137,9 @@ func TestCreateRollsBackAfterFailure(t *testing.T) {
 					return "", nil
 				}
 				calls = append(calls, name)
+				if name == "fallocate" {
+					return "", exec.ErrNotFound
+				}
 				if name == failure {
 					return "", errors.New("simulated command failure")
 				}
@@ -83,12 +154,12 @@ func TestCreateRollsBackAfterFailure(t *testing.T) {
 			if err := create(path, fstab, mib, run); err == nil {
 				t.Fatal("create succeeded despite simulated failure")
 			}
-			wantCalls := []string{"mkswap", "swapon", "swapoff"}
+			wantCalls := []string{"fallocate", "mkswap", "swapon", "swapoff"}
 			if failure == "mkswap" {
-				wantCalls = wantCalls[:1]
+				wantCalls = wantCalls[:2]
 			}
 			if failure == "swapon" {
-				wantCalls = wantCalls[:2]
+				wantCalls = wantCalls[:3]
 			}
 			if !slices.Equal(calls, wantCalls) {
 				t.Fatalf("command calls = %v, want %v", calls, wantCalls)

@@ -6,9 +6,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 
+	"snail_tool/internal/log"
 	"snail_tool/internal/storage"
 )
 
@@ -24,7 +26,7 @@ func checkSwapPath(path string) error {
 	return nil
 }
 
-func create(path, fstab string, size int64, run func(string, ...string) (string, error)) (resultErr error) {
+func create(path, fstab string, size int64, run func(string, ...string) (string, error)) error {
 	if err := checkSwapPath(path); err != nil {
 		return err
 	}
@@ -43,21 +45,6 @@ func create(path, fstab string, size int64, run func(string, ...string) (string,
 		return fmt.Errorf("剩余磁盘空间不足，无法创建 %d MiB 的 Swap", size/mib)
 	}
 
-	file, err := os.CreateTemp(dir, ".servertool-swap-*")
-	if err != nil {
-		return fmt.Errorf("创建临时 Swap 文件失败: %w", err)
-	}
-	temp := file.Name()
-	defer func() {
-		_ = file.Close()
-		if err := os.Remove(temp); err != nil && !errors.Is(err, os.ErrNotExist) {
-			resultErr = errors.Join(resultErr, fmt.Errorf("清理临时 Swap 文件 %s 失败: %w", temp, err))
-		}
-	}()
-	if err := file.Chmod(0600); err != nil {
-		return fmt.Errorf("设置 Swap 文件权限失败: %w", err)
-	}
-
 	command := func(name string, args ...string) error {
 		output, err := run(name, args...)
 		if err != nil {
@@ -68,48 +55,23 @@ func create(path, fstab string, size int64, run func(string, ...string) (string,
 		}
 		return nil
 	}
-	if uint32(fs.Type) == btrfsMagic {
-		if err := command("chattr", "+C", temp); err != nil {
-			return err
-		}
-	}
-	if err := allocate(file, size); err != nil {
-		return fmt.Errorf("写入 Swap 文件失败: %w", err)
-	}
-	if err := command("mkswap", temp); err != nil {
-		return err
-	}
-	original, err := os.Lstat(temp)
-	if err != nil {
-		return fmt.Errorf("检查临时 Swap 文件失败: %w", err)
-	}
-
-	// Link publishes the initialized file without replacing anything at path.
-	if err := os.Link(temp, path); err != nil {
-		return fmt.Errorf("建立 Swap 文件 %s 失败: %w", path, err)
-	}
-	remove := func(cause error) error {
-		current, err := os.Lstat(path)
-		if errors.Is(err, os.ErrNotExist) {
-			return cause
-		}
+	btrfs := uint32(fs.Type) == btrfsMagic
+	original, retry, err := activate(path, btrfs, command, func(file *os.File) error {
+		return command("fallocate", "-l", strconv.FormatInt(size, 10), file.Name())
+	})
+	if retry {
+		log.Info("使用 /dev/zero 写入 Swap 文件并重试")
+		firstErr := err
+		original, _, err = activate(path, btrfs, command, func(file *os.File) error {
+			return writeZeroes(file, size)
+		})
 		if err != nil {
-			return errors.Join(cause, fmt.Errorf("检查 Swap 文件失败: %w", err))
+			return errors.Join(fmt.Errorf("使用 fallocate 创建 Swap 失败: %w", firstErr),
+				fmt.Errorf("使用 /dev/zero 创建 Swap 失败: %w", err))
 		}
-		if !os.SameFile(original, current) {
-			return errors.Join(cause, fmt.Errorf("%s 已发生变化，已保留现有文件", path))
-		}
-		if err := os.Remove(path); err != nil {
-			return errors.Join(cause, fmt.Errorf("清理 Swap 文件 %s 失败: %w", path, err))
-		}
-		return cause
 	}
-	// Remove the temporary name before the kernel starts using the inode for swap.
-	if err := os.Remove(temp); err != nil {
-		return remove(fmt.Errorf("移除临时 Swap 文件名失败: %w", err))
-	}
-	if err := command("swapon", path); err != nil {
-		return remove(err)
+	if err != nil {
+		return err
 	}
 	err = storage.AtomicWrite(fstab, storage.AtomicWriteOptions{Mode: 0644}, func(writer io.Writer) error {
 		content, err := readFstab(fstab, path)
@@ -131,22 +93,90 @@ func create(path, fstab string, size int64, run func(string, ...string) (string,
 	if rollbackErr := command("swapoff", path); rollbackErr != nil {
 		return errors.Join(err, fmt.Errorf("Swap 仍然启用，回滚失败: %w", rollbackErr))
 	}
-	return remove(err)
+	return errors.Join(err, removeSwapFile(path, original))
 }
 
-func allocate(file *os.File, size int64) error {
+// activate permits a second allocation attempt only after the first file has been cleaned up.
+func activate(path string, btrfs bool, command func(string, ...string) error, allocate func(*os.File) error) (original os.FileInfo, retry bool, resultErr error) {
+	file, err := os.CreateTemp(filepath.Dir(path), ".servertool-swap-*")
+	if err != nil {
+		return nil, false, fmt.Errorf("创建临时 Swap 文件失败: %w", err)
+	}
+	temp := file.Name()
+	defer func() {
+		_ = file.Close()
+		if temp != "" {
+			if err := os.Remove(temp); err != nil && !errors.Is(err, os.ErrNotExist) {
+				retry = false
+				resultErr = errors.Join(resultErr, fmt.Errorf("清理临时 Swap 文件 %s 失败: %w", temp, err))
+			}
+		}
+	}()
+	if err := file.Chmod(0600); err != nil {
+		return nil, false, fmt.Errorf("设置 Swap 文件权限失败: %w", err)
+	}
+	if btrfs {
+		if err := command("chattr", "+C", temp); err != nil {
+			return nil, false, err
+		}
+	}
+	if err := allocate(file); err != nil {
+		return nil, true, fmt.Errorf("分配 Swap 文件空间失败: %w", err)
+	}
+	if err := file.Sync(); err != nil {
+		return nil, true, fmt.Errorf("同步 Swap 文件失败: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return nil, true, fmt.Errorf("关闭 Swap 文件失败: %w", err)
+	}
+	if err := command("mkswap", temp); err != nil {
+		return nil, true, err
+	}
+	original, err = os.Lstat(temp)
+	if err != nil {
+		return nil, false, fmt.Errorf("检查临时 Swap 文件失败: %w", err)
+	}
+	// Link publishes the initialized file without replacing anything at path.
+	if err := os.Link(temp, path); err != nil {
+		return nil, false, fmt.Errorf("建立 Swap 文件 %s 失败: %w", path, err)
+	}
+	// Remove the temporary name before the kernel starts using the inode for swap.
+	if err := os.Remove(temp); err != nil {
+		return nil, false, errors.Join(fmt.Errorf("移除临时 Swap 文件名失败: %w", err), removeSwapFile(path, original))
+	}
+	temp = ""
+	if err := command("swapon", path); err != nil {
+		cleanupErr := removeSwapFile(path, original)
+		return nil, cleanupErr == nil, errors.Join(err, cleanupErr)
+	}
+	return original, false, nil
+}
+
+func removeSwapFile(path string, original os.FileInfo) error {
+	current, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("检查 Swap 文件失败: %w", err)
+	}
+	if !os.SameFile(original, current) {
+		return fmt.Errorf("%s 已发生变化，已保留现有文件", path)
+	}
+	if err := os.Remove(path); err != nil {
+		return fmt.Errorf("清理 Swap 文件 %s 失败: %w", path, err)
+	}
+	return nil
+}
+
+func writeZeroes(file *os.File, size int64) error {
 	zero, err := os.Open("/dev/zero")
 	if err != nil {
 		return err
 	}
 	defer zero.Close()
-	if _, err := io.CopyN(file, zero, size); err != nil {
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		return err
-	}
-	return file.Close()
+	_, err = io.CopyN(file, zero, size)
+	return err
 }
 
 func readFstab(fstab, path string) (string, error) {
