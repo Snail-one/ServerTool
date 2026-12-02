@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"snail_tool/internal/storage"
+	"snail_tool/internal/tempguard"
 )
 
 type swapTarget struct {
@@ -48,15 +49,24 @@ func findActiveSwap(path string, entries []swapEntry) *swapEntry {
 }
 
 func lockSwapDirectory(path string) (func(), error) {
+	release, err := tempguard.Use()
+	if err != nil {
+		return nil, err
+	}
 	dir, err := os.Open(filepath.Dir(path))
 	if err != nil {
+		release()
 		return nil, fmt.Errorf("打开 Swap 所在目录失败: %w", err)
 	}
 	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = dir.Close()
+		release()
 		return nil, fmt.Errorf("无法锁定 Swap 所在目录: %w", err)
 	}
-	return func() { _ = dir.Close() }, nil
+	return func() {
+		_ = dir.Close()
+		release()
+	}, nil
 }
 
 func (target swapTarget) verify() error {

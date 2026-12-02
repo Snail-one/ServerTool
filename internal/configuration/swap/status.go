@@ -28,6 +28,21 @@ func activeSwaps() ([]swapEntry, error) {
 	return parseActiveSwaps(string(data))
 }
 
+// ActiveFilePaths lists the active file-backed swap areas reported by the kernel.
+func ActiveFilePaths() ([]string, error) {
+	entries, err := activeSwaps()
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, entry := range entries {
+		if entry.kind == "file" {
+			paths = append(paths, entry.path)
+		}
+	}
+	return paths, nil
+}
+
 func parseActiveSwaps(data string) ([]swapEntry, error) {
 	header, rows, _ := strings.Cut(data, "\n")
 	if strings.Join(strings.Fields(header), " ") != "Filename Type Size Used Priority" {

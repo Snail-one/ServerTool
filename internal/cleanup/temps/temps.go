@@ -25,6 +25,7 @@ type Locations struct {
 	ProgramInstallDir string
 	FirewallBackupDir string
 	GoRoot            string
+	SwapDir           string
 }
 
 type kind int
@@ -33,15 +34,18 @@ const (
 	kindFile kind = iota
 	kindDirectory
 	kindGo
+	kindSwapFile
+	kindSwapBackup
 )
 
 // Item is one recognized leftover. Unrelated files are never included.
 type Item struct {
-	Path string
-	Name string
-	Root string
-	Kind kind
-	Info os.FileInfo
+	Path           string
+	Name           string
+	Root           string
+	Kind           kind
+	Info           os.FileInfo
+	swapBackupFile os.FileInfo
 }
 
 var (
@@ -90,6 +94,7 @@ func DefaultLocations() Locations {
 		ProgramInstallDir: "/usr/local/sbin",
 		FirewallBackupDir: filepath.Join(storage.DataDir, "backups", "firewall"),
 		GoRoot:            "/opt/go",
+		SwapDir:           "/",
 	}
 }
 
@@ -103,7 +108,7 @@ func run(view *ui.UI, locations Locations) error {
 		return err
 	}
 	if len(busy) > 0 {
-		log.Warn("以下临时文件仍被进程使用，已保留：")
+		log.Warn("以下临时文件正在使用或可能用于恢复，已保留：")
 		for _, path := range busy {
 			fmt.Println("- " + path)
 		}
@@ -121,7 +126,7 @@ func run(view *ui.UI, locations Locations) error {
 		}
 	}
 	ui.PrintWarningCard("中断临时文件",
-		ui.CardField{Label: "扫描位置", Value: "系统临时目录、/etc 配置目录、ServerTool 数据目录、/usr/local/sbin、/opt/go"},
+		ui.CardField{Label: "扫描位置", Value: "系统临时目录、/etc 配置目录、ServerTool 数据目录、/usr/local/sbin、/opt/go、根目录的 Swap 残留"},
 		ui.CardField{Label: "数量", Value: fmt.Sprintf("%d 项", len(items))},
 		ui.CardField{Label: "删除规则", Value: "只删除名称可识别的本工具残留"},
 	)
@@ -154,7 +159,7 @@ func run(view *ui.UI, locations Locations) error {
 }
 
 // Scan lists recognizable leftovers. A matching name with an unexpected type stops the scan.
-// Files still open or used as a working directory are returned separately and are not deletion candidates.
+// Files still in use or potentially needed for Swap recovery are returned separately.
 func Scan(locations Locations) ([]Item, []string, error) {
 	release, err := temporaryFiles.Cleanup()
 	if err != nil {
@@ -212,13 +217,17 @@ func Scan(locations Locations) ([]Item, []string, error) {
 			})
 		}
 	}
+	swapItems, busy, err := scanSwapArtifacts(locations.SwapDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	items = append(items, swapItems...)
 	sort.Slice(items, func(i, j int) bool { return items[i].Path < items[j].Path })
 	uses, err := currentUses()
 	if err != nil {
 		return nil, nil, err
 	}
 	kept := make([]Item, 0, len(items))
-	busy := make([]string, 0)
 	for _, item := range items {
 		if usesPath(uses, item.Path, item.Info) {
 			busy = append(busy, item.Path)
@@ -226,6 +235,7 @@ func Scan(locations Locations) ([]Item, []string, error) {
 		}
 		kept = append(kept, item)
 	}
+	sort.Strings(busy)
 	return kept, busy, nil
 }
 
@@ -325,11 +335,11 @@ func classifyEtcName(name string) (kind, bool) {
 
 func requireKind(path string, kind kind, info os.FileInfo) error {
 	switch kind {
-	case kindFile:
+	case kindFile, kindSwapFile:
 		if info.Mode().IsRegular() {
 			return nil
 		}
-	case kindDirectory:
+	case kindDirectory, kindSwapBackup:
 		if info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
 			return nil
 		}
@@ -360,6 +370,8 @@ func validateItem(item Item, uses []openUse) error {
 			return fmt.Errorf("Go 安装残留路径无效，未删除: %s", item.Path)
 		}
 		return nil
+	case kindSwapFile, kindSwapBackup:
+		return validateSwapArtifact(item, latest)
 	default:
 		return fmt.Errorf("临时文件类型未知，已停止清理: %s", item.Path)
 	}
@@ -380,6 +392,15 @@ func removeItem(item Item) error {
 		return storage.RemovePathTree(item.Path)
 	case kindGo:
 		return golang.DeleteInstallArtifact(golang.InstallArtifact{Root: item.Root, Name: item.Name, Info: item.Info})
+	case kindSwapFile:
+		return storage.RemoveRegularFile(item.Path)
+	case kindSwapBackup:
+		if item.swapBackupFile != nil {
+			if err := storage.RemoveRegularFile(filepath.Join(item.Path, "swapfile")); err != nil {
+				return err
+			}
+		}
+		return os.Remove(item.Path)
 	default:
 		return fmt.Errorf("临时文件类型未知，已停止清理: %s", item.Path)
 	}

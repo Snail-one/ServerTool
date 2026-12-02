@@ -61,7 +61,7 @@ func runMenu(view *ui.UI, account *system.Account, steps []cleanupStep) error {
 		ui.MenuOptionHint(backupChoice, "清理备份", "按模块 / 全部")
 		ui.MenuOptionHint(allChoice, "清理全部本工具配置", "成功后删除整个软件数据目录")
 		ui.MenuOptionHint(dataChoice, "删除软件数据目录", storage.DataDir+"，包含全部备份和隐藏文件")
-		ui.MenuOptionHint(tempChoice, "清理中断临时文件", "临时目录、配置目录、软件数据目录及安装目录中的本工具残留")
+		ui.MenuOptionHint(tempChoice, "清理中断临时文件", "清理本工具残留，包括 Swap 临时文件")
 		ui.MenuOptionHint(vscodeChoice, "彻底删除 VS Code Server", "当前配置用户的 Remote-SSH 服务端及其数据")
 		ui.MenuExit("0/q", "返回")
 

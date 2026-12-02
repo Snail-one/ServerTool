@@ -276,6 +276,11 @@ func CheckRemovalTree(path string) error {
 	if err != nil || !exists {
 		return err
 	}
+	return CheckRemovalMounts(path)
+}
+
+// CheckRemovalMounts checks whether the specified absolute path contains a mount point.
+func CheckRemovalMounts(path string) error {
 	data, err := os.ReadFile("/proc/self/mountinfo")
 	if err != nil {
 		return fmt.Errorf("无法检查删除范围内的挂载点，未删除: %w", err)
