@@ -8,6 +8,7 @@ import (
 	commoncompletion "snail_tool/internal/configuration/completion"
 	commonproxy "snail_tool/internal/configuration/proxy"
 	"snail_tool/internal/configuration/quicksetup"
+	"snail_tool/internal/configuration/swap"
 	commontmux "snail_tool/internal/configuration/tmux"
 	commonvim "snail_tool/internal/configuration/vim"
 	"snail_tool/internal/system"
@@ -33,6 +34,7 @@ func Run(view *ui.UI) error {
 		ui.MenuOptionStatusHint("2", "Vim 配置", ui.ConfiguredBadge(status.vim), "~/.vimrc")
 		ui.MenuOptionStatus("3", "Bash 配置", ui.ConfiguredBadge(status.bash))
 		ui.MenuOptionStatusHint("4", "Bash 自动补全", ui.InstallationBadge(status.completion), "bash-completion")
+		ui.MenuOption("5", "Swap 管理")
 		ui.MenuOptionStatusHint("6", "tmux 配置", ui.ConfiguredBadge(status.tmux), "~/.tmux.conf")
 		fmt.Println()
 		ui.MenuShortcutStatusHint("p", "HTTP/HTTPS 代理", ui.ConfiguredBadge(status.proxy), "")
@@ -63,6 +65,10 @@ func Run(view *ui.UI) error {
 		case "4":
 			ui.RunAction(view, "Bash 自动补全安装失败，已返回配置管理", func() error {
 				return commoncompletion.Run(view)
+			})
+		case "5":
+			ui.RunAction(view, "Swap 管理失败，已返回配置管理", func() error {
+				return swap.Run(view)
 			})
 		case "6":
 			ui.RunAction(view, "tmux 配置失败，已返回配置管理", commontmux.Run)
