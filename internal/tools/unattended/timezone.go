@@ -2,6 +2,7 @@ package unattended
 
 import (
 	"fmt"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -50,6 +51,46 @@ func parseTimezones(output string) []string {
 		zones = append(zones, zone)
 	}
 	return zones
+}
+
+func (service manager) systemTimezone() string {
+	if service.exists != nil && service.exists("timedatectl") && service.query != nil {
+		output, err := service.query("timedatectl", "show", "-p", "Timezone", "--value")
+		if err == nil {
+			if zone := parseTimezoneValue(output); zone != "" {
+				return zone
+			}
+		}
+	}
+	if zone := timezoneFromLocaltime(); zone != "" {
+		return zone
+	}
+	return "未知"
+}
+
+func timezoneFromLocaltime() string {
+	if data, err := os.ReadFile("/etc/timezone"); err == nil {
+		if zone := strings.TrimSpace(string(data)); validTimezoneName(zone) {
+			return zone
+		}
+	}
+	target, err := os.Readlink("/etc/localtime")
+	if err != nil {
+		return ""
+	}
+	const marker = "zoneinfo/"
+	index := strings.LastIndex(target, marker)
+	if index < 0 {
+		return ""
+	}
+	if zone := target[index+len(marker):]; validTimezoneName(zone) {
+		return zone
+	}
+	return ""
+}
+
+func validTimezoneName(zone string) bool {
+	return zone != "" && !strings.ContainsAny(zone, " \t")
 }
 
 func parseTimezoneValue(output string) string {

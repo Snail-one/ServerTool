@@ -58,9 +58,15 @@ func (service manager) menu(view *ui.UI) error {
 				releaseNotice = ui.CardField{}
 			}
 		}
+		zone := service.systemTimezone()
 		draw := func() {
 			ui.MenuTitle("系统工具", Title)
 			ui.PrintInfoCard("更新策略", policy...)
+			fmt.Println()
+			ui.PrintInfoCard("系统时间",
+				ui.CardField{Label: "当前时间", Value: systemClock()},
+				ui.CardField{Label: "当前时区", Value: zone},
+			)
 			fmt.Println()
 			ui.PrintInfoCard("系统定时器", timers...)
 			fmt.Println()

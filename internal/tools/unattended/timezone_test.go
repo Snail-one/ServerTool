@@ -2,6 +2,7 @@ package unattended
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"reflect"
 	"strings"
@@ -9,6 +10,21 @@ import (
 
 	"snail_tool/internal/ui"
 )
+
+func TestSystemTimezoneUsesTimedatectlName(t *testing.T) {
+	service := manager{
+		exists: func(command string) bool { return command == "timedatectl" },
+		query: func(command string, args ...string) (string, error) {
+			if command != "timedatectl" {
+				return "", fmt.Errorf("unexpected %s", command)
+			}
+			return "Timezone=America/Los_Angeles\n", nil
+		},
+	}
+	if got := service.systemTimezone(); got != "America/Los_Angeles" {
+		t.Fatalf("zone = %q", got)
+	}
+}
 
 func TestOrderTimezonesPutsSystemZoneFirst(t *testing.T) {
 	zones := []string{"Africa/Abidjan", "America/Los_Angeles", "Asia/Shanghai", "UTC"}

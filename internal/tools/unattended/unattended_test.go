@@ -80,6 +80,7 @@ Unattended-Upgrade::Origins-Pattern:: "origin=Debian,codename=${distro_codename}
 	for _, want := range []string{
 		"系统工具  ›  软件包自动更新",
 		"软件包：[未安装]", "APT 周期任务总开关：开启（默认）", "定时自动安装：关闭", "保存的更新频率：每 7 天",
+		"系统时间\n│ 当前时间：", "│ 当前时区：",
 		"系统定时器\n│ 索引刷新：未生效 · 索引刷新策略未开启",
 		"自动更新：未生效 · 定时安装策略未开启",
 		"最近更新结果", "最近一次定时服务：暂无执行记录",
@@ -103,6 +104,9 @@ Unattended-Upgrade::Origins-Pattern:: "origin=Debian,codename=${distro_codename}
 		if !strings.Contains(text, want) {
 			t.Errorf("menu missing %q", want)
 		}
+	}
+	if clock, timers := strings.Index(text, "╭─ 系统时间"), strings.Index(text, "╭─ 系统定时器"); clock < 0 || timers < clock {
+		t.Fatal("system clock card is not above the timer card")
 	}
 	if strings.Contains(text, "enabled / active") {
 		t.Fatal("menu exposed raw timer status")
