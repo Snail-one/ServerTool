@@ -45,6 +45,16 @@ func TestCalendarKeepsClockAndAppliesSelectedZone(t *testing.T) {
 	if got := withTimezone("*-*-* 03:00:00 Asia/Shanghai", "UTC", known); got != "*-*-* 03:00:00 UTC" {
 		t.Fatalf("withTimezone = %q", got)
 	}
+	zones := []string{"America/Los_Angeles", "Asia/Shanghai", "UTC"}
+	if got := inputTimezone("*-*-* 03:30:00 Asia/Shanghai", zones); got != "Asia/Shanghai" {
+		t.Fatalf("input timezone = %q", got)
+	}
+	if got := inputTimezone("Mon *-*-* 03:30:00 asia/shanghai", zones); got != "Asia/Shanghai" {
+		t.Fatalf("case-insensitive input timezone = %q", got)
+	}
+	if got := inputTimezone("*-*-* 03:30:00", zones); got != "" {
+		t.Fatalf("clock without timezone = %q", got)
+	}
 }
 
 func TestAskTimezoneDefaultsToMarkedSystemZone(t *testing.T) {
@@ -66,7 +76,7 @@ func TestAskTimezoneDefaultsToMarkedSystemZone(t *testing.T) {
 			os.Stdin, os.Stdout = input, output
 			view := ui.New()
 			os.Stdin = previousInput
-			zone, err := askTimezone(view, zones, zones[0])
+			zone, err := askTimezone(view, zones, zones[0], "")
 			os.Stdout = previousOutput
 			if scenario.back {
 				if !errors.Is(err, ui.ErrReturnToMenu) {
@@ -92,6 +102,126 @@ func TestAskTimezoneDefaultsToMarkedSystemZone(t *testing.T) {
 	}
 }
 
+func TestMatchTimezonesRanksFuzzyNames(t *testing.T) {
+	zones := []string{"America/Los_Angeles", "Asia/Ashgabat", "Asia/Shanghai", "Europe/Paris"}
+	got := matchTimezones(zones, "sha")
+	if len(got) < 2 || got[0] != "Asia/Shanghai" || got[1] != "Asia/Ashgabat" {
+		t.Fatalf("sha = %v", got)
+	}
+	if found := matchTimezones(zones, "asia/sh"); len(found) == 0 || found[0] != "Asia/Shanghai" {
+		t.Fatalf("asia/sh = %v", found)
+	}
+	if found := matchTimezones(zones, "shangai"); len(found) != 1 || found[0] != "Asia/Shanghai" {
+		t.Fatalf("missing letter = %v", found)
+	}
+	if found := matchTimezones(zones, "zzz"); len(found) != 0 {
+		t.Fatalf("unmatched = %v", found)
+	}
+}
+
+func TestAskTimezoneSearchFiltersAndEnterSelectsBestMatch(t *testing.T) {
+	t.Setenv("TERM", "dumb")
+	t.Setenv("NO_COLOR", "1")
+	zones := []string{"America/Los_Angeles", "Asia/Ashgabat", "Asia/Shanghai", "Europe/Paris"}
+	input, output := timezoneIO(t, "sha\n\n")
+	previousInput, previousOutput := os.Stdin, os.Stdout
+	os.Stdin, os.Stdout = input, output
+	view := ui.New()
+	os.Stdin = previousInput
+	zone, err := askTimezone(view, zones, zones[0], "")
+	os.Stdout = previousOutput
+	if err != nil || zone != "Asia/Shanghai" {
+		t.Fatalf("search enter = %q, %v", zone, err)
+	}
+	text, err := os.ReadFile(output.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown := string(text)
+	title := strings.Index(shown, "时区搜索「sha」")
+	if title < 0 {
+		t.Fatalf("search title missing: %s", shown)
+	}
+	section := shown[title:]
+	shanghai := strings.Index(section, "Asia/Shanghai")
+	ashgabat := strings.Index(section, "Asia/Ashgabat")
+	if shanghai < 0 || ashgabat < shanghai {
+		t.Fatalf("search results were not ranked: %s", shown)
+	}
+}
+
+func TestAskTimezoneClearSearchRestoresSystemDefault(t *testing.T) {
+	t.Setenv("TERM", "dumb")
+	t.Setenv("NO_COLOR", "1")
+	zones := []string{"America/Los_Angeles", "Asia/Shanghai"}
+	input, _ := timezoneIO(t, "sha\nc\n\n")
+	previousInput := os.Stdin
+	os.Stdin = input
+	view := ui.New()
+	os.Stdin = previousInput
+	zone, err := askTimezone(view, zones, zones[0], "")
+	if err != nil || zone != "America/Los_Angeles" {
+		t.Fatalf("cleared search enter = %q, %v", zone, err)
+	}
+}
+
+func TestAskTimezoneKeepsListWhenSearchMisses(t *testing.T) {
+	t.Setenv("TERM", "dumb")
+	t.Setenv("NO_COLOR", "1")
+	zones := []string{"America/Los_Angeles", "Asia/Shanghai"}
+	input, output := timezoneIO(t, "zzz\n0\n")
+	previousInput, previousOutput := os.Stdin, os.Stdout
+	os.Stdin, os.Stdout = input, output
+	view := ui.New()
+	os.Stdin = previousInput
+	_, err := askTimezone(view, zones, zones[0], "")
+	os.Stdout = previousOutput
+	if !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatalf("miss then back = %v", err)
+	}
+	text, err := os.ReadFile(output.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(text), "没有匹配的时区") || strings.Contains(string(text), "时区搜索「zzz」") {
+		t.Fatalf("miss was applied or not reported: %s", text)
+	}
+}
+
+func TestAskTimezoneEnterUsesZoneTypedInCalendar(t *testing.T) {
+	t.Setenv("TERM", "dumb")
+	t.Setenv("NO_COLOR", "1")
+	zones := make([]string, timezonePageSize+1)
+	zones[0] = "America/Los_Angeles"
+	for index := 1; index < len(zones); index++ {
+		zones[index] = "Zone/Item" + strings.Repeat("x", index)
+	}
+	entered := zones[len(zones)-1]
+	input, output := timezoneIO(t, "\n")
+	previousInput, previousOutput := os.Stdin, os.Stdout
+	os.Stdin, os.Stdout = input, output
+	view := ui.New()
+	os.Stdin = previousInput
+	zone, err := askTimezone(view, zones, zones[0], entered)
+	os.Stdout = previousOutput
+	if err != nil || zone != entered {
+		t.Fatalf("enter = %q, %v; want %q", zone, err, entered)
+	}
+	text, err := os.ReadFile(output.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown := string(text)
+	name := strings.Index(shown, entered)
+	label := strings.Index(shown, "已输入")
+	if !strings.Contains(shown, "第 2/") || name < 0 || label < name || strings.Contains(shown, "第 1/") {
+		t.Fatalf("typed timezone was not the default on its page: %s", shown)
+	}
+	if !strings.Contains(shown, "回车使用已输入的 "+entered) {
+		t.Fatalf("prompt did not name the typed timezone: %s", shown)
+	}
+}
+
 func TestAskTimezonePagesAndEnterStillUsesSystemZone(t *testing.T) {
 	t.Setenv("TERM", "dumb")
 	t.Setenv("NO_COLOR", "1")
@@ -105,7 +235,7 @@ func TestAskTimezonePagesAndEnterStillUsesSystemZone(t *testing.T) {
 	os.Stdin, os.Stdout = input, output
 	view := ui.New()
 	os.Stdin = previousInput
-	zone, err := askTimezone(view, zones, zones[0])
+	zone, err := askTimezone(view, zones, zones[0], "")
 	os.Stdout = previousOutput
 	if err != nil || zone != "America/Los_Angeles" {
 		t.Fatalf("enter on the next page = %q, %v", zone, err)

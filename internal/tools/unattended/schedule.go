@@ -109,7 +109,7 @@ func (service manager) editSchedule(view *ui.UI, name string, reset bool) error 
 			return nil
 		}},
 		ui.PromptStep{Run: func() error {
-			zone, err = askTimezone(view, zones, system)
+			zone, err = askTimezone(view, zones, system, inputTimezone(calendar, zones))
 			if err != nil {
 				return err
 			}
