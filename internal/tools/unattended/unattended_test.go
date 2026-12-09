@@ -87,7 +87,7 @@ Unattended-Upgrade::Origins-Pattern:: "origin=Debian,codename=${distro_codename}
 		"周期与调度", "关闭 · 已保存每 7 天", "系统单元：apt-daily.timer", "补跑错过的任务：开启",
 		"APT::Periodic::Unattended-Upgrade \"0\";", "\n\n  0/q 返回系统工具",
 		"更新设置\n  1   更新范围与开关", "内核与 Docker\n  2   APT 策略与开关",
-		"邮件报告\n  3   设置定时器", "补跑\n\n运行与日志\n  6   模拟运行",
+		"邮件报告\n  3   设置定时器", "时区、随机延迟、补跑\n\n运行与日志\n  6   模拟运行",
 		"哪些更新\n  7   立即执行一次更新\n  8   查看最近更新日志\n\n快捷操作\n  a   开启自动更新",
 		"先安装 unattended-upgrades\n  c   查看生效配置\n  r   刷新状态\n\n  v   编辑原生 APT 配置",
 		"其他参数\n  x   恢复基础 APT 策略",

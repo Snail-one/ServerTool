@@ -79,15 +79,21 @@ func (service manager) editSchedule(view *ui.UI, name string, reset bool) error 
 	if !service.exists("systemd-analyze") {
 		return fmt.Errorf("定时设置需要 systemd-analyze 校验日历表达式")
 	}
+	zones, system, err := service.timezones()
+	if err != nil {
+		return err
+	}
+	known := zoneSet(zones)
 	showPage("调整" + timerLabel(name) + "定时器")
-	ui.PrintInfoCard("当前定时设置", state.scheduleFields(name)...)
+	currentZone := effectiveZone(explicitCalendarZone(state.calendar, known), system)
+	ui.PrintInfoCard("当前定时设置", append(state.scheduleFields(name), ui.CardField{Label: "时区", Value: timezoneLabel(currentZone, system)})...)
 	fmt.Println()
-	var calendar string
+	var calendar, zone string
 	var delay, accuracy int
 	var persistent string
 	err = ui.RunPromptSteps(
 		ui.PromptStep{Run: func() error {
-			calendar, err = view.Ask("触发时间（例如 *-*-* 03:30:00 或 Mon *-*-* 03:30:00，0/q 返回）：")
+			calendar, err = view.Ask("触发时间（例如 *-*-* 03:30:00 或 Mon *-*-* 03:30:00，时区下一步选择，0/q 返回）：")
 			if err != nil {
 				return err
 			}
@@ -100,6 +106,18 @@ func (service manager) editSchedule(view *ui.UI, name string, reset bool) error 
 			if _, err := service.query("systemd-analyze", "calendar", "--", calendar); err != nil {
 				return fmt.Errorf("日历表达式无效: %w", err)
 			}
+			return nil
+		}},
+		ui.PromptStep{Run: func() error {
+			zone, err = askTimezone(view, zones, system)
+			if err != nil {
+				return err
+			}
+			scheduled := withTimezone(calendar, zone, known)
+			if _, err := service.query("systemd-analyze", "calendar", "--", scheduled); err != nil {
+				return fmt.Errorf("日历表达式无效: %w", err)
+			}
+			calendar = scheduled
 			return nil
 		}},
 		ui.PromptStep{Run: func() error {
@@ -123,9 +141,11 @@ func (service manager) editSchedule(view *ui.UI, name string, reset bool) error 
 	content := timerHeader + "[Timer]\nOnCalendar=\nOnCalendar=" + calendar +
 		"\nRandomizedDelaySec=" + strconv.Itoa(delay) + "s\nAccuracySec=" + strconv.Itoa(accuracy) +
 		"s\nPersistent=" + persistent + "\n"
+	clock, _ := splitCalendarZone(calendar, known)
 	ui.PrintInfoCard("将应用的定时设置",
 		ui.CardField{Label: "定时器", Value: name},
-		ui.CardField{Label: "触发时间", Value: calendar, Changed: !sameCalendar(state.calendar, calendar)},
+		ui.CardField{Label: "触发时间", Value: strings.TrimSpace(clock), Changed: !sameClock(state.calendar, clock, known)},
+		ui.CardField{Label: "时区", Value: timezoneLabel(zone, system), Changed: !sameTimezone(state.calendar, zone, system, known)},
 		ui.CardField{Label: "最大随机延迟", Value: fmt.Sprintf("%d 秒", delay), Changed: !sameDurationSeconds(state.delay, delay)},
 		ui.CardField{Label: "触发精度", Value: fmt.Sprintf("%d 秒", accuracy), Changed: !sameDurationSeconds(state.accuracy, accuracy)},
 		ui.CardField{Label: "补跑错过的任务", Value: switchLabel(persistent), Changed: switchLabel(persistent) != switchLabel(state.persistent)})
