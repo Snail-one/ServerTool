@@ -84,15 +84,20 @@ func (service manager) editSchedule(view *ui.UI, name string, reset bool) error 
 		return err
 	}
 	known := zoneSet(zones)
-	showPage("调整" + timerLabel(name) + "定时器")
 	currentZone := effectiveZone(explicitCalendarZone(state.calendar, known), system)
-	ui.PrintInfoCard("当前定时设置", append(state.scheduleFields(name), ui.CardField{Label: "时区", Value: timezoneLabel(currentZone, system)})...)
-	fmt.Println()
+	showCalendarPrompt := func() {
+		showPage("调整" + timerLabel(name) + "定时器")
+		ui.PrintInfoCard("当前定时设置", append(state.scheduleFields(name), ui.CardField{Label: "时区", Value: timezoneLabel(currentZone, system)})...)
+		fmt.Println()
+		ui.PrintInfoCard("常用示例", calendarExamples()...)
+		fmt.Println()
+	}
 	var calendar, zone string
 	var delay, accuracy int
 	var persistent string
 	err = ui.RunPromptSteps(
 		ui.PromptStep{Run: func() error {
+			showCalendarPrompt()
 			calendar, err = view.Ask("触发时间（例如 *-*-* 03:30:00 或 Mon *-*-* 03:30:00，时区下一步选择，0/q 返回）：")
 			if err != nil {
 				return err
@@ -156,6 +161,16 @@ func (service manager) editSchedule(view *ui.UI, name string, reset bool) error 
 		return err
 	}
 	return service.publishSchedule(name, path, previous, exists, content)
+}
+
+func calendarExamples() []ui.CardField {
+	return []ui.CardField{
+		{Label: "每天一次", Value: "*-*-* 03:30:00"},
+		{Label: "每天两次", Value: "*-*-* 06,18:00:00"},
+		{Label: "每周一", Value: "Mon *-*-* 03:30:00"},
+		{Label: "工作日", Value: "Mon..Fri *-*-* 03:30:00"},
+		{Label: "每月 1 日", Value: "*-*-01 03:30:00"},
+	}
 }
 
 func askSeconds(view *ui.UI, prompt, fallback string, minimum int) (int, error) {

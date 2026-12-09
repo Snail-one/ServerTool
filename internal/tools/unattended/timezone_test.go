@@ -11,6 +11,21 @@ import (
 	"snail_tool/internal/ui"
 )
 
+func TestCalendarExamplesUseAcceptedExpressions(t *testing.T) {
+	fields := calendarExamples()
+	if len(fields) != 5 {
+		t.Fatalf("examples = %d", len(fields))
+	}
+	for _, field := range fields {
+		if field.Label == "" || strings.ContainsAny(field.Value, "%\r\n") {
+			t.Fatalf("example = %+v", field)
+		}
+	}
+	if fields[0].Value != "*-*-* 03:30:00" || fields[2].Value != "Mon *-*-* 03:30:00" {
+		t.Fatalf("examples = %+v", fields)
+	}
+}
+
 func TestSystemTimezoneUsesTimedatectlName(t *testing.T) {
 	service := manager{
 		exists: func(command string) bool { return command == "timedatectl" },
