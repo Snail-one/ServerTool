@@ -19,6 +19,10 @@ const (
 	strictListKey = "Unattended-Upgrade::Package-Whitelist-Strict"
 	kernelPattern = "^linux-(image|headers|modules|kbuild|source|tools)(-|$)"
 	dockerPattern = "^(docker[.]io|docker-ce(-cli|-rootless-extras)?|docker-cli|docker-buildx(-plugin)?|docker-compose(-plugin)?|containerd([.]io)?|runc)$"
+	// Docker's InRelease puts the Debian codename in Suite and leaves Codename empty.
+	// unattended-upgrades matches codename against that empty field, so suite is the field that selects the repository.
+	dockerOrigin       = "site=download.docker.com,suite=${distro_codename},component=stable"
+	legacyDockerOrigin = "site=download.docker.com,codename=${distro_codename},component=stable"
 )
 
 type updateScope struct {
@@ -52,7 +56,7 @@ func (scope updateScope) origins() []string {
 			"origin=Debian,codename=${distro_codename}-updates,label=Debian")
 	}
 	if scope.Docker {
-		patterns = append(patterns, "site=download.docker.com,codename=${distro_codename},component=stable")
+		patterns = append(patterns, dockerOrigin)
 	}
 	return patterns
 }
@@ -99,10 +103,23 @@ func (service manager) readScope() (scope updateScope, previous []byte, exists b
 		return
 	}
 	header, _, _ := bytes.Cut(bytes.TrimPrefix(previous, []byte(managedHeader+"// ")), []byte("\n"))
-	if json.Unmarshal(header, &scope) != nil || scope.render() != string(previous) {
+	if json.Unmarshal(header, &scope) != nil || !scope.sameFile(string(previous)) {
 		err = fmt.Errorf("更新范围配置有外部修改，请检查 %s", path)
+		return
 	}
-	return
+	if string(previous) == scope.render() || service.root == nil || !service.root() {
+		return
+	}
+	if err = service.saveScope(scope, previous, true); err != nil {
+		return
+	}
+	return service.readScope()
+}
+
+// sameFile reports whether content is the current scope file or the earlier Docker origin that matched Codename.
+func (scope updateScope) sameFile(content string) bool {
+	rendered := scope.render()
+	return content == rendered || content == strings.Replace(rendered, dockerOrigin, legacyDockerOrigin, 1)
 }
 
 func (service manager) saveScope(scope updateScope, previous []byte, exists bool) error {
@@ -173,6 +190,7 @@ func effectiveScopeLabels(config map[string]map[string]int) map[string]string {
 			sources[pattern] = key
 		}
 	}
+	sources[legacyDockerOrigin] = "5"
 	allowed := make(map[string]bool)
 	customSource := len(config[allowedKey]) > 0
 	for pattern := range config[originsKey] {

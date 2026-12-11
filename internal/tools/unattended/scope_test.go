@@ -97,9 +97,27 @@ Unattended-Upgrade::Package-Blacklist { "^custom-package$"; };
 	if !samePatterns(lists[originsKey], []string{
 		"origin=Debian,codename=${distro_codename},label=Debian",
 		"origin=Debian,codename=${distro_codename}-updates,label=Debian",
-		"site=download.docker.com,codename=${distro_codename},component=stable",
+		dockerOrigin,
 	}) || !samePatterns(lists[blacklistKey], []string{"^custom-package$"}) {
 		t.Fatalf("unexpected ordinary and Docker config: %v", lists)
+	}
+	_, previous, exists = read()
+	legacyPath := service.scopePath()
+	legacyBody := strings.Replace(string(previous), dockerOrigin, legacyDockerOrigin, 1)
+	write(legacyPath, legacyBody)
+	service.root = func() bool { return false }
+	if _, kept, _ := read(); string(kept) != legacyBody {
+		t.Fatal("reading without root rewrote the legacy Docker origin")
+	}
+	if lists = load(); lists[originsKey][legacyDockerOrigin] != 1 {
+		t.Fatalf("legacy Docker origin missing from apt: %v", lists[originsKey])
+	}
+	if labels := effectiveScopeLabels(map[string]map[string]int{originsKey: {legacyDockerOrigin: 1}}); labels["5"] != "开启" || labels["1"] != "关闭" {
+		t.Fatalf("legacy Docker origin was not recognized: %v", labels)
+	}
+	service.root = func() bool { return true }
+	if _, rewritten, _ := read(); !strings.Contains(string(rewritten), dockerOrigin) || strings.Contains(string(rewritten), legacyDockerOrigin) {
+		t.Fatal("reading as root did not replace the legacy Docker origin")
 	}
 
 	_, previous, exists = read()
