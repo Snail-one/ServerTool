@@ -22,10 +22,10 @@ func TestPlanForChoice(t *testing.T) {
 		{choice: "4", wantArgs: []string{"network", "prune", "-f"}, wantConfirm: true},
 		{choice: "5", wantArgs: []string{"image", "prune", "-a", "-f"}, wantConfirm: true},
 		{choice: "6", wantArgs: []string{"container", "prune", "-f"}, wantConfirm: true},
-		{choice: "7", wantArgs: []string{"system", "prune", "-f"}, wantConfirm: true},
-		{choice: "8", wantArgs: []string{"system", "prune", "-a", "-f"}, wantConfirm: true},
-		{choice: "9", wantArgs: []string{"system", "prune", "-a", "--volumes", "-f"}, wantConfirm: true},
-		{choice: "10", wantArgs: []string{"volume", "prune", "-a", "-f"}, wantConfirm: true},
+		{choice: "7", wantArgs: []string{"volume", "prune", "-a", "-f"}, wantConfirm: true},
+		{choice: "8", wantArgs: []string{"system", "prune", "-f"}, wantConfirm: true},
+		{choice: "9", wantArgs: []string{"system", "prune", "-a", "-f"}, wantConfirm: true},
+		{choice: "10", wantArgs: []string{"system", "prune", "-a", "--volumes", "-f"}, wantConfirm: true},
 		{choice: "bad", wantErrPart: "无效容器清理选项"},
 	}
 
@@ -55,7 +55,7 @@ func TestPlanForChoice(t *testing.T) {
 }
 
 func TestVolumeCleanupRequiresConfirmation(t *testing.T) {
-	for _, choice := range []string{"9", "10"} {
+	for _, choice := range []string{"7", "10"} {
 		for _, confirmed := range []bool{false, true} {
 			t.Run(choice+"/"+map[bool]string{false: "cancel", true: "confirm"}[confirmed], func(t *testing.T) {
 				item, err := planForChoice(choice)
