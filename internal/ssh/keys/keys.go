@@ -23,6 +23,8 @@ type authorizedKeyEntry struct {
 var sshAuthorizedKeysMarkers = storage.ConfigMarker("SSH AUTHORIZED KEYS", "SSH AUTHORIZED KEYS")
 var sshAuthorizedKeysBegin, sshAuthorizedKeysEnd = sshAuthorizedKeysMarkers.Pair()
 
+func AuthorizedKeysBlock() storage.BlockMarker { return sshAuthorizedKeysMarkers }
+
 var (
 	runEditor       = system.Run
 	editorAvailable = system.CommandExists

@@ -15,6 +15,8 @@ import (
 var pathMarkers = storage.ConfigMarker("GO", "GO ENVIRONMENT")
 var pathBegin, pathEnd = pathMarkers.Pair()
 
+func PathBlock() storage.BlockMarker { return pathMarkers }
+
 const (
 	officialRoot = "/usr/local/go"
 	pathBody     = `export PATH="/opt/go/current/bin:$PATH"`

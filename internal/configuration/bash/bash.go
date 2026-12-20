@@ -15,6 +15,8 @@ import (
 var bashAliasMarkers = storage.ConfigMarker("BASH", "BASH ALIASES")
 var bashAliasBegin, bashAliasEnd = bashAliasMarkers.Pair()
 
+func AliasBlock() storage.BlockMarker { return bashAliasMarkers }
+
 const (
 	baseAliasBlock = `alias l='ls -lh'
 alias la='ls -A'

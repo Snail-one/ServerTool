@@ -13,6 +13,8 @@ import (
 	"snail_tool/internal/tempguard"
 )
 
+const DefaultConfigPath = "/etc/nftables.conf"
+
 // Store holds the environment required by firewall configuration operations.
 type Store struct {
 	Path             string

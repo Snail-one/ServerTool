@@ -14,6 +14,8 @@ import (
 var forwardingMarkers = storage.ConfigMarker("IP FORWARDING", "IP FORWARDING")
 var forwardingBegin, forwardingEnd = forwardingMarkers.Pair()
 
+func ForwardingBlock() storage.BlockMarker { return forwardingMarkers }
+
 const (
 	ipv4Forwarding = "net.ipv4.ip_forward"
 	ipv6Forwarding = "net.ipv6.conf.all.forwarding"

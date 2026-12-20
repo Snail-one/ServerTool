@@ -44,7 +44,7 @@ func DefaultEnvironment() *Environment {
 		CommandRun:            system.Run,
 		CommandOutput:         system.Output,
 		IsRoot:                system.IsRoot,
-		ConfigPath:            "/etc/nftables.conf",
+		ConfigPath:            configuration.DefaultConfigPath,
 		DataDir:               storage.DataDir,
 		ForwardingProcRoot:    ipforwarding.DefaultProcRoot,
 		ForwardingConfigPath:  ipforwarding.DefaultConfigPath,

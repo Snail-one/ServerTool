@@ -22,6 +22,15 @@ func CommentMarker(comment, name string) BlockMarker {
 
 func (m BlockMarker) Pair() (string, string) { return m.Begin, m.End }
 
+// MigrationLabels describes the two names shared by a block's BEGIN and END lines.
+func (m BlockMarker) MigrationLabels() (string, string) {
+	if m.legacy == "" {
+		return "", ""
+	}
+	current := strings.TrimSuffix(strings.TrimPrefix(m.Begin, "# ===== BEGIN "), " =====")
+	return "SNAIL " + m.legacy, current
+}
+
 func (m BlockMarker) Present(content string) bool {
 	return m.present(content) || (m.legacy != "" && CommentMarker("#", m.legacy).present(content))
 }

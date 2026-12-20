@@ -6,6 +6,7 @@ import (
 
 	commonbash "snail_tool/internal/configuration/bash"
 	commoncompletion "snail_tool/internal/configuration/completion"
+	"snail_tool/internal/configuration/markerupgrade"
 	commonproxy "snail_tool/internal/configuration/proxy"
 	"snail_tool/internal/configuration/quicksetup"
 	"snail_tool/internal/configuration/swap"
@@ -36,6 +37,7 @@ func Run(view *ui.UI) error {
 		ui.MenuOptionStatusHint("4", "Bash 自动补全", ui.InstallationBadge(status.completion), "bash-completion")
 		ui.MenuOptionStatus("5", "Swap 管理", swap.StatusBadge())
 		ui.MenuOptionStatusHint("6", "tmux 配置", ui.ConfiguredBadge(status.tmux), "~/.tmux.conf")
+		ui.MenuOptionHint("7", "升级配置标记", "预览并批量升级旧标记")
 		fmt.Println()
 		ui.MenuShortcutStatusHint("p", "HTTP/HTTPS 代理", ui.ConfiguredBadge(status.proxy), "")
 		ui.MenuExit("0/q", "返回")
@@ -72,6 +74,10 @@ func Run(view *ui.UI) error {
 			})
 		case "6":
 			ui.RunAction(view, "tmux 配置失败，已返回配置管理", commontmux.Run)
+		case "7":
+			ui.RunAction(view, "配置标记升级失败，已返回配置管理", func() error {
+				return markerupgrade.Run(view, account)
+			})
 		case "p":
 			ui.RunAction(view, "代理配置失败，已返回配置管理", func() error {
 				return commonproxy.Run(view)

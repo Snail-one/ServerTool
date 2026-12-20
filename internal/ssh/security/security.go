@@ -50,13 +50,19 @@ type EffectiveConfig struct {
 
 var managedSSHDConfigMarkers = storage.ConfigMarker("SSHD", "TOOL SERVERTOOL SSHD CONFIG")
 var managedSSHDConfigBegin, managedSSHDConfigEnd = managedSSHDConfigMarkers.Pair()
+
 var managedSSHDIncludeMarkers = storage.ConfigMarker("SSH INCLUDE", "SSH INCLUDE")
 var managedSSHDIncludeBegin, managedSSHDIncludeEnd = managedSSHDIncludeMarkers.Pair()
 
+func SSHDConfigBlock() storage.BlockMarker  { return managedSSHDConfigMarkers }
+func SSHDIncludeBlock() storage.BlockMarker { return managedSSHDIncludeMarkers }
+
 const (
-	sshdConfigPath       = "/etc/ssh/sshd_config"
+	SSHDPath             = "/etc/ssh/sshd_config"
+	sshdConfigPath       = SSHDPath
 	sshdConfigDir        = "/etc/ssh/sshd_config.d"
-	customSSHDConfigPath = "/etc/ssh/sshd_config.d/99-custom.conf"
+	CustomSSHDPath       = "/etc/ssh/sshd_config.d/99-custom.conf"
+	customSSHDConfigPath = CustomSSHDPath
 	sshdCommandPath      = "/usr/sbin/sshd"
 )
 
