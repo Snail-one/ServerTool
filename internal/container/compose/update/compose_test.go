@@ -40,7 +40,7 @@ func TestComposePullArgs(t *testing.T) {
 }
 
 func TestComposeUpArgs(t *testing.T) {
-	if got, want := composeUpArgs(), []string{"up", "-d", "--remove-orphans"}; !reflect.DeepEqual(got, want) {
+	if got, want := composeUpArgs(), []string{"up", "-d", "--no-build", "--remove-orphans"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("up args mismatch: got %#v, want %#v", got, want)
 	}
 }

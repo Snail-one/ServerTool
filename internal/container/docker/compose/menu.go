@@ -13,7 +13,7 @@ func Run(view *ui.UI) error {
 	for {
 		ui.StartPage("容器管理", "Docker", "Compose")
 		ui.MenuOptionHint("1", "管理运行中项目", command+" ls")
-		ui.MenuOptionHint("2", "更新运行中应用", command+" pull && "+command+" up -d --remove-orphans")
+		ui.MenuOptionHint("2", "更新运行中应用", command+" pull && "+command+" up -d --no-build --remove-orphans")
 		ui.MenuOptionHint("3", "重建运行中项目", command+" down && "+command+" up -d")
 		ui.MenuExit("0/q", "返回")
 

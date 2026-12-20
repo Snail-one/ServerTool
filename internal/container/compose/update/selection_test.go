@@ -56,6 +56,8 @@ func TestUpdateSelectionFlow(t *testing.T) {
 				{"web", "running", file},
 				{"api", "running(2), exited(1)", file + "," + extra},
 				{"db", "running(1)", file},
+				{"builder", "running(1)", file},
+				{"broken", "running(1)", file},
 			}
 			data, err := json.Marshal(rows)
 			if err != nil {
@@ -71,8 +73,13 @@ case "$*" in
  "compose ls --format json") echo "$PROJECTS" ;;
  *" ps --all -q") echo id; echo other ;;
  *" ps --status running -q") if [ "$3" != "db" ]; then echo id; fi ;;
- *" config --format json") echo '{"services":{}}' ;;
- *" pull"|*" up -d --remove-orphans") printf '%s|' "$@" >> "$TRACE"; echo >> "$TRACE" ;;
+ *" config --format json")
+    case "$3" in
+      builder) echo '{"services":{"web":{"image":"example"},"worker":{"build":{"context":"."}}}}' ;;
+      broken) exit 1 ;;
+      *) echo '{"services":{"app":{"image":"example"}}}' ;;
+    esac ;;
+ *" pull"|*" up -d --no-build --remove-orphans") printf '%s|' "$@" >> "$TRACE"; echo >> "$TRACE" ;;
  *) exit 2 ;;
 esac
 `
@@ -121,7 +128,7 @@ esac
 						if name == "api" {
 							prefix += "-f|" + extra + "|"
 						}
-						want += prefix + "pull|\n" + prefix + "up|-d|--remove-orphans|\n"
+						want += prefix + "pull|\n" + prefix + "up|-d|--no-build|--remove-orphans|\n"
 					}
 					got, err := os.ReadFile(trace)
 					if err != nil || strings.TrimSpace(string(got)) != strings.TrimSpace(want) {
@@ -130,5 +137,49 @@ esac
 				})
 			}
 		})
+	}
+}
+
+func TestBuildCheckBeforeSelectionAndExecution(t *testing.T) {
+	root := t.TempDir()
+	bin := filepath.Join(root, "compose")
+	trace := filepath.Join(root, "unexpected")
+	t.Setenv("TRACE", trace)
+	script := `#!/bin/sh
+case "$*" in
+ *"config --format json") echo "$CONFIG" ;;
+ *"ps --status running -q") echo id ;;
+ *) echo "$*" >>"$TRACE"; exit 1 ;;
+esac
+`
+	if err := os.WriteFile(bin, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := ComposeCommand{Name: bin, ConfigFormatJSON: true}
+	projects := []updateProject{{name: "api", dir: root, counts: "1/1"}}
+	t.Setenv("CONFIG", `{"services":{"api":{"image":"example"}}}`)
+	eligible, skipped := checkBuilds(cmd, projects)
+	if len(eligible) != 1 || len(skipped) != 0 {
+		t.Fatal(eligible, skipped)
+	}
+	t.Setenv("CONFIG", `{"services":{"api":{"image":"example","build":"."}}}`)
+	if ran, err := updateComposeDir(eligible[0].command(cmd), root); err != nil || ran {
+		t.Fatalf("changed project ran: %t %v", ran, err)
+	}
+	if got, skip := checkBuilds(cmd, projects); len(got) != 0 || len(skip) != 1 || !strings.Contains(skip[0], "build") {
+		t.Fatal(got, skip)
+	}
+	for _, raw := range []string{"", "{}", "null", "invalid"} {
+		t.Setenv("CONFIG", raw)
+		if reason := buildSkipReason(cmd, root); !strings.Contains(reason, "无法检测") {
+			t.Fatalf("invalid config %q: %q", raw, reason)
+		}
+	}
+	cmd.ConfigFormatJSON = false
+	if reason := buildSkipReason(cmd, root); !strings.Contains(reason, "不支持") {
+		t.Fatal(reason)
+	}
+	if _, err := os.Stat(trace); !os.IsNotExist(err) {
+		t.Fatal("unexpected modifying command")
 	}
 }

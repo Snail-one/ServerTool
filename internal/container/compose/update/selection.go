@@ -2,6 +2,7 @@ package update
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -160,6 +161,30 @@ func printUpdateProjects(projects []updateProject) {
 	fmt.Println()
 }
 
+// Filter before assigning numbers so single selection and "a" use the same list.
+func checkBuilds(compose ComposeCommand, projects []updateProject) (eligible []updateProject, skipped []string) {
+	for _, p := range projects {
+		if reason := buildSkipReason(p.command(compose), p.dir); reason != "" {
+			skipped = append(skipped, p.name+"  —  "+reason)
+			continue
+		}
+		p.fillCounts(compose)
+		eligible = append(eligible, p)
+	}
+	return eligible, skipped
+}
+
+func printBuildSkips(skipped []string) {
+	if len(skipped) == 0 {
+		return
+	}
+	fmt.Println(ui.WarningText(fmt.Sprintf("已跳过 %d 个项目", len(skipped))))
+	for _, line := range skipped {
+		fmt.Println("  " + line)
+	}
+	fmt.Println()
+}
+
 func (r Runtime) Run(view *ui.UI) error {
 	title := []string{"容器管理", r.label(), "Compose", "更新运行中应用"}
 	ui.StartPage(title...)
@@ -183,17 +208,23 @@ func (r Runtime) Run(view *ui.UI) error {
 		log.Info("未发现运行中的 Compose 项目")
 		return nil
 	}
-	for i := range projects {
-		projects[i].fillCounts(compose)
+	var excluded []string
+	ui.NewDetectionProgress(os.Stdout).Step("检查 Compose 项目构建配置", func() {
+		projects, excluded = checkBuilds(compose, projects)
+	})
+	if len(projects) == 0 {
+		ui.StartPage(title...)
+		printBuildSkips(excluded)
+		log.Info("没有可更新的项目")
+		return nil
 	}
 	var selected []updateProject
 	err = ui.RunPromptSteps(
 		ui.PromptStep{Run: func() error {
-			if len(selected) > 0 {
-				ui.StartPage(title...)
-			}
+			ui.StartPage(title...)
 			printUpdateProjects(projects)
-			ui.MenuShortcutHint("a", "更新全部运行中项目", fmt.Sprintf("共 %d 个", len(projects)))
+			printBuildSkips(excluded)
+			ui.MenuShortcutHint("a", "更新全部可选项目", fmt.Sprintf("共 %d 个", len(projects)))
 			ui.MenuExit("0/q", "返回 Compose")
 			for {
 				raw, err := view.Ask("请选择项目编号（多选用空格或逗号分隔）：")
@@ -240,7 +271,7 @@ func (r Runtime) Run(view *ui.UI) error {
 	if err != nil {
 		return err
 	}
-	updated, skipped := 0, 0
+	updated, skipped := 0, len(excluded)
 	for i, p := range selected {
 		fmt.Printf("\n[%d/%d] %s\n", i+1, len(selected), p.name)
 		ran, err := updateComposeDir(p.command(compose), p.dir)

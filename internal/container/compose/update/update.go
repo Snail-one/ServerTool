@@ -277,17 +277,12 @@ func updateComposeDir(compose ComposeCommand, dir string) (bool, error) {
 		return false, nil
 	}
 
-	log.Info("更新（运行中）: ", dir)
-
-	hasBuild, err := composeProjectHasBuild(compose, dir)
-	if err != nil {
-		return true, err
-	}
-	if hasBuild {
-		log.Info("跳过（需要构建）: ", dir)
+	// Recheck after confirmation: the configuration may have changed since selection.
+	if reason := buildSkipReason(compose, dir); reason != "" {
+		log.Warn("跳过 " + dir + "：" + reason)
 		return false, nil
 	}
-
+	log.Info("更新（运行中）: ", dir)
 	if err := RunCompose(compose, dir, composePullArgs(compose)...); err != nil {
 		return true, fmt.Errorf("%s pull 失败: %w", dir, err)
 	}
@@ -302,7 +297,7 @@ func composePullArgs(compose ComposeCommand) []string {
 }
 
 func composeUpArgs() []string {
-	return []string{"up", "-d", "--remove-orphans"}
+	return []string{"up", "-d", "--no-build", "--remove-orphans"}
 }
 
 type composeConfig struct {
@@ -313,21 +308,22 @@ type composeServiceConfig struct {
 	Build json.RawMessage `json:"build"`
 }
 
-func composeProjectHasBuild(compose ComposeCommand, dir string) (bool, error) {
+func buildSkipReason(compose ComposeCommand, dir string) string {
 	if !compose.ConfigFormatJSON {
-		log.Warn("Compose 不支持 config --format json，无法检测 build 配置：", dir)
-		return false, nil
+		return "无法检测：Compose 不支持 config --format json"
 	}
-
 	output, err := composeOutput(compose, dir, "config", "--format", "json")
 	if err != nil {
-		return false, fmt.Errorf("%s config 失败: %w", dir, err)
+		return "无法检测：读取 Compose 配置失败"
 	}
 	hasBuild, err := composeConfigHasBuild([]byte(output))
 	if err != nil {
-		return false, fmt.Errorf("%s config 解析失败: %w", dir, err)
+		return "无法检测：Compose 配置无效"
 	}
-	return hasBuild, nil
+	if hasBuild {
+		return "含 build 配置，需要本地构建"
+	}
+	return ""
 }
 
 func composeConfigHasBuild(raw []byte) (bool, error) {
@@ -336,6 +332,9 @@ func composeConfigHasBuild(raw []byte) (bool, error) {
 		return false, err
 	}
 
+	if len(config.Services) == 0 {
+		return false, fmt.Errorf("Compose 配置中没有服务")
+	}
 	for _, service := range config.Services {
 		build := strings.TrimSpace(string(service.Build))
 		if build != "" && build != "null" {
