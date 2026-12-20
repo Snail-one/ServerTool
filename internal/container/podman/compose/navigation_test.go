@@ -41,10 +41,11 @@ func TestProjectCancellationReturnsWithoutAnExtraPause(t *testing.T) {
 	}
 }
 
-func TestComposeScanReturnsThroughProjectListAndDirectoryPrompt(t *testing.T) {
+func TestRunningProjectsReturnAndRefresh(t *testing.T) {
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "podman"), []byte(`#!/bin/sh
 case "$*" in
+  *" ls --format json") printf '[{"Name":"app","ConfigFiles":"%s/compose.yml"}]\n' "$PROJECT"; exit 0 ;;
   *" stop") : > "$TRACE.stopped" ;;
   *" ps --all --format json") if [ -f "$TRACE.stopped" ]; then : > "$TRACE.refreshed"; fi ;;
 esac
@@ -53,26 +54,19 @@ printf '[]\n'
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
-	root := t.TempDir()
-	project := filepath.Join(root, "app")
-	if err := os.Mkdir(project, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(project, "compose.yml"), []byte("services: {}\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	t.Setenv("PROJECT", t.TempDir())
 	for _, sequence := range []string{
-		"1\nq\nq\nq\n",      // actions -> project list -> scan directories -> Compose
-		"1\n2\ny\n\nq\nq\n", // completed action -> project list -> scan directories
+		"1\nq\nq\n",
+		"1\n2\ny\n\nq\n",
 	} {
 		t.Run(sequence, func(t *testing.T) {
 			trace := filepath.Join(t.TempDir(), "compose")
 			t.Setenv("TRACE", trace)
-			view := navigationUI(t, root+"\n"+sequence+"parent-next\n")
-			if err := manageComposeProjects(view, false); !errors.Is(err, ui.ErrReturnToMenu) {
+			view := navigationUI(t, sequence+"parent-next\n")
+			if err := manageRunning(view); !errors.Is(err, ui.ErrReturnToMenu) {
 				t.Fatal(err)
 			}
-			if sequence == "1\n2\ny\n\nq\nq\n" {
+			if sequence == "1\n2\ny\n\nq\n" {
 				if _, err := os.Stat(trace + ".refreshed"); err != nil {
 					t.Fatal("project list did not refresh after stop")
 				}

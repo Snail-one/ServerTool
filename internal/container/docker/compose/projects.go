@@ -107,21 +107,6 @@ func listComposeProjectsFromLS(compose update.ComposeCommand) ([]composeProjectI
 	return enrichComposeProjects(compose, sortComposeProjects(mapComposeProjects(byDir))), nil
 }
 
-func listComposeProjectsFromDirs(compose update.ComposeCommand, dirs []string) []composeProjectInfo {
-	projects := make([]composeProjectInfo, 0, len(dirs))
-	for _, dir := range dirs {
-		dir = filepath.Clean(strings.TrimSpace(dir))
-		if dir == "" {
-			continue
-		}
-		projects = append(projects, composeProjectInfo{
-			Name: filepath.Base(dir),
-			Dir:  dir,
-		})
-	}
-	return enrichComposeProjects(compose, sortComposeProjects(projects))
-}
-
 func mapComposeProjects(projects map[string]composeProjectInfo) []composeProjectInfo {
 	result := make([]composeProjectInfo, 0, len(projects))
 	for _, project := range projects {

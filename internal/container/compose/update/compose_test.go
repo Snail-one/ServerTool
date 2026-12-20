@@ -32,89 +32,6 @@ func TestComposeDirectoryParsingKeepsUpdateAndManagementScopesSeparate(t *testin
 	}
 }
 
-func TestFindComposeDirsMatchesScriptDepthAndDedupes(t *testing.T) {
-	root := t.TempDir()
-	appOne := filepath.Join(root, "app-one")
-	appTwo := filepath.Join(root, "app-two")
-
-	writeTestFile(t, filepath.Join(appOne, "docker-compose.yml"), "services: {}\n")
-	writeTestFile(t, filepath.Join(appOne, "compose.yaml"), "services: {}\n")
-	writeTestFile(t, filepath.Join(appTwo, "compose.yml"), "services: {}\n")
-	writeTestFile(t, filepath.Join(root, "docker-compose.yml"), "services: {}\n")
-	writeTestFile(t, filepath.Join(root, "group", "app-three", "docker-compose.yml"), "services: {}\n")
-	writeTestFile(t, filepath.Join(root, "app-four", "Dockerfile"), "FROM scratch\n")
-
-	got, err := findComposeDirs(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	want := []string{appOne, appTwo}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("compose dirs mismatch\ngot:  %#v\nwant: %#v", got, want)
-	}
-}
-
-func TestFindComposeDirsReturnsEmptyWhenNoneFound(t *testing.T) {
-	root := t.TempDir()
-	writeTestFile(t, filepath.Join(root, "app", "Dockerfile"), "FROM scratch\n")
-
-	got, err := findComposeDirs(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 0 {
-		t.Fatalf("expected no compose dirs, got %#v", got)
-	}
-}
-
-func TestFindComposeDirsInRootsDedupesAcrossRoots(t *testing.T) {
-	root := t.TempDir()
-	firstRoot := filepath.Join(root, "first")
-	secondRoot := filepath.Join(root, "second")
-	appOne := filepath.Join(firstRoot, "app-one")
-	appTwo := filepath.Join(secondRoot, "app-two")
-
-	writeTestFile(t, filepath.Join(appOne, "compose.yml"), "services: {}\n")
-	writeTestFile(t, filepath.Join(appTwo, "docker-compose.yaml"), "services: {}\n")
-
-	got, err := findComposeDirsInRoots([]string{firstRoot, secondRoot, firstRoot})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	want := []string{appOne, appTwo}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("compose dirs mismatch\ngot:  %#v\nwant: %#v", got, want)
-	}
-}
-
-func TestParseComposeRootsUsesDefaultsAndSplitsInput(t *testing.T) {
-	defaults := []string{"/opt/apps", "/docker"}
-	if got, err := parseComposeRoots("", defaults); err != nil || !reflect.DeepEqual(got, defaults) {
-		t.Fatalf("default roots mismatch: got %#v, want %#v, err %v", got, defaults, err)
-	}
-
-	got, err := parseComposeRoots("/opt/apps, /docker /opt/apps//", defaults)
-	want := []string{"/opt/apps", "/docker"}
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("parsed roots mismatch: got %#v, want %#v, err %v", got, want, err)
-	}
-}
-
-func TestComposeScanRootsAcceptQuotedPathsAndRejectInvalidInput(t *testing.T) {
-	got, err := parseComposeRoots(`"/docker/my app"，'/opt/项目,数据' /docker/my-app "/docker/trailing "`, nil)
-	want := []string{"/docker/my app", "/opt/项目,数据", "/docker/my-app", "/docker/trailing "}
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("quoted paths: got %#v err %v", got, err)
-	}
-	for _, raw := range []string{",，", `"/docker/my app`, `''`, `"  "`, "/docker\u200b", "/docker\xff", "/docker\r"} {
-		if got, err := parseComposeRoots(raw, []string{"/must-not-scan"}); err == nil || len(got) != 0 {
-			t.Fatalf("invalid input must not fall back to default scanning: %q: %#v, %v", raw, got, err)
-		}
-	}
-}
-
 func TestComposePullArgs(t *testing.T) {
 	want := []string{"pull"}
 	if got := composePullArgs(ComposeCommand{}); !reflect.DeepEqual(got, want) {
@@ -300,16 +217,6 @@ func TestComposeConfigHasBuild(t *testing.T) {
 				t.Fatalf("has build = %v, want %v", got, tt.want)
 			}
 		})
-	}
-}
-
-func writeTestFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-		t.Fatal(err)
 	}
 }
 

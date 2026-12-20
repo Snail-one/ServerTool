@@ -18,15 +18,6 @@ type composeProjectAction struct {
 	Args []string
 }
 
-func manageRunning(view *ui.UI) error {
-	return manageComposeProjects(view, true)
-}
-
-// manageScanned 入口：管理通过扫描目录获取的 docker compose 项目
-func manageScanned(view *ui.UI) error {
-	return manageComposeProjects(view, false)
-}
-
 func composeProjectStatusDisplay(project composeProjectInfo) string {
 	if project.Status != "" {
 		return project.Status
@@ -115,37 +106,21 @@ func colorComposeStatus(status string) string {
 	}
 }
 
-func manageComposeProjects(view *ui.UI, useLS bool) error {
+func manageRunning(view *ui.UI) error {
 	compose, err := update.Podman.DetectComposeCommand()
 	if err != nil {
 		return err
 	}
 
-	var dirs []string
 	for {
-		var projects []composeProjectInfo
-		if useLS {
-			projects, err = listComposeProjectsFromLS(compose)
-			if err != nil {
-				return err
-			}
-		} else {
-			if dirs == nil {
-				_, dirs, err = update.Podman.AskComposeScanDirs(view, update.DefaultComposeRoots())
-				if err != nil {
-					return err
-				}
-			}
-			projects = listComposeProjectsFromDirs(compose, dirs)
+		projects, err := listComposeProjectsFromLS(compose)
+		if err != nil {
+			return err
 		}
 
 		if len(projects) == 0 {
 			log.Info("未发现 Compose 项目")
 			view.Pause()
-			if !useLS {
-				dirs = nil
-				continue
-			}
 			return ui.ErrReturnToMenu
 		}
 
@@ -161,10 +136,6 @@ func manageComposeProjects(view *ui.UI, useLS bool) error {
 			fmt.Println()
 
 			if ui.IsReturnChoice(raw) {
-				if !useLS {
-					dirs = nil
-					break
-				}
 				return ui.ErrReturnToMenu
 			}
 
@@ -182,7 +153,6 @@ func manageComposeProjects(view *ui.UI, useLS bool) error {
 				}
 				return err
 			}
-			// Refresh status without asking for the scan roots again.
 			break
 		}
 	}
