@@ -126,7 +126,7 @@ func (service manager) editSchedule(view *ui.UI, name string, reset bool) error 
 			return nil
 		}},
 		ui.PromptStep{Run: func() error {
-			delay, err = askSeconds(view, "最大随机延迟（秒，回车或 0 表示关闭，q 返回）：", "0", 0)
+			delay, err = askSeconds(view, "最大随机延迟（单位秒，回车默认 10 分钟，0 关闭，q 返回）：", "600", 0)
 			return err
 		}},
 		ui.PromptStep{Run: func() error {
