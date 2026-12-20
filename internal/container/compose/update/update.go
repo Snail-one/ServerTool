@@ -59,20 +59,30 @@ type composeRebuildResult struct {
 
 type composeRunner func(ComposeCommand, string, ...string) error
 
-func Run(view *ui.UI) error {
-	return RunWithRuntime(view, "")
+type Runtime string
+
+const (
+	Docker Runtime = "docker"
+	Podman Runtime = "podman"
+)
+
+func (r Runtime) label() string {
+	if r == Podman {
+		return "Podman"
+	}
+	return "Docker"
 }
 
-func RunWithRuntime(view *ui.UI, runtimeName string) error {
-	log.Info("批量更新运行中的 Podman Compose 应用")
+func (r Runtime) Run(view *ui.UI) error {
+	log.Info("批量更新运行中的 " + r.label() + " Compose 应用")
 	fmt.Println()
 
-	compose, err := composeCommandForRuntime(runtimeName)
+	compose, err := r.DetectComposeCommand()
 	if err != nil {
 		return err
 	}
 
-	fmt.Println("正在通过 podman compose ls 获取运行中的项目...")
+	fmt.Println("正在通过 " + compose.Display + " ls 获取运行中的项目...")
 	dirs, err := GetComposeProjectDirsFromLS(compose)
 	if err != nil {
 		return err
@@ -82,7 +92,7 @@ func RunWithRuntime(view *ui.UI, runtimeName string) error {
 		return nil
 	}
 
-	ui.PrintField("来源", "podman compose ls")
+	ui.PrintField("来源", compose.Display+" ls")
 	ui.PrintField("Compose 命令", compose.Display)
 	fmt.Printf("找到 %d 个 Compose 目录：\n", len(dirs))
 	for _, dir := range dirs {
@@ -182,41 +192,33 @@ func parseComposeProjectDirs(output string, runningOnly bool) ([]string, error) 
 	return result, nil
 }
 
-func RebuildRunningComposeProjects(view *ui.UI) error {
-	return RebuildRunningComposeProjectsForRuntime(view, "")
+func (r Runtime) RebuildRunningComposeProjects(view *ui.UI) error {
+	return r.RebuildRunningComposeProjectsWithPrompt(view, "")
 }
 
-func RebuildRunningComposeProjectsForRuntime(view *ui.UI, runtimeName string) error {
-	return rebuildRunningComposeProjectsForRuntime(view, runtimeName, "")
-}
-
-func RebuildRunningComposeProjectsWithPrompt(confirmer ComposeRebuildConfirmer, confirmPrompt string) error {
-	return rebuildRunningComposeProjectsForRuntime(confirmer, "", confirmPrompt)
-}
-
-func rebuildRunningComposeProjectsForRuntime(confirmer ComposeRebuildConfirmer, runtimeName, confirmPrompt string) error {
-	log.Info("批量重建运行中的 Podman Compose 项目")
+func (r Runtime) RebuildRunningComposeProjectsWithPrompt(confirmer ComposeRebuildConfirmer, confirmPrompt string) error {
+	log.Info("批量重建运行中的 " + r.label() + " Compose 项目")
 	fmt.Println()
 
-	compose, err := composeCommandForRuntime(runtimeName)
+	compose, err := r.DetectComposeCommand()
 	if err != nil {
 		return err
 	}
 
-	fmt.Println("正在通过 podman compose ls 获取运行中的项目...")
+	fmt.Println("正在通过 " + compose.Display + " ls 获取运行中的项目...")
 	dirs, err := GetComposeProjectDirsFromLS(compose)
 	if err != nil {
 		return err
 	}
 
-	result, err := rebuildRunningComposeProjects(confirmer, compose, dirs, RunCompose, confirmPrompt)
+	result, err := r.rebuildRunningComposeProjects(confirmer, compose, dirs, RunCompose, confirmPrompt)
 	if err == nil && result.Canceled {
 		return ui.ErrReturnToMenu
 	}
 	return err
 }
 
-func rebuildRunningComposeProjects(confirmer ComposeRebuildConfirmer, compose ComposeCommand, dirs []string, runner composeRunner, confirmPrompt string) (composeRebuildResult, error) {
+func (r Runtime) rebuildRunningComposeProjects(confirmer ComposeRebuildConfirmer, compose ComposeCommand, dirs []string, runner composeRunner, confirmPrompt string) (composeRebuildResult, error) {
 	result := composeRebuildResult{Dirs: append([]string{}, dirs...)}
 	if confirmPrompt == "" {
 		confirmPrompt = fmt.Sprintf("将依次执行 %s down 和 %s up -d（不会删除卷），是否继续？(y/N)：", compose.Display, compose.Display)
@@ -230,7 +232,7 @@ func rebuildRunningComposeProjects(confirmer ComposeRebuildConfirmer, compose Co
 	for _, dir := range dirs {
 		fmt.Printf("- %s\n", dir)
 	}
-	ui.PrintField("说明", "只会重建 Podman Compose 项目；非 Compose 创建的容器需按原 podman run 参数手动重建")
+	ui.PrintField("说明", "只会重建 "+r.label()+" Compose 项目；非 Compose 创建的容器需按原 "+string(r)+" run 参数手动重建")
 	fmt.Println()
 
 	if len(dirs) == 0 {
@@ -281,7 +283,7 @@ func composeOutputGlobal(compose ComposeCommand, args ...string) (string, error)
 	return string(out), err
 }
 
-func AskComposeScanDirs(view *ui.UI, defaultRoots []string) ([]string, []string, error) {
+func (r Runtime) AskComposeScanDirs(view *ui.UI, defaultRoots []string) ([]string, []string, error) {
 	for {
 		fmt.Println("默认扫描目录：")
 		for _, root := range defaultRoots {
@@ -305,7 +307,7 @@ func AskComposeScanDirs(view *ui.UI, defaultRoots []string) ([]string, []string,
 		}
 		existingRoots := filterExistingComposeRoots(roots)
 		if len(existingRoots) == 0 {
-			fmt.Println("没有可扫描的 Podman Compose 目录")
+			fmt.Println("没有可扫描的 " + r.label() + " Compose 目录")
 			view.PauseWithPrompt("按回车重新输入扫描目录...")
 			continue
 		}
@@ -317,7 +319,7 @@ func AskComposeScanDirs(view *ui.UI, defaultRoots []string) ([]string, []string,
 			continue
 		}
 		if len(dirs) == 0 {
-			log.Warn("未找到 Podman Compose 配置文件")
+			log.Warn("未找到 " + r.label() + " Compose 配置文件")
 			view.PauseWithPrompt("按回车重新输入扫描目录...")
 			continue
 		}
@@ -416,14 +418,10 @@ func dedupeCleanPaths(paths []string) []string {
 	return result
 }
 
-func composeCommandForRuntime(string) (ComposeCommand, error) {
-	return DetectComposeCommand()
-}
-
-func DetectComposeCommand() (ComposeCommand, error) {
-	compose, err := detectComposeCommand(composeCommandCandidates())
+func (r Runtime) DetectComposeCommand() (ComposeCommand, error) {
+	compose, err := detectComposeCommand(r.composeCommandCandidates())
 	if err != nil {
-		return ComposeCommand{}, fmt.Errorf("未找到 podman compose 或 podman-compose")
+		return ComposeCommand{}, fmt.Errorf("未找到 %[1]s compose 或 %[1]s-compose", r)
 	}
 	return compose, nil
 }
@@ -453,10 +451,11 @@ func detectComposeCommandCandidate(candidate composeCommandCandidate) (ComposeCo
 	return compose, true
 }
 
-func composeCommandCandidates() []composeCommandCandidate {
+func (r Runtime) composeCommandCandidates() []composeCommandCandidate {
+	name := string(r)
 	return []composeCommandCandidate{
-		{name: "podman", args: []string{"compose"}, display: "podman compose"},
-		{name: "podman-compose", display: "podman-compose"},
+		{name: name, args: []string{"compose"}, display: name + " compose"},
+		{name: name + "-compose", display: name + "-compose"},
 	}
 }
 

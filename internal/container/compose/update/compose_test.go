@@ -141,7 +141,7 @@ func TestRebuildRunningComposeProjectsNoDirsSkipsCommands(t *testing.T) {
 	confirmer := &fakeComposeRebuildConfirmer{confirmed: true}
 	runner := &fakeComposeRunner{}
 
-	result, err := rebuildRunningComposeProjects(confirmer, ComposeCommand{Display: "docker compose"}, nil, runner.run, "")
+	result, err := Docker.rebuildRunningComposeProjects(confirmer, ComposeCommand{Display: "docker compose"}, nil, runner.run, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestRebuildRunningComposeProjectsRejectSkipsCommands(t *testing.T) {
 	confirmer := &fakeComposeRebuildConfirmer{confirmed: false}
 	runner := &fakeComposeRunner{}
 
-	result, err := rebuildRunningComposeProjects(confirmer, ComposeCommand{Display: "docker compose"}, []string{"/srv/app"}, runner.run, "")
+	result, err := Docker.rebuildRunningComposeProjects(confirmer, ComposeCommand{Display: "docker compose"}, []string{"/srv/app"}, runner.run, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func TestRebuildRunningComposeProjectsRunsDownThenUpInDirOrder(t *testing.T) {
 	confirmer := &fakeComposeRebuildConfirmer{confirmed: true}
 	runner := &fakeComposeRunner{}
 
-	result, err := rebuildRunningComposeProjects(
+	result, err := Docker.rebuildRunningComposeProjects(
 		confirmer,
 		ComposeCommand{Name: "docker", Args: []string{"compose"}, Display: "docker compose"},
 		[]string{"/srv/app-one", "/srv/app-two"},
@@ -208,7 +208,7 @@ func TestRebuildRunningComposeProjectsStopsOnDownFailure(t *testing.T) {
 	confirmer := &fakeComposeRebuildConfirmer{confirmed: true}
 	runner := &fakeComposeRunner{failAt: 1, err: errors.New("boom")}
 
-	_, err := rebuildRunningComposeProjects(confirmer, ComposeCommand{Display: "docker compose"}, []string{"/srv/app"}, runner.run, "")
+	_, err := Docker.rebuildRunningComposeProjects(confirmer, ComposeCommand{Display: "docker compose"}, []string{"/srv/app"}, runner.run, "")
 	if err == nil || !strings.Contains(err.Error(), "/srv/app down 失败") {
 		t.Fatalf("expected down failure with dir, got %v", err)
 	}
@@ -221,7 +221,7 @@ func TestRebuildRunningComposeProjectsStopsOnUpFailure(t *testing.T) {
 	confirmer := &fakeComposeRebuildConfirmer{confirmed: true}
 	runner := &fakeComposeRunner{failAt: 2, err: errors.New("boom")}
 
-	_, err := rebuildRunningComposeProjects(confirmer, ComposeCommand{Display: "docker compose"}, []string{"/srv/app"}, runner.run, "")
+	_, err := Docker.rebuildRunningComposeProjects(confirmer, ComposeCommand{Display: "docker compose"}, []string{"/srv/app"}, runner.run, "")
 	if err == nil || !strings.Contains(err.Error(), "/srv/app up -d 失败") {
 		t.Fatalf("expected up failure with dir, got %v", err)
 	}
@@ -232,10 +232,21 @@ func TestRebuildRunningComposeProjectsStopsOnUpFailure(t *testing.T) {
 
 func TestComposeCommandCandidates(t *testing.T) {
 	want := []composeCommandCandidate{
+		{name: "docker", args: []string{"compose"}, display: "docker compose"},
+		{name: "docker-compose", display: "docker-compose"},
+	}
+	got := Docker.composeCommandCandidates()
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("compose candidates mismatch\ngot:  %#v\nwant: %#v", got, want)
+	}
+}
+
+func TestPodmanComposeCommandCandidates(t *testing.T) {
+	want := []composeCommandCandidate{
 		{name: "podman", args: []string{"compose"}, display: "podman compose"},
 		{name: "podman-compose", display: "podman-compose"},
 	}
-	got := composeCommandCandidates()
+	got := Podman.composeCommandCandidates()
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("compose candidates mismatch\ngot:  %#v\nwant: %#v", got, want)
 	}
@@ -329,4 +340,36 @@ func (f *fakeComposeRunner) run(_ ComposeCommand, dir string, args ...string) er
 		return f.err
 	}
 	return nil
+}
+
+func TestComposeRuntimeIsolation(t *testing.T) {
+	for _, runtime := range []Runtime{Docker, Podman} {
+		t.Run(string(runtime), func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("PATH", dir)
+			install := func(name string) {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\necho --format\n"), 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			other := Docker
+			if runtime == Docker {
+				other = Podman
+			}
+			install(string(other))
+			if _, err := runtime.DetectComposeCommand(); err == nil {
+				t.Fatal("selected the other runtime")
+			}
+			install(string(runtime) + "-compose")
+			cmd, err := runtime.DetectComposeCommand()
+			if err != nil || cmd.Name != string(runtime)+"-compose" || len(cmd.Args) != 0 {
+				t.Fatalf("legacy: %+v %v", cmd, err)
+			}
+			install(string(runtime))
+			cmd, err = runtime.DetectComposeCommand()
+			if err != nil || cmd.Name != string(runtime) || !reflect.DeepEqual(cmd.Args, []string{"compose"}) || !cmd.ConfigFormatJSON {
+				t.Fatalf("plugin: %+v %v", cmd, err)
+			}
+		})
+	}
 }

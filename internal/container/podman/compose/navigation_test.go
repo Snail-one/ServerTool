@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"snail_tool/internal/container/podman/compose/update"
+	"snail_tool/internal/container/compose/update"
 	"snail_tool/internal/ui"
 )
 

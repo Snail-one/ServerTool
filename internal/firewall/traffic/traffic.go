@@ -229,29 +229,31 @@ func monitorTrafficTable(view *ui.UI, interval time.Duration, table trafficTable
 		if ctx.Err() != nil {
 			return
 		}
-		if err != nil {
-			previous = ""
+		view.Refresh(func() {
+			if err != nil {
+				previous = ""
+				ui.ClearScreen()
+				ui.MenuTitle("防火墙管理", "实时查看规则")
+				ui.PrintInfoCard("规则读取失败",
+					ui.CardField{Label: "当前表", Value: table.label()},
+					ui.CardField{Label: "原因", Value: err.Error()},
+					ui.CardField{Label: "状态", Value: "稍后自动重试"},
+				)
+				fmt.Print("输入 t 切换规则表；回车或 0/q 后回车返回防火墙管理 ")
+				return
+			}
 			ui.ClearScreen()
 			ui.MenuTitle("防火墙管理", "实时查看规则")
-			ui.PrintInfoCard("规则读取失败",
-				ui.CardField{Label: "当前表", Value: table.label()},
-				ui.CardField{Label: "原因", Value: err.Error()},
-				ui.CardField{Label: "状态", Value: "稍后自动重试"},
-			)
-			fmt.Print("输入 t 切换规则表；回车或 0/q 后回车返回防火墙管理 ")
-			return
-		}
-		ui.ClearScreen()
-		ui.MenuTitle("防火墙管理", "实时查看规则")
-		fmt.Println(ui.MutedText("每秒刷新：nft -a list table "+table.label()+" · "+time.Now().Format("15:04:05")) + ui.PrimaryText(" · 变化高亮"))
-		fmt.Println()
-		fmt.Print(highlightTrafficChanges(previous, output))
-		previous = output
-		if !strings.HasSuffix(output, "\n") {
+			fmt.Println(ui.MutedText("每秒刷新：nft -a list table "+table.label()+" · "+time.Now().Format("15:04:05")) + ui.PrimaryText(" · 变化高亮"))
 			fmt.Println()
-		}
-		fmt.Println()
-		fmt.Print("输入 t 切换规则表；回车或 0/q 后回车返回防火墙管理 ")
+			fmt.Print(highlightTrafficChanges(previous, output))
+			previous = output
+			if !strings.HasSuffix(output, "\n") {
+				fmt.Println()
+			}
+			fmt.Println()
+			fmt.Print("输入 t 切换规则表；回车或 0/q 后回车返回防火墙管理 ")
+		})
 	}
 	refresh()
 	done := make(chan struct{})

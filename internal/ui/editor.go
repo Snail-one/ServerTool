@@ -7,128 +7,49 @@ import (
 	"io"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
+
+	"github.com/clipperhouse/uax29/v2/graphemes"
 
 	"snail_tool/internal/input"
 )
 
-type historyEntry struct{ prompt, value string }
-
-func keepHistory(prompt string) bool {
-	if prompt == "" {
-		return false
-	}
-	lower := strings.ToLower(prompt)
-	for _, word := range []string{"密码", "口令", "钥", "令牌", "代理", "对端配置", "确认", "password", "secret", "token", "key", "psk"} {
-		if strings.Contains(lower, word) {
-			return false
-		}
-	}
-	return true
-}
-
 type lineEditor struct {
-	text               []rune
+	text               []string
+	size               int
 	pos, start, column int
-	history            []string
-	index              int
-	draft              string
 }
 
-func (u *UI) editLine(prompt string, secret bool, columns, prefix int) (string, error) {
-	var e lineEditor
-	remember := !secret && keepHistory(prompt)
-	if remember {
-		for _, item := range u.history {
-			if item.prompt == prompt {
-				e.history = append(e.history, item.value)
-			}
-		}
-		e.index = len(e.history)
+// Keep cursor positions at grapheme boundaries, including combining accents.
+func (e *lineEditor) insert(text string) {
+	if text == "" {
+		return
 	}
-	if !secret && columns-prefix < 12 {
-		fmt.Println()
-		prefix = 0
+	e.size += len(text)
+	if len(text) == 1 && text[0] < utf8.RuneSelf {
+		e.text = slices.Insert(e.text, e.pos, text)
+		e.pos++
+		return
 	}
-	width := max(2, columns-prefix-1)
-	for {
-		key, err := readKey(u.reader)
-		if errors.Is(err, io.EOF) || key == "\x04" && len(e.text) == 0 {
-			u.inputEnded = true
-			return "", io.EOF
-		}
-		if err != nil {
-			return "", err
-		}
-		if key == "\n" || key == "\r" {
-			break
-		}
-		e.apply(key)
-		if len(e.text) > input.MaxLength {
-			// Discard the remainder so it cannot be interpreted as a new answer.
-			for {
-				_, err := u.reader.ReadSlice('\n')
-				if !errors.Is(err, bufio.ErrBufferFull) {
-					break
-				}
-			}
-			return "", fmt.Errorf("%w：单行内容不能超过 64 KiB", input.ErrInvalid)
-		}
-		if !secret && u.reader.Buffered() == 0 {
-			fmt.Print(e.render(width))
-		}
+	start := max(0, e.pos-1)
+	if start < e.pos {
+		text = e.text[start] + text
 	}
-	value := string(e.text)
-	if err := input.Text(value); err != nil {
-		return "", err
+	parts := graphemes.FromString(text)
+	var cells []string
+	for parts.Next() {
+		cells = append(cells, parts.Value())
 	}
-	if !secret {
-		e.pos = len(e.text)
-		fmt.Print(e.render(width))
-	}
-	value = strings.TrimSpace(value)
-	if remember && value != "" && len(value) <= 4096 && !strings.Contains(value, "@") && !strings.Contains(value, "--psk=") &&
-		(len(e.history) == 0 || value != e.history[len(e.history)-1]) {
-		u.history = append(u.history, historyEntry{prompt, value})
-		if len(u.history) > 100 {
-			u.history = u.history[1:]
-		}
-	}
-	return value, nil
+	e.text = slices.Replace(e.text, start, e.pos, cells...)
+	e.pos = start + len(cells)
 }
 
-// Read a single character or a bounded CSI/SS3 terminal key sequence.
-func readKey(reader *bufio.Reader) (string, error) {
-	r, _, err := reader.ReadRune()
-	if err != nil || r != '\x1b' {
-		return string(r), err
+func (e *lineEditor) remove(start, end int) {
+	for _, cell := range e.text[start:end] {
+		e.size -= len(cell)
 	}
-	next, err := reader.ReadByte()
-	if err != nil {
-		return "", err
-	}
-	if next != '[' && next != 'O' {
-		_ = reader.UnreadByte()
-		return "", nil
-	}
-	var seq strings.Builder
-	seq.WriteByte(next)
-	for seq.Len() < 24 {
-		b, err := reader.ReadByte()
-		if err != nil {
-			return "", err
-		}
-		if b < 0x20 {
-			_ = reader.UnreadByte()
-			break
-		}
-		seq.WriteByte(b)
-		if b >= 0x40 && b <= 0x7e {
-			return "\x1b" + seq.String(), nil
-		}
-	}
-	return "", nil
+	e.text = slices.Delete(e.text, start, end)
+	e.pos = start
 }
 
 func (e *lineEditor) apply(key string) {
@@ -143,119 +64,113 @@ func (e *lineEditor) apply(key string) {
 		e.pos = len(e.text)
 	case "\x08", "\x7f":
 		if e.pos > 0 {
-			e.text = slices.Delete(e.text, e.pos-1, e.pos)
-			e.pos--
+			e.remove(e.pos-1, e.pos)
 		}
 	case "\x04", "\x1b[3~":
 		if e.pos < len(e.text) {
-			e.text = slices.Delete(e.text, e.pos, e.pos+1)
+			e.remove(e.pos, e.pos+1)
 		}
 	case "\x15":
-		e.text = nil
-		e.pos = 0
+		e.remove(0, len(e.text))
 	case "\x17":
 		end := e.pos
-		for e.pos > 0 && unicode.IsSpace(e.text[e.pos-1]) {
+		for e.pos > 0 && strings.TrimSpace(e.text[e.pos-1]) == "" {
 			e.pos--
 		}
-		for e.pos > 0 && !unicode.IsSpace(e.text[e.pos-1]) {
+		for e.pos > 0 && strings.TrimSpace(e.text[e.pos-1]) != "" {
 			e.pos--
 		}
-		e.text = slices.Delete(e.text, e.pos, end)
-	case "\x1b[A", "\x1bOA":
-		if e.index == 0 {
-			return
-		}
-		if e.index == len(e.history) {
-			e.draft = string(e.text)
-		}
-		e.index--
-		e.text = []rune(e.history[e.index])
-		e.pos = len(e.text)
-	case "\x1b[B", "\x1bOB":
-		if e.index == len(e.history) {
-			return
-		}
-		e.index++
-		if e.index == len(e.history) {
-			e.text = []rune(e.draft)
-		} else {
-			e.text = []rune(e.history[e.index])
-		}
-		e.pos = len(e.text)
+		e.remove(e.pos, end)
 	default:
 		if utf8.RuneCountInString(key) != 1 {
 			return
 		}
-		r, _ := utf8.DecodeRuneInString(key)
-		e.text = slices.Insert(e.text, e.pos, r)
-		e.pos++
+		e.insert(key)
 	}
 }
 
-// Scroll within the input area, leaving the prompt untouched.
-func (e *lineEditor) render(width int) string {
-	// Keep the character under the cursor visible, including wide characters.
-	limit := width
-	if e.pos < len(e.text) {
-		limit -= editorWidth(e.text[e.pos])
+func (u *UI) editLine(secret bool, columns, prefix int) (value string, err error) {
+	var e lineEditor
+	defer func() {
+		u.screen.Lock()
+		u.redraw = ""
+		fmt.Println()
+		u.screen.Unlock()
+		if errors.Is(err, io.EOF) {
+			u.inputEnded = true
+		}
+	}()
+	if !secret && columns-prefix < 12 {
+		fmt.Println()
+		prefix = 0
 	}
-	e.start = min(e.start, e.pos)
-	cursor := 0
-	for i := e.pos - 1; i >= e.start; i-- {
-		w := editorWidth(e.text[i])
-		if cursor+w > limit {
-			e.start = i + 1
+	width := max(2, columns-prefix-1)
+	if !secret {
+		u.terminal.resize = func(n int) {
+			if n <= 0 || n == columns {
+				return
+			}
+			columns = n
+			if prefix != 0 {
+				fmt.Println()
+				prefix = 0
+			}
+			width = max(2, n-1)
+			u.drawEditor(&e, width, true)
+		}
+	}
+	for {
+		key, err := u.readKey()
+		if err != nil {
+			return "", err
+		}
+		if key == "\x04" && len(e.text) == 0 {
+			return "", io.EOF
+		}
+		if key == "\n" || key == "\r" {
+			if extra, err := u.drainBurst(); err != nil {
+				return "", err
+			} else if extra {
+				return "", multiLineError()
+			}
 			break
 		}
-		cursor += w
-	}
-	// Reclaim space after deleting text or recalling a shorter history entry.
-	right := 0
-	for _, r := range e.text[e.pos:] {
-		right += editorWidth(r)
-		if cursor+right >= width {
-			break
+		if key == pasteBegin {
+			text, err := u.readPaste()
+			if err != nil {
+				if errors.Is(err, input.ErrInvalid) {
+					_, _ = u.drainBurst()
+				}
+				return "", err
+			}
+			e.insert(text)
+		} else {
+			e.apply(key)
+		}
+		if e.size > input.MaxLength {
+			if u.terminal.active {
+				_, _ = u.drainBurst()
+			} else {
+				for {
+					_, err := u.reader.ReadSlice('\n')
+					if !errors.Is(err, bufio.ErrBufferFull) {
+						break
+					}
+				}
+			}
+			return "", fmt.Errorf("%w：单行内容不能超过 64 KiB", input.ErrInvalid)
+		}
+		if !secret && u.reader.Buffered() == 0 {
+			u.drawEditor(&e, width, false)
 		}
 	}
-	for e.start > 0 {
-		w := editorWidth(e.text[e.start-1])
-		if cursor+right+w > width {
-			break
-		}
-		e.start--
-		cursor += w
+	value = strings.Join(e.text, "")
+	if err := input.Text(value); err != nil {
+		return "", err
 	}
-	var out strings.Builder
-	if e.column > 0 {
-		fmt.Fprintf(&out, "\x1b[%dD", e.column)
+	if !secret {
+		e.pos = len(e.text)
+		u.drawEditor(&e, width, false)
 	}
-	out.WriteString("\x1b[K")
-	used := 0
-	for _, r := range e.text[e.start:] {
-		w := editorWidth(r)
-		if used+w > width {
-			break
-		}
-		if !unicode.IsPrint(r) {
-			r = ' '
-		}
-		out.WriteRune(r)
-		used += w
-	}
-	if used > cursor {
-		fmt.Fprintf(&out, "\x1b[%dD", used-cursor)
-	}
-	e.column = cursor
-	return out.String()
-}
-
-func editorWidth(r rune) int {
-	if unicode.Is(unicode.Mn, r) {
-		return 0
-	}
-	if r >= 0x2e80 && unicode.IsPrint(r) {
-		return 2
-	}
-	return 1
+	return strings.TrimSpace(value), nil
 }

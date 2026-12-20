@@ -7,7 +7,16 @@ import (
 	"os"
 )
 
-func prepareInput(input *os.File, secret bool) (int, func(), error) {
+type terminal struct {
+	file   *os.File
+	active bool
+	resize func(int)
+}
+
+func (t *terminal) Read(p []byte) (int, error) { return t.file.Read(p) }
+func (t *terminal) ready(ms int) (bool, error) { return true, nil }
+func (t *terminal) prepare(secret bool) (int, func(), error) {
+	input := t.file
 	if !secret || input == nil {
 		return 0, nil, nil
 	}

@@ -58,7 +58,8 @@ func (a *App) Run() error {
 			break
 		}
 
-		switch strings.ToLower(choice) {
+		choice = strings.ToLower(choice)
+		switch choice {
 		case "1":
 			ui.RunAction(a.ui, "防火墙配置失败，已返回菜单", func() error {
 				return firewall.Run(a.ui)
@@ -89,6 +90,16 @@ func (a *App) Run() error {
 			})
 		default:
 			invalidChoice = true
+		}
+		if !a.ui.InputEnded() {
+			// Configuration includes SSH setup through one-click initialization.
+			if choice == "2" || choice == "3" || choice == "c" {
+				account, _ := system.CurrentTargetUser()
+				menuStatus.RefreshSSH(account)
+			}
+			if choice == "6" || choice == "c" {
+				menuStatus.Runtime = container.RuntimeSummary(container.DetectAllWithProgress(nil))
+			}
 		}
 	}
 	if a.ui.InputEnded() {

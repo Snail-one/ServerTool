@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"snail_tool/internal/container/podman/compose/update"
+	"snail_tool/internal/container/compose/update"
 	"snail_tool/internal/container/podman/listing"
 	"snail_tool/internal/input"
 	"snail_tool/internal/log"
@@ -116,7 +116,7 @@ func colorComposeStatus(status string) string {
 }
 
 func manageComposeProjects(view *ui.UI, useLS bool) error {
-	compose, err := update.DetectComposeCommand()
+	compose, err := update.Podman.DetectComposeCommand()
 	if err != nil {
 		return err
 	}
@@ -130,7 +130,7 @@ func manageComposeProjects(view *ui.UI, useLS bool) error {
 			}
 		} else {
 			var dirs []string
-			_, dirs, err = update.AskComposeScanDirs(view, update.DefaultComposeRoots())
+			_, dirs, err = update.Podman.AskComposeScanDirs(view, update.DefaultComposeRoots())
 			if err != nil {
 				return err
 			}

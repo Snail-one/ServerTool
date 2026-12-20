@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"snail_tool/internal/container/docker/compose/update"
+	"snail_tool/internal/container/compose/update"
 	"snail_tool/internal/container/docker/listing"
 	"snail_tool/internal/system"
 )

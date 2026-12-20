@@ -51,3 +51,10 @@ func DetectStatusWithProgress(account *system.Account, step func(string, func())
 	}
 	return result
 }
+
+// RefreshSSH updates the live menu copy, leaving the startup report intact.
+func (s *Status) RefreshSSH(account *system.Account) {
+	s.SSHSecurity = security.IsConfigured()
+	s.SSHKeys = account != nil && keys.IsConfigured(account)
+	s.SSH = s.SSHKeys && s.SSHSecurity
+}

@@ -120,3 +120,12 @@ func clearProxyEnv(t *testing.T) {
 		t.Setenv(name, "")
 	}
 }
+
+func TestRefreshSSHDoesNotChangeStartupSnapshot(t *testing.T) {
+	snapshot := Status{SSH: true, SSHKeys: true, SSHSecurity: true, Runtime: "Podman"}
+	live := snapshot
+	live.RefreshSSH(nil)
+	if live.SSH || live.SSHKeys || live.Runtime != snapshot.Runtime || !snapshot.SSH {
+		t.Fatalf("live=%+v startup=%+v", live, snapshot)
+	}
+}

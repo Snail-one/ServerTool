@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"snail_tool/internal/container/docker/compose/update"
+	"snail_tool/internal/container/compose/update"
 	"snail_tool/internal/ui"
 )
 
@@ -39,11 +39,11 @@ func Run(view *ui.UI) error {
 			})
 		case "3":
 			ui.RunAction(view, "Compose 应用更新失败，已返回 Compose", func() error {
-				return update.Run(view)
+				return update.Docker.Run(view)
 			})
 		case "4":
 			ui.RunAction(view, "Compose 项目重建失败，已返回 Compose", func() error {
-				return update.RebuildRunningComposeProjects(view)
+				return update.Docker.RebuildRunningComposeProjects(view)
 			})
 		default:
 			ui.InvalidChoice()

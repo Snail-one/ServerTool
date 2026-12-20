@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
+	"snail_tool/internal/container/compose/update"
 	composeprojects "snail_tool/internal/container/docker/compose"
-	"snail_tool/internal/container/docker/compose/update"
 	"snail_tool/internal/container/docker/listing"
 	"snail_tool/internal/input"
 	"snail_tool/internal/log"
@@ -97,7 +97,7 @@ func printContainers(conts []containerInfo) {
 }
 
 func manageSingleContainer(view *ui.UI, c containerInfo) error {
-	compose, composeErr := update.DetectComposeCommand()
+	compose, composeErr := update.Docker.DetectComposeCommand()
 	project := getContainerComposeProject(c)
 	canComposeDown := project != "" && composeErr == nil
 

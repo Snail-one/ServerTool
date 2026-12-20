@@ -23,17 +23,19 @@ func Run(view *ui.UI, name string, interval time.Duration, read func(context.Con
 		if ctx.Err() != nil {
 			return
 		}
-		ui.ClearScreen()
-		ui.MenuTitle("WireGuard", name, "查看运行状态")
-		fmt.Println(ui.MutedText("每秒刷新 · " + time.Now().Format("15:04:05")))
-		fmt.Println()
-		if err == nil {
-			printStatus(fields, peers, shortKey)
-		} else {
-			ui.PrintInfoCard("读取运行状态失败", ui.CardField{Label: "原因", Value: err.Error()})
-		}
-		ui.MenuExit("0/q", "返回接口菜单")
-		fmt.Print(ui.PrimaryText("❯ ") + "回车返回： ")
+		view.Refresh(func() {
+			ui.ClearScreen()
+			ui.MenuTitle("WireGuard", name, "查看运行状态")
+			fmt.Println(ui.MutedText("每秒刷新 · " + time.Now().Format("15:04:05")))
+			fmt.Println()
+			if err == nil {
+				printStatus(fields, peers, shortKey)
+			} else {
+				ui.PrintInfoCard("读取运行状态失败", ui.CardField{Label: "原因", Value: err.Error()})
+			}
+			ui.MenuExit("0/q", "返回接口菜单")
+			fmt.Print(ui.PrimaryText("❯ ") + "回车返回： ")
+		})
 	}
 	refresh()
 	done := make(chan struct{})
