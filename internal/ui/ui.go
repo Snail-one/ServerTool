@@ -111,6 +111,7 @@ type UI struct {
 	reader     *bufio.Reader
 	stdin      *os.File
 	inputEnded bool
+	history    []historyEntry
 }
 
 // CardField is one labeled value in a terminal information card. Detail is
@@ -131,31 +132,17 @@ func New() *UI {
 func (u *UI) InputEnded() bool { return u.inputEnded }
 
 func (u *UI) Ask(prompt string) (string, error) {
-	return ask(prompt, u.ReadLine)
+	return u.ask(prompt, false)
 }
 
-// AskSecret reads and validates a response with terminal echo disabled.
 func (u *UI) AskSecret(prompt string) (string, error) {
-	restore, err := hideInputEcho(u.stdin)
-	if err != nil {
-		return "", fmt.Errorf("无法隐藏终端输入: %w", err)
-	}
-	if restore == nil {
-		return u.Ask(prompt)
-	}
-	defer restore()
-	return ask(prompt, func() (string, error) {
-		value, err := u.ReadLine()
-		fmt.Println()
-		return value, err
-	})
+	return u.ask(prompt, true)
 }
 
-func ask(prompt string, readLine func() (string, error)) (string, error) {
+func (u *UI) ask(prompt string, secret bool) (string, error) {
 	prompt = normalizePrompt(prompt)
 	for {
-		fmt.Print(paint(bold+orange, "❯ ") + paint(bold, prompt) + " ")
-		value, err := readLine()
+		value, err := u.readInput(prompt, secret)
 		if !errors.Is(err, input.ErrInvalid) {
 			return value, err
 		}
@@ -163,8 +150,31 @@ func ask(prompt string, readLine func() (string, error)) (string, error) {
 	}
 }
 
-// ReadLine consumes one response without printing over a refreshing display.
+// ReadLine consumes one response without printing a prompt.
 func (u *UI) ReadLine() (string, error) {
+	return u.readInput("", false)
+}
+
+func (u *UI) readInput(prompt string, secret bool) (string, error) {
+	columns, restore, err := prepareInput(u.stdin, secret)
+	if err != nil {
+		return "", fmt.Errorf("无法设置终端输入: %w", err)
+	}
+	if restore != nil {
+		defer restore()
+	}
+	prefix := ""
+	if prompt != "" {
+		prefix = paint(bold+orange, "❯ ") + paint(bold, prompt) + " "
+		fmt.Print(prefix)
+	}
+	if columns > 0 {
+		defer fmt.Println()
+		return u.editLine(prompt, secret, columns, displayWidth(prefix))
+	}
+	if secret && restore != nil {
+		defer fmt.Println()
+	}
 	var line []byte
 	tooLong := false
 	for {

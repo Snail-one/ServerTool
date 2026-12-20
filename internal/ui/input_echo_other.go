@@ -7,16 +7,16 @@ import (
 	"os"
 )
 
-func hideInputEcho(input *os.File) (func(), error) {
-	if input == nil {
-		return nil, nil
+func prepareInput(input *os.File, secret bool) (int, func(), error) {
+	if !secret || input == nil {
+		return 0, nil, nil
 	}
 	info, err := input.Stat()
 	if err != nil {
-		return nil, err
+		return 0, nil, err
 	}
 	if info.Mode()&os.ModeCharDevice != 0 {
-		return nil, fmt.Errorf("当前平台不支持隐藏终端输入")
+		return 0, nil, fmt.Errorf("当前平台不支持隐藏终端输入")
 	}
-	return nil, nil
+	return 0, nil, nil
 }
