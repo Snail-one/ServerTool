@@ -59,65 +59,7 @@ func (r Runtime) label() string {
 	return "Docker"
 }
 
-func (r Runtime) Run(view *ui.UI) error {
-	ui.StartPage("容器管理", r.label(), "Compose", "更新运行中应用")
-	log.Info("批量更新运行中的 " + r.label() + " Compose 应用")
-	fmt.Println()
-
-	compose, err := r.DetectComposeCommand()
-	if err != nil {
-		return err
-	}
-
-	fmt.Println("正在通过 " + compose.Display + " ls 获取运行中的项目...")
-	dirs, err := GetComposeProjectDirsFromLS(compose)
-	if err != nil {
-		return err
-	}
-	if len(dirs) == 0 {
-		log.Warn("未通过 compose ls 发现运行中的项目")
-		return nil
-	}
-
-	ui.PrintField("来源", compose.Display+" ls")
-	ui.PrintField("Compose 命令", compose.Display)
-	fmt.Printf("找到 %d 个 Compose 目录：\n", len(dirs))
-	for _, dir := range dirs {
-		fmt.Printf("- %s\n", dir)
-	}
-	fmt.Println()
-
-	confirmed, err := view.Confirm(fmt.Sprintf("将依次执行 %s pull 和 %s up -d，只更新运行中的项目。是否继续？(y/N)：", compose.Display, compose.Display))
-	if err != nil {
-		return err
-	}
-	if !confirmed {
-		fmt.Println("已取消更新")
-		return ui.ErrReturnToMenu
-	}
-
-	updated, skipped := 0, 0
-	for _, dir := range dirs {
-		ran, err := updateComposeDir(compose, dir)
-		if err != nil {
-			return err
-		}
-		if ran {
-			updated++
-		} else {
-			skipped++
-		}
-	}
-
-	fmt.Println()
-	ui.PrintSuccessCard("Compose 应用更新完成",
-		ui.CardField{Label: "已更新", Value: fmt.Sprintf("%d 个", updated)},
-		ui.CardField{Label: "已跳过", Value: fmt.Sprintf("%d 个", skipped)},
-	)
-	return nil
-}
-
-// GetComposeProjectDirsFromLS only includes running projects for update/rebuild.
+// GetComposeProjectDirsFromLS only includes running projects for rebuild.
 func GetComposeProjectDirsFromLS(compose ComposeCommand) ([]string, error) {
 	return composeProjectDirsFromLS(compose, true)
 }
@@ -135,7 +77,7 @@ func composeProjectDirsFromLS(compose ComposeCommand, runningOnly bool) ([]strin
 	return parseComposeProjectDirs(output, runningOnly)
 }
 
-func parseComposeProjectDirs(output string, runningOnly bool) ([]string, error) {
+func parseComposeProjects(output string) ([]composeLsProject, error) {
 	output = strings.TrimSpace(output)
 	if output == "" || output == "[]" || output == "null" {
 		return nil, nil
@@ -146,6 +88,14 @@ func parseComposeProjectDirs(output string, runningOnly bool) ([]string, error) 
 		return nil, fmt.Errorf("解析 compose ls 输出失败: %w (原始: %s)", err, output)
 	}
 
+	return projects, nil
+}
+
+func parseComposeProjectDirs(output string, runningOnly bool) ([]string, error) {
+	projects, err := parseComposeProjects(output)
+	if err != nil {
+		return nil, err
+	}
 	dirSet := make(map[string]struct{})
 	for _, p := range projects {
 		statusLower := strings.ToLower(p.Status)
@@ -398,7 +348,7 @@ func composeConfigHasBuild(raw []byte) (bool, error) {
 func composeProjectRunning(compose ComposeCommand, dir string) (bool, error) {
 	output, err := composeOutput(compose, dir, "ps", "--status", "running", "-q")
 	if err != nil {
-		return false, nil
+		return false, fmt.Errorf("检查 %s 运行状态失败: %w", dir, err)
 	}
 	return strings.TrimSpace(output) != "", nil
 }
