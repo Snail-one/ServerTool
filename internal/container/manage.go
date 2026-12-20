@@ -3,6 +3,7 @@ package container
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"snail_tool/internal/container/docker"
@@ -13,7 +14,33 @@ import (
 )
 
 func Manage(view *ui.UI) error {
-	return manage(view, func() []Runtime { return DetectAllWithProgress(nil) }, runInstalled, installMissing)
+	detect := newManagementDetector()
+	return manage(view, detect, func(view *ui.UI, selected Runtime) error {
+		return runInstalled(view, selected, detect)
+	}, installMissing)
+}
+
+// Refresh CLI availability on every menu visit. Keep the daemon result only
+// while Docker remains installed during this visit to container management.
+func newManagementDetector() func() []Runtime {
+	var serviceDisplay string
+	return func() []Runtime {
+		installed := DetectAllWithProgress(nil)
+		for i, item := range installed {
+			if item.Name != "docker" || item.Display != "Docker" {
+				continue
+			}
+			if serviceDisplay == "" {
+				ui.NewDetectionProgress(os.Stdout).Step(fmt.Sprintf("Docker 服务（docker info，超时 %.0f 秒）", dockerInfoTimeout.Seconds()), func() {
+					serviceDisplay = dockerServiceDisplay(dockerInfoTimeout)
+				})
+			}
+			installed[i].Display = serviceDisplay
+			return installed
+		}
+		serviceDisplay = ""
+		return installed
+	}
 }
 
 func manage(view *ui.UI, detect func() []Runtime, run func(*ui.UI, Runtime) error, install func(*ui.UI, string) error) error {
@@ -56,9 +83,9 @@ func installMissing(view *ui.UI, name string) error {
 	}
 }
 
-func runInstalled(view *ui.UI, selected Runtime) error {
+func runInstalled(view *ui.UI, selected Runtime, detect func() []Runtime) error {
 	current := func() (string, bool) {
-		item, ok := findRuntime(probe(system.CommandExists, system.Output, nil), selected.Name)
+		item, ok := findRuntime(detect(), selected.Name)
 		return item.Display, ok
 	}
 	if selected.Name == "podman" {

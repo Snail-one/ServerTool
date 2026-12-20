@@ -1,8 +1,11 @@
 package container
 
 import (
+	"context"
 	"fmt"
+	"os/exec"
 	"strings"
+	"time"
 
 	"snail_tool/internal/container/podman"
 	"snail_tool/internal/system"
@@ -50,23 +53,31 @@ func probeDocker(output func(string, ...string) (string, error), step func(strin
 	if strings.Contains(strings.ToLower(version), "podman") {
 		return "", true
 	}
-	display = "Docker"
 	if versionErr != nil {
 		return "Docker（CLI 异常）", false
 	}
-	var info string
-	var infoErr error
-	step("Docker 服务（docker info）", func() {
-		info, infoErr = output("docker", "info")
-	})
-	if infoErr != nil {
-		detail := firstOutputLine(info)
-		if detail == "" {
-			detail = "daemon 不可达"
-		}
-		display = "Docker（服务异常：" + detail + "）"
+	return "Docker", false
+}
+
+const dockerInfoTimeout = 10 * time.Second
+
+func dockerServiceDisplay(timeout time.Duration) string {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "docker", "info")
+	cmd.WaitDelay = 100 * time.Millisecond
+	info, err := cmd.CombinedOutput()
+	if ctx.Err() == context.DeadlineExceeded {
+		return "Docker（服务检测超时）"
 	}
-	return display, false
+	if err == nil {
+		return "Docker"
+	}
+	detail := firstOutputLine(string(info))
+	if detail == "" {
+		detail = "daemon 不可达"
+	}
+	return "Docker（服务异常：" + detail + "）"
 }
 
 func ensureAbsent(commandExists func(string) bool, output func(string, ...string) (string, error)) error {
