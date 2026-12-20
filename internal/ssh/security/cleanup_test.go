@@ -35,3 +35,28 @@ func TestCleanupSSHDKeepsManualContentAndPreflightsBothFiles(t *testing.T) {
 		})
 	}
 }
+
+func TestLegacySSHMarkers(t *testing.T) {
+	custom := "# ===== BEGIN SNAIL TOOL SERVERTOOL SSHD CONFIG =====\nPort 2222\nPermitRootLogin prohibit-password\n# ===== END SNAIL TOOL SERVERTOOL SSHD CONFIG =====\n"
+	include := "# ===== BEGIN SNAIL SSH INCLUDE =====\nInclude /etc/ssh/sshd_config.d/*.conf\n# ===== END SNAIL SSH INCLUDE =====\n"
+	if !isManagedSSHDConfig(custom) {
+		t.Fatal("legacy config not recognized")
+	}
+	got, err := replaceManagedRootLogin(custom, "no")
+	if err != nil || got != "# ===== BEGIN SNAIL SSHD CONFIG =====\nPort 2222\nPermitRootLogin no\n# ===== END SNAIL SSHD CONFIG =====\n" {
+		t.Fatalf("root policy %q %v", got, err)
+	}
+	if got, err := ensureSSHDInclude(include); err != nil || got != "# ===== BEGIN SNAIL SSH INCLUDE CONFIG =====\nInclude /etc/ssh/sshd_config.d/*.conf\n# ===== END SNAIL SSH INCLUDE CONFIG =====\n" {
+		t.Fatalf("include %q %v", got, err)
+	}
+	dir := t.TempDir()
+	main, extra := filepath.Join(dir, "sshd_config"), filepath.Join(dir, "custom.conf")
+	for path, block := range map[string]string{main: include, extra: custom} {
+		if err := os.WriteFile(path, []byte(block+"# keep\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if changed, err := cleanupSSHDConfig(main, extra); err != nil || !changed || storage.ReadFileString(main) != "# keep\n" || storage.ReadFileString(extra) != "# keep\n" {
+		t.Fatalf("legacy cleanup: %v", err)
+	}
+}

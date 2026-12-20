@@ -195,8 +195,9 @@ func validateAtomicTarget(path string) (os.FileInfo, bool, error) {
 }
 
 type BlockMarker struct {
-	Begin string
-	End   string
+	legacy string
+	Begin  string
+	End    string
 }
 
 func EnsureFileWithOptions(path string, options AtomicWriteOptions) error {
@@ -343,22 +344,29 @@ func validateRemovalTarget(path string) (bool, error) {
 }
 
 func RemoveManagedBlock(content, begin, end string) string {
-	re := regexp.MustCompile(`(?s)\n?` + regexp.QuoteMeta(begin) + `.*?` + regexp.QuoteMeta(end) + `\n?`)
-	return re.ReplaceAllString(content, "")
+	cleaned, err := RemoveManagedBlockChecked(content, begin, end)
+	if err != nil {
+		return content
+	}
+	return cleaned
 }
 
 // RemoveManagedBlockChecked refuses ambiguous markers instead of deleting the
 // text between an accidental first begin and a later end.
 func RemoveManagedBlockChecked(content, begin, end string) (string, error) {
+	return (BlockMarker{Begin: begin, End: end}).Remove(content)
+}
+
+func validateManagedBlock(content, begin, end string) error {
 	if begin == "" || end == "" || begin == end {
-		return "", fmt.Errorf("托管区块标记无效")
+		return fmt.Errorf("托管区块标记无效")
 	}
 	begins, ends := strings.Count(content, begin), strings.Count(content, end)
 	if begins == 0 && ends == 0 {
-		return content, nil
+		return nil
 	}
 	if begins != 1 || ends != 1 || strings.Index(content, begin) > strings.Index(content, end) {
-		return "", fmt.Errorf("托管区块标记重复、缺失或顺序异常，未清理配置")
+		return fmt.Errorf("托管区块标记重复、缺失或顺序异常，未清理配置")
 	}
 	for _, marker := range []string{begin, end} {
 		at := strings.Index(content, marker)
@@ -370,10 +378,10 @@ func RemoveManagedBlockChecked(content, begin, end string) (string, error) {
 			lineEnd += at
 		}
 		if strings.TrimSpace(content[lineStart:lineEnd]) != marker {
-			return "", fmt.Errorf("托管区块标记未独占一行，未清理配置")
+			return fmt.Errorf("托管区块标记未独占一行，未清理配置")
 		}
 	}
-	return RemoveManagedBlock(content, begin, end), nil
+	return nil
 }
 
 func ManagedBlockContent(content, begin, end string) (string, bool) {
@@ -421,7 +429,7 @@ func CleanupManagedBlocks(path string, blocks ...BlockMarker) (bool, error) {
 	content := string(data)
 	cleaned := content
 	for _, block := range blocks {
-		cleaned, err = RemoveManagedBlockChecked(cleaned, block.Begin, block.End)
+		cleaned, err = block.Remove(cleaned)
 		if err != nil {
 			return false, err
 		}

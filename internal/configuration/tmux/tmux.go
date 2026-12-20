@@ -10,9 +10,10 @@ import (
 	"snail_tool/internal/ui"
 )
 
+var tmuxMarkers = storage.ConfigMarker("TMUX", "")
+var tmuxBegin, tmuxEnd = tmuxMarkers.Pair()
+
 const (
-	tmuxBegin   = "# ===== BEGIN SNAIL TMUX CONFIG ====="
-	tmuxEnd     = "# ===== END SNAIL TMUX CONFIG ====="
 	tmuxContent = `# 状态栏位置
 set -g status on
 set -g status-position bottom

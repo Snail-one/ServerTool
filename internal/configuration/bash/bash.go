@@ -12,9 +12,10 @@ import (
 	"snail_tool/internal/ui"
 )
 
+var bashAliasMarkers = storage.ConfigMarker("BASH", "BASH ALIASES")
+var bashAliasBegin, bashAliasEnd = bashAliasMarkers.Pair()
+
 const (
-	bashAliasBegin = "# ===== BEGIN SNAIL BASH ALIASES ====="
-	bashAliasEnd   = "# ===== END SNAIL BASH ALIASES ====="
 	baseAliasBlock = `alias l='ls -lh'
 alias la='ls -A'
 alias ll='ls -lah'
@@ -120,7 +121,10 @@ func BashManagedBlock() string {
 
 func IsBashConfigured(account *system.Account) bool {
 	bashrc := filepath.Join(account.Home, ".bashrc")
-	content := storage.ReadFileString(bashrc)
+	content, err := bashAliasMarkers.Normalize(storage.ReadFileString(bashrc))
+	if err != nil {
+		return false
+	}
 	managed, ok := storage.ManagedBlockContent(content, bashAliasBegin, bashAliasEnd)
 	if !ok {
 		return false
@@ -191,7 +195,7 @@ func replaceBashConfig(path, body string) error {
 		return err
 	}
 
-	content, err := storage.RemoveManagedBlockChecked(string(data), bashAliasBegin, bashAliasEnd)
+	content, err := bashAliasMarkers.Remove(string(data))
 	if err != nil {
 		return err
 	}

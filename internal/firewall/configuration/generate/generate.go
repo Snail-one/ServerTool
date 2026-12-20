@@ -47,7 +47,11 @@ func (service Service) Run(view *ui.UI) error {
 	if err != nil {
 		return err
 	}
-	firstConfiguration := !service.HasManagedConfig(string(version.Content))
+	previous, err := configuration.NormalizeMarkers(string(version.Content))
+	if err != nil {
+		return err
+	}
+	firstConfiguration := !service.HasManagedConfig(previous)
 	var firstAutostart *autostartconfig.Status
 	autostartAction := "保持当前设置"
 	if firstConfiguration {
@@ -60,33 +64,33 @@ func (service Service) Run(view *ui.UI) error {
 			autostartAction = "不支持自动设置（未找到 systemctl）"
 		}
 	}
-	mappings, err := portmapping.Read(string(version.Content))
+	mappings, err := portmapping.Read(previous)
 	if err != nil {
 		return err
 	}
 	var preserved, preservedForward []rulespkg.Rule
-	countersEnabled, err := counters.Enabled(string(version.Content))
+	countersEnabled, err := counters.Enabled(previous)
 	if err != nil {
 		return err
 	}
-	pingEnabled, pingFound, err := ping.Read(string(version.Content))
+	pingEnabled, pingFound, err := ping.Read(previous)
 	if err != nil {
 		return err
 	}
-	dockerBridge, dockerBridgeFound, err := dockerbridge.Read(string(version.Content))
+	dockerBridge, dockerBridgeFound, err := dockerbridge.Read(previous)
 	if err != nil {
 		return err
 	}
 	var droppedAccess, droppedForward int
-	if strings.Contains(string(version.Content), rulespkg.AccessBegin) || strings.Contains(string(version.Content), rulespkg.AccessEnd) {
-		preserved, err = rulespkg.ManagedRules(string(version.Content))
+	if strings.Contains(previous, rulespkg.AccessBegin) || strings.Contains(previous, rulespkg.AccessEnd) {
+		preserved, err = rulespkg.ManagedRules(previous)
 		if err != nil {
 			return err
 		}
 		preserved, droppedAccess = OmitUnconvertedPortRules(preserved)
 	}
-	if strings.Contains(string(version.Content), rulespkg.ForwardBegin) || strings.Contains(string(version.Content), rulespkg.ForwardEnd) {
-		preservedForward, err = rulespkg.ManagedRulesIn(string(version.Content), rulespkg.ForwardBlock)
+	if strings.Contains(previous, rulespkg.ForwardBegin) || strings.Contains(previous, rulespkg.ForwardEnd) {
+		preservedForward, err = rulespkg.ManagedRulesIn(previous, rulespkg.ForwardBlock)
 		if err != nil {
 			return err
 		}

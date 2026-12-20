@@ -8,17 +8,15 @@ import (
 	"snail_tool/internal/system"
 )
 
-const (
-	legacyBashCommandBegin = "# ===== BEGIN SNAIL COMMAND ====="
-	legacyBashCommandEnd   = "# ===== END SNAIL COMMAND ====="
-)
+var legacyBashCommand = storage.CommentMarker("#", "COMMAND")
+var legacyBashCommandBegin, legacyBashCommandEnd = legacyBashCommand.Pair()
 
 func Cleanup(account *system.Account) error {
 	bashrc := filepath.Join(account.Home, ".bashrc")
 	changed, err := storage.CleanupManagedBlocks(
 		bashrc,
-		storage.BlockMarker{Begin: bashAliasBegin, End: bashAliasEnd},
-		storage.BlockMarker{Begin: legacyBashCommandBegin, End: legacyBashCommandEnd},
+		bashAliasMarkers,
+		legacyBashCommand,
 	)
 	if err != nil {
 		return err

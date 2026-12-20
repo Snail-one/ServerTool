@@ -691,3 +691,11 @@ func capturePortOutput(t *testing.T, run func()) string {
 	}
 	return string(data)
 }
+
+func TestMigrateForwardingMarkersPreservesOtherFamily(t *testing.T) {
+	previous := []byte("# ===== BEGIN SNAIL IP FORWARDING =====\nnet.ipv6.conf.all.forwarding = 1\n# ===== END SNAIL IP FORWARDING =====\n")
+	got, err := updateForwardingConfig(previous, ipv4Forwarding, false)
+	if err != nil || !strings.Contains(string(got), "net.ipv6.conf.all.forwarding = 1") || strings.Count(string(got), "BEGIN SNAIL IP FORWARDING CONFIG") != 1 {
+		t.Fatalf("%s %v", got, err)
+	}
+}

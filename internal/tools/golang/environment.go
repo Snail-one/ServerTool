@@ -12,10 +12,11 @@ import (
 	"snail_tool/internal/ui"
 )
 
+var pathMarkers = storage.ConfigMarker("GO", "GO ENVIRONMENT")
+var pathBegin, pathEnd = pathMarkers.Pair()
+
 const (
 	officialRoot = "/usr/local/go"
-	pathBegin    = "# ===== BEGIN SNAIL GO ENVIRONMENT ====="
-	pathEnd      = "# ===== END SNAIL GO ENVIRONMENT ====="
 	pathBody     = `export PATH="/opt/go/current/bin:$PATH"`
 )
 
@@ -210,7 +211,7 @@ func writeManagedPath(bashrc string) error {
 	if err != nil {
 		return err
 	}
-	content, err := storage.RemoveManagedBlockChecked(string(data), pathBegin, pathEnd)
+	content, err := pathMarkers.Remove(string(data))
 	if err != nil {
 		return err
 	}
@@ -235,7 +236,7 @@ func cleanupTargetUserPath() error {
 }
 
 func cleanupManagedPath(bashrc string) (bool, error) {
-	return storage.CleanupManagedBlocks(bashrc, storage.BlockMarker{Begin: pathBegin, End: pathEnd})
+	return storage.CleanupManagedBlocks(bashrc, pathMarkers)
 }
 
 // CleanupEnvironment keeps installed Go versions and removes only the managed

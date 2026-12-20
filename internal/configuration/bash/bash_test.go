@@ -229,3 +229,29 @@ func readTestFile(t *testing.T, path string) string {
 	}
 	return string(data)
 }
+
+func TestLegacyBashMarkers(t *testing.T) {
+	a := &system.Account{Name: "test", Home: t.TempDir()}
+	path := filepath.Join(a.Home, ".bashrc")
+	legacy := "export KEEP=yes\n# ===== BEGIN SNAIL BASH ALIASES =====\n" + userBashBlock + "\n# ===== END SNAIL BASH ALIASES =====\n"
+	if err := os.WriteFile(path, []byte(legacy), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !IsBashConfigured(a) || readTestFile(t, path) != legacy {
+		t.Fatal("legacy detection should not rewrite the file")
+	}
+	if err := replaceBashConfig(path, userBashBlock); err != nil {
+		t.Fatal(err)
+	}
+	updated := readTestFile(t, path)
+	if strings.Contains(updated, "SNAIL BASH ALIASES") || strings.Count(updated, "BEGIN SNAIL BASH CONFIG") != 1 {
+		t.Fatal(updated)
+	}
+	mixed := legacy + updated
+	if err := os.WriteFile(path, []byte(mixed), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Cleanup(a); err == nil || readTestFile(t, path) != mixed {
+		t.Fatal("mixed markers must block cleanup")
+	}
+}

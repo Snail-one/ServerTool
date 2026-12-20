@@ -30,6 +30,10 @@ func replaceManagedRootLogin(content, value string) (string, error) {
 	if value != "no" && value != "prohibit-password" {
 		return "", fmt.Errorf("不支持的 Root SSH 登录策略: %s", value)
 	}
+	content, err := managedSSHDConfigMarkers.Normalize(content)
+	if err != nil {
+		return "", err
+	}
 	if strings.Count(content, managedSSHDConfigBegin) != 1 || strings.Count(content, managedSSHDConfigEnd) != 1 {
 		return "", fmt.Errorf("SSH 托管区块缺失或重复，请先重新配置 SSH 安全策略")
 	}

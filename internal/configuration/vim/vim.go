@@ -34,10 +34,8 @@ endif
 
 ` + vimSettings
 
-const (
-	vimrcBegin = `" ===== BEGIN SNAIL VIM CONFIG =====`
-	vimrcEnd   = `" ===== END SNAIL VIM CONFIG =====`
-)
+var vimrcMarkers = storage.ConfigMarkerWithComment(`"`, "VIM")
+var vimrcBegin, vimrcEnd = vimrcMarkers.Pair()
 
 func VimMarkers() (string, string) {
 	return vimrcBegin, vimrcEnd

@@ -22,7 +22,7 @@ func TestForwardPortsStayEmptyAndSeparate(t *testing.T) {
 		"ip saddr $snail_forward_private_ipv4 goto forward_private_ports",
 		"ip6 saddr $snail_forward_private_ipv6 goto forward_private_ports",
 		"goto forward_public_ports",
-		"# ===== BEGIN SNAIL FORWARD RULES =====",
+		"# ===== BEGIN SNAIL FORWARD RULES CONFIG =====",
 	} {
 		if !strings.Contains(content, required) {
 			t.Fatalf("missing forward rule %q", required)

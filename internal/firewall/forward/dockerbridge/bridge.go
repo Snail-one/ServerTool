@@ -18,9 +18,9 @@ type Service struct {
 	RequireDocker    func() error
 }
 
+var Begin, End = configuration.BridgeMarkers.Pair()
+
 const (
-	Begin                   = "# ===== BEGIN SNAIL DOCKER FORWARD ====="
-	End                     = "# ===== END SNAIL DOCKER FORWARD ====="
 	legacyJump              = "jump forward_docker"
 	nextRule                = "ip saddr $snail_forward_private_ipv4 goto forward_private_ports"
 	dockerBridgeNeedsConfig = "请先返回防火墙管理，选择 d 生成本工具防火墙配置，再设置 Docker 流量放行"
@@ -49,6 +49,10 @@ func dockerBridgeRules(settings State, counters bool) []string {
 }
 
 func Read(content string) (settings State, found bool, err error) {
+	content, err = configuration.BridgeMarkers.Normalize(content)
+	if err != nil {
+		return settings, false, err
+	}
 	begins, ends := strings.Count(content, Begin), strings.Count(content, End)
 	if begins == 0 && ends == 0 {
 		return settings, false, nil
@@ -88,12 +92,17 @@ func Read(content string) (settings State, found bool, err error) {
 }
 
 func Replace(content string, settings State) (string, bool, error) {
+	original := content
+	content, err := configuration.BridgeMarkers.Normalize(content)
+	if err != nil {
+		return "", false, err
+	}
 	current, found, err := Read(content)
 	if err != nil {
 		return "", false, err
 	}
 	if current == settings {
-		return content, false, nil
+		return content, content != original, nil
 	}
 	counters, err := counters.Enabled(content)
 	if err != nil {

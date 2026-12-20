@@ -19,10 +19,10 @@ import (
 	"snail_tool/internal/tempguard"
 )
 
+var LegacyBegin, LegacyEnd = configuration.LegacySSHMarkers.Pair()
+
 const (
-	LegacyBegin = "# ===== BEGIN SNAIL SSH PORTS ====="
-	LegacyEnd   = "# ===== END SNAIL SSH PORTS ====="
-	RuleTag     = "snail:ssh-ports"
+	RuleTag = "snail:ssh-ports"
 )
 
 // EnsureSSHPorts runs before SSH reload. It only changes this tool's active

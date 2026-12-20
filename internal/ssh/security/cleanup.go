@@ -27,8 +27,7 @@ func cleanupSSHDConfig(sshdPath, customPath string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	begin, end := managedSSHDConfigBegin, managedSSHDConfigEnd
-	cleaned, err := storage.RemoveManagedBlockChecked(string(data), begin, end)
+	cleaned, err := managedSSHDConfigMarkers.Remove(string(data))
 	if err != nil {
 		return false, err
 	}
@@ -66,7 +65,7 @@ func cleanupSSHDInclude(sshdPath string) (bool, error) {
 	}
 
 	content := string(data)
-	cleaned, err := storage.RemoveManagedBlockChecked(content, managedSSHDIncludeBegin, managedSSHDIncludeEnd)
+	cleaned, err := managedSSHDIncludeMarkers.Remove(content)
 	if err != nil {
 		return false, err
 	}

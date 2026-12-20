@@ -11,11 +11,12 @@ import (
 	"snail_tool/internal/ui"
 )
 
+var forwardingMarkers = storage.ConfigMarker("IP FORWARDING", "IP FORWARDING")
+var forwardingBegin, forwardingEnd = forwardingMarkers.Pair()
+
 const (
-	forwardingBegin = "# ===== BEGIN SNAIL IP FORWARDING ====="
-	forwardingEnd   = "# ===== END SNAIL IP FORWARDING ====="
-	ipv4Forwarding  = "net.ipv4.ip_forward"
-	ipv6Forwarding  = "net.ipv6.conf.all.forwarding"
+	ipv4Forwarding = "net.ipv4.ip_forward"
+	ipv6Forwarding = "net.ipv6.conf.all.forwarding"
 )
 
 const (
@@ -102,7 +103,10 @@ func validateForwarding(states []forwardingState) error {
 // Keep the other protocol's saved setting independently of its runtime state.
 // Both enabled and disabled settings are persisted until explicitly removed.
 func updateForwardingConfig(previous []byte, key string, enabled bool) ([]byte, error) {
-	content := string(previous)
+	content, err := forwardingMarkers.Normalize(string(previous))
+	if err != nil {
+		return nil, err
+	}
 	cleaned, err := storage.RemoveManagedBlockChecked(content, forwardingBegin, forwardingEnd)
 	if err != nil {
 		return nil, err

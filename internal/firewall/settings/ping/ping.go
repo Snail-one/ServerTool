@@ -18,10 +18,7 @@ type Service struct {
 	CommandExists    func(string) bool
 }
 
-const (
-	Begin = "# ===== BEGIN SNAIL PING ====="
-	End   = "# ===== END SNAIL PING ====="
-)
+var Begin, End = configuration.PingMarkers.Pair()
 
 func pingBody(enabled bool) string {
 	verdict := "drop"
@@ -39,6 +36,10 @@ func Label(enabled bool) string {
 }
 
 func Read(content string) (enabled, found bool, err error) {
+	content, err = configuration.PingMarkers.Normalize(content)
+	if err != nil {
+		return false, false, err
+	}
 	if !strings.Contains(content, Begin) && !strings.Contains(content, End) {
 		return false, false, nil
 	}
@@ -69,6 +70,10 @@ func Read(content string) (enabled, found bool, err error) {
 }
 
 func Replace(content string, enabled bool) (string, error) {
+	content, err := configuration.PingMarkers.Normalize(content)
+	if err != nil {
+		return "", err
+	}
 	_, found, err := Read(content)
 	if err != nil {
 		return "", err
@@ -97,6 +102,10 @@ func Replace(content string, enabled bool) (string, error) {
 }
 
 func Remove(content string) (string, error) {
+	content, err := configuration.PingMarkers.Normalize(content)
+	if err != nil {
+		return "", err
+	}
 	_, found, err := Read(content)
 	if err != nil {
 		return "", err

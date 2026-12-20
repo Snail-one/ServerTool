@@ -19,10 +19,11 @@ import (
 	"snail_tool/internal/ui"
 )
 
+var proxyMarkers = storage.ConfigMarker("PROXY", "")
+var proxyBegin, proxyEnd = proxyMarkers.Pair()
+
 const (
-	proxyBegin = "# ===== BEGIN SNAIL PROXY CONFIG ====="
-	proxyEnd   = "# ===== END SNAIL PROXY CONFIG ====="
-	noProxy    = "localhost,127.0.0.1,::1,.localhost,.local,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,fc00::/7,fe80::/10"
+	noProxy = "localhost,127.0.0.1,::1,.localhost,.local,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,fc00::/7,fe80::/10"
 )
 
 var (

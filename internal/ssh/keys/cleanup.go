@@ -20,7 +20,7 @@ func Cleanup(account *system.Account) error {
 	}
 
 	content := string(data)
-	cleaned, err := storage.RemoveManagedBlockChecked(content, sshAuthorizedKeysBegin, sshAuthorizedKeysEnd)
+	cleaned, err := sshAuthorizedKeysMarkers.Remove(content)
 	if err != nil {
 		return err
 	}

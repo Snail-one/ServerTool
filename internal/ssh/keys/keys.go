@@ -20,10 +20,8 @@ type authorizedKeyEntry struct {
 	managed bool
 }
 
-const (
-	sshAuthorizedKeysBegin = "# ===== BEGIN SNAIL SSH AUTHORIZED KEYS ====="
-	sshAuthorizedKeysEnd   = "# ===== END SNAIL SSH AUTHORIZED KEYS ====="
-)
+var sshAuthorizedKeysMarkers = storage.ConfigMarker("SSH AUTHORIZED KEYS", "SSH AUTHORIZED KEYS")
+var sshAuthorizedKeysBegin, sshAuthorizedKeysEnd = sshAuthorizedKeysMarkers.Pair()
 
 var (
 	runEditor       = system.Run
@@ -316,7 +314,11 @@ func replaceSSHAuthorizedKey(view *ui.UI, authKeys, content string, entry author
 			return ui.ErrReturnToMenu
 		}
 
-		updated := replaceAuthorizedKeyIndex(content, entry.index, pubkey)
+		normalized, err := sshAuthorizedKeysMarkers.Normalize(content)
+		if err != nil {
+			return err
+		}
+		updated := replaceAuthorizedKeyIndex(normalized, entry.index, pubkey)
 		if err := checkAuthorizedKeysVersion(authKeys, content); err != nil {
 			return err
 		}
@@ -402,14 +404,15 @@ func removeSelectedAuthorizedKeys(path, original string, selected map[int]struct
 	if err := checkAuthorizedKeysVersion(path, original); err != nil {
 		return err
 	}
-	cleaned := removeAuthorizedKeyIndexes(original, selected)
+	normalized, err := sshAuthorizedKeysMarkers.Normalize(original)
+	if err != nil {
+		return err
+	}
+	cleaned := removeAuthorizedKeyIndexes(normalized, selected)
 	return storage.AtomicWriteFile(path, []byte(cleaned), storage.AtomicWriteOptions{Mode: 0600, ForceMode: true})
 }
 
 func checkAuthorizedKeysVersion(path, original string) error {
-	if _, err := storage.RemoveManagedBlockChecked(original, sshAuthorizedKeysBegin, sshAuthorizedKeysEnd); err != nil {
-		return err
-	}
 	latest, exists, err := storage.ReadRegularFile(path)
 	if err != nil {
 		return err
@@ -552,6 +555,10 @@ func installAuthorizedKey(account *system.Account, pubkey string) error {
 }
 
 func writeManagedAuthorizedKey(path, content, pubkey string) error {
+	content, err := sshAuthorizedKeysMarkers.Normalize(content)
+	if err != nil {
+		return err
+	}
 	cleaned, err := storage.RemoveManagedBlockChecked(content, sshAuthorizedKeysBegin, sshAuthorizedKeysEnd)
 	if err != nil {
 		return err
@@ -581,6 +588,9 @@ func managedAuthorizedKeys(content string) []string {
 }
 
 func authorizedKeyEntries(content string) []authorizedKeyEntry {
+	if normalized, err := sshAuthorizedKeysMarkers.Normalize(content); err == nil {
+		content = normalized
+	}
 	var entries []authorizedKeyEntry
 	managed := false
 	for _, rawLine := range strings.Split(content, "\n") {

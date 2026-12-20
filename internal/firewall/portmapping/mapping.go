@@ -11,9 +11,9 @@ import (
 	"snail_tool/internal/firewall/configuration"
 )
 
+var Begin, End = configuration.MappingMarkers.Pair()
+
 const (
-	Begin             = "# ===== BEGIN SNAIL PORT MAPPINGS ====="
-	End               = "# ===== END SNAIL PORT MAPPINGS ====="
 	portMappingHeader = "    chain port_mappings {\n        type nat hook prerouting priority -99; policy accept;\n"
 )
 
@@ -308,6 +308,10 @@ func portMappingRegion(content string) (int, int, error) {
 }
 
 func Read(content string) ([]Mapping, error) {
+	content, err := configuration.MappingMarkers.Normalize(content)
+	if err != nil {
+		return nil, err
+	}
 	if !strings.Contains(content, Begin) && !strings.Contains(content, End) {
 		return nil, nil
 	}
@@ -365,6 +369,10 @@ func readLegacyPortMapping(line string) (Mapping, error) {
 }
 
 func Replace(content string, mappings []Mapping) (string, error) {
+	content, err := configuration.MappingMarkers.Normalize(content)
+	if err != nil {
+		return "", err
+	}
 	if err := validatePortMappingSNAT(mappings); err != nil {
 		return "", err
 	}

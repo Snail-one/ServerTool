@@ -8,31 +8,31 @@ import (
 	"snail_tool/internal/firewall/configuration"
 	"snail_tool/internal/firewall/forward/dockermark"
 	"snail_tool/internal/firewall/settings/counters"
+	"snail_tool/internal/storage"
 )
 
+var AccessBegin, AccessEnd = configuration.AccessMarkers.Pair()
+var ForwardBegin, ForwardEnd = configuration.ForwardMarkers.Pair()
+
 const (
-	AccessBegin  = "# ===== BEGIN SNAIL FIREWALL RULES ====="
-	AccessEnd    = "# ===== END SNAIL FIREWALL RULES ====="
-	ForwardBegin = "# ===== BEGIN SNAIL FORWARD RULES ====="
-	ForwardEnd   = "# ===== END SNAIL FORWARD RULES ====="
-	RuleMeta     = "# SNAIL RULE "
+	RuleMeta = "# SNAIL RULE "
 )
 
 type Block struct {
-	begin, end                string
+	markers                   storage.BlockMarker
 	allowChain, baseChain     string
 	hook                      string
 	privateChain, publicChain string
 }
 
 var AccessBlock = Block{
-	begin: AccessBegin, end: AccessEnd,
+	markers:    configuration.AccessMarkers,
 	allowChain: "source_allow", baseChain: "input", hook: "input",
 	privateChain: "private_ports", publicChain: "public_ports",
 }
 
 var ForwardBlock = Block{
-	begin: ForwardBegin, end: ForwardEnd,
+	markers:    configuration.ForwardMarkers,
 	allowChain: "forward_source_allow", baseChain: "forward", hook: "forward",
 	privateChain: "forward_private_ports", publicChain: "forward_public_ports",
 }
@@ -108,23 +108,27 @@ func ManagedRules(content string) ([]Rule, error) {
 }
 
 func ManagedRulesIn(content string, block Block) ([]Rule, error) {
+	content, err := block.markers.Normalize(content)
+	if err != nil {
+		return nil, err
+	}
 	start, end, err := FindRuleChain(content, block)
 	if err != nil {
 		return nil, err
 	}
-	beginCount, endCount := strings.Count(content, block.begin), strings.Count(content, block.end)
+	beginCount, endCount := strings.Count(content, block.markers.Begin), strings.Count(content, block.markers.End)
 	if beginCount == 0 && endCount == 0 {
 		return nil, nil
 	}
-	begin, finish := strings.Index(content, block.begin), strings.Index(content, block.end)
-	if beginCount != 1 || endCount != 1 || begin < start || finish < begin || finish+len(block.end) > end {
+	begin, finish := strings.Index(content, block.markers.Begin), strings.Index(content, block.markers.End)
+	if beginCount != 1 || endCount != 1 || begin < start || finish < begin || finish+len(block.markers.End) > end {
 		return nil, fmt.Errorf("规则托管区块标记损坏或不在 %s 链内，拒绝修改", block.allowChain)
 	}
 	prefix, err := configuration.Tokens(content[start:begin])
 	if err != nil || len(prefix) > 0 {
 		return nil, fmt.Errorf("规则托管区块前存在其他指令，可能导致规则无法生效；请将手写规则移到托管区块之后")
 	}
-	body := content[begin+len(block.begin) : finish]
+	body := content[begin+len(block.markers.Begin) : finish]
 	var rules []Rule
 	ids := make(map[string]bool)
 	for _, line := range strings.Split(body, "\n") {
@@ -189,6 +193,10 @@ func ReplaceManagedRules(content string, rules []Rule) (string, error) {
 }
 
 func ReplaceManagedRulesIn(content string, rules []Rule, section Block) (string, error) {
+	content, err := section.markers.Normalize(content)
+	if err != nil {
+		return "", err
+	}
 	if _, err := ManagedRulesIn(content, section); err != nil {
 		return "", err
 	}
@@ -219,10 +227,10 @@ func ReplaceManagedRulesIn(content string, rules []Rule, section Block) (string,
 			return "", err
 		}
 	}
-	block := section.begin + "\n" + body + "        " + section.end
-	begin, end := strings.Index(content, section.begin), strings.Index(content, section.end)
+	block := section.markers.Begin + "\n" + body + "        " + section.markers.End
+	begin, end := strings.Index(content, section.markers.Begin), strings.Index(content, section.markers.End)
 	if begin >= 0 {
-		return content[:begin] + block + content[end+len(section.end):], nil
+		return content[:begin] + block + content[end+len(section.markers.End):], nil
 	}
 	start, _, err := FindRuleChain(content, section)
 	if err != nil {

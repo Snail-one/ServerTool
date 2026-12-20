@@ -35,6 +35,13 @@ func TestPortMappingsRoundTrip(t *testing.T) {
 		!strings.Contains(config, "udp dport 5353 dnat ip6 to [fd00::2]:53") {
 		t.Fatal("missing DNAT rules")
 	}
+	legacy := strings.ReplaceAll(config, "SNAIL PORT MAPPINGS CONFIG =====", "SNAIL PORT MAPPINGS =====")
+	if mappings, err := Read(legacy); err != nil || !reflect.DeepEqual(mappings, want) {
+		t.Fatalf("legacy mappings: %v %v", mappings, err)
+	}
+	if updated, err := Replace(legacy, want); err != nil || updated != config {
+		t.Fatalf("mapping migration: %v", err)
+	}
 	got, err := Read(config)
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("mappings: %v, error: %v", got, err)

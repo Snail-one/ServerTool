@@ -379,3 +379,18 @@ func TestWriteManagedAuthorizedKeyIsIdempotent(t *testing.T) {
 		}
 	}
 }
+
+func TestLegacyKeyMarkers(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "authorized_keys")
+	content := "# manual\n# ===== BEGIN SNAIL SSH AUTHORIZED KEYS =====\nssh-ed25519 AAAAold user\n# ===== END SNAIL SSH AUTHORIZED KEYS =====\n"
+	if entries := authorizedKeyEntries(content); len(entries) != 1 || !entries[0].managed {
+		t.Fatal(entries)
+	}
+	if err := writeManagedAuthorizedKey(path, content, "ssh-ed25519 AAAAnew user"); err != nil {
+		t.Fatal(err)
+	}
+	got := readTestFile(t, path)
+	if strings.Count(got, "BEGIN SNAIL SSH AUTHORIZED KEYS CONFIG") != 1 || strings.Count(got, "AAAAold") != 1 || len(managedAuthorizedKeys(got)) != 2 || !strings.HasPrefix(got, "# manual\n") {
+		t.Fatal(got)
+	}
+}

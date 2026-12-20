@@ -48,15 +48,16 @@ type EffectiveConfig struct {
 	Port   string
 }
 
+var managedSSHDConfigMarkers = storage.ConfigMarker("SSHD", "TOOL SERVERTOOL SSHD CONFIG")
+var managedSSHDConfigBegin, managedSSHDConfigEnd = managedSSHDConfigMarkers.Pair()
+var managedSSHDIncludeMarkers = storage.ConfigMarker("SSH INCLUDE", "SSH INCLUDE")
+var managedSSHDIncludeBegin, managedSSHDIncludeEnd = managedSSHDIncludeMarkers.Pair()
+
 const (
-	managedSSHDConfigBegin  = "# ===== BEGIN SNAIL TOOL SERVERTOOL SSHD CONFIG ====="
-	managedSSHDConfigEnd    = "# ===== END SNAIL TOOL SERVERTOOL SSHD CONFIG ====="
-	managedSSHDIncludeBegin = "# ===== BEGIN SNAIL SSH INCLUDE ====="
-	managedSSHDIncludeEnd   = "# ===== END SNAIL SSH INCLUDE ====="
-	sshdConfigPath          = "/etc/ssh/sshd_config"
-	sshdConfigDir           = "/etc/ssh/sshd_config.d"
-	customSSHDConfigPath    = "/etc/ssh/sshd_config.d/99-custom.conf"
-	sshdCommandPath         = "/usr/sbin/sshd"
+	sshdConfigPath       = "/etc/ssh/sshd_config"
+	sshdConfigDir        = "/etc/ssh/sshd_config.d"
+	customSSHDConfigPath = "/etc/ssh/sshd_config.d/99-custom.conf"
+	sshdCommandPath      = "/usr/sbin/sshd"
 )
 
 func ConfigureSSHSecurity(view *ui.UI) error {
@@ -285,6 +286,9 @@ func confirmSSHDConfigOverwrite(view *ui.UI) (bool, error) {
 		return false, err
 	}
 	existingContent := string(existing)
+	if _, err := managedSSHDConfigMarkers.Normalize(existingContent); err != nil {
+		return false, err
+	}
 	if strings.TrimSpace(existingContent) == "" {
 		return true, nil
 	}
@@ -491,17 +495,15 @@ func writeSSHDConfig(port int, permitRootLogin string, disableSSHDConfigPorts bo
 	if err != nil {
 		return err
 	}
-	includeRe := regexp.MustCompile(`(?m)^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf`)
-	if !includeRe.Match(data) {
-		updated := string(data)
-		if !strings.HasSuffix(string(data), "\n") {
-			updated += "\n"
-		}
-		updated += buildSSHDIncludeBlock()
+	updated, err := ensureSSHDInclude(string(data))
+	if err != nil {
+		return err
+	}
+	if updated != string(data) {
 		if err := storage.AtomicWriteFile(sshdConfigPath, []byte(updated), storage.AtomicWriteOptions{Mode: 0644}); err != nil {
 			return err
 		}
-		log.Info("已自动添加 Include 配置")
+		log.Info("已更新 Include 配置")
 	}
 
 	if system.FileExists(customSSHDConfigPath) {
@@ -576,6 +578,24 @@ func buildSSHDConfig(port int, permitRootLogin string) string {
 	return storage.FormatManagedBlock(managedSSHDConfigBegin, body, managedSSHDConfigEnd)
 }
 
+func ensureSSHDInclude(content string) (string, error) {
+	updated, err := managedSSHDIncludeMarkers.Normalize(content)
+	if err != nil {
+		return "", err
+	}
+	includeRe := regexp.MustCompile(`(?m)^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf`)
+	if includeRe.MatchString(updated) {
+		return updated, nil
+	}
+	if managedSSHDIncludeMarkers.Present(updated) {
+		return "", fmt.Errorf("SSH Include 托管区块内缺少预期指令，未修改")
+	}
+	if updated != "" && !strings.HasSuffix(updated, "\n") {
+		updated += "\n"
+	}
+	return updated + buildSSHDIncludeBlock(), nil
+}
+
 func buildSSHDIncludeBlock() string {
 	return storage.FormatManagedBlock(
 		managedSSHDIncludeBegin,
@@ -585,8 +605,8 @@ func buildSSHDIncludeBlock() string {
 }
 
 func isManagedSSHDConfig(content string) bool {
-	return strings.Contains(content, managedSSHDConfigBegin) &&
-		strings.Contains(content, managedSSHDConfigEnd)
+	normalized, err := managedSSHDConfigMarkers.Normalize(content)
+	return err == nil && managedSSHDConfigMarkers.Present(normalized)
 }
 
 func loadSSHDSettings() (sshdSettings, string, error) {

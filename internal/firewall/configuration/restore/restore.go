@@ -6,13 +6,8 @@ import (
 	"strings"
 
 	"snail_tool/internal/firewall/configuration"
-	"snail_tool/internal/firewall/forward/dockerbridge"
-	rulespkg "snail_tool/internal/firewall/internal/rules"
 	"snail_tool/internal/firewall/loadedrules"
-	"snail_tool/internal/firewall/portmapping"
 	autostart "snail_tool/internal/firewall/settings/autostart"
-	"snail_tool/internal/firewall/settings/ping"
-	"snail_tool/internal/firewall/settings/sshaccess"
 	"snail_tool/internal/log"
 	"snail_tool/internal/storage"
 	"snail_tool/internal/ui"
@@ -51,23 +46,9 @@ func (service Service) Prepare() (*Plan, error) {
 	plan := &Plan{service: service, version: version, original: original}
 	content := string(version.Content)
 	plan.managed = service.HasManagedConfig(content)
-	blocks := [][2]string{
-		{configuration.ManagedBegin, configuration.ManagedEnd},
-		{rulespkg.AccessBegin, rulespkg.AccessEnd},
-		{sshaccess.LegacyBegin, sshaccess.LegacyEnd},
-		{ping.Begin, ping.End},
-		{dockerbridge.Begin, dockerbridge.End},
-		{portmapping.Begin, portmapping.End},
-	}
-	// Validate all nested markers before removing the outer configuration block.
-	for _, markers := range blocks {
-		begins, ends := strings.Count(content, markers[0]), strings.Count(content, markers[1])
-		if begins == 0 && ends == 0 {
-			continue
-		}
-		if begins != 1 || ends != 1 || strings.Index(content, markers[0]) > strings.Index(content, markers[1]) {
-			return nil, fmt.Errorf("防火墙托管标记损坏，未清理配置或规则")
-		}
+	content, err = configuration.NormalizeMarkers(content)
+	if err != nil {
+		return nil, fmt.Errorf("防火墙托管标记损坏，未清理配置或规则: %w", err)
 	}
 	if service.CommandExists("nft") {
 		live := loadedrules.Inspect(service.Store.CommandOutput)
@@ -82,8 +63,8 @@ func (service Service) Prepare() (*Plan, error) {
 		return nil, fmt.Errorf("inet snail 表缺少本工具托管配置及首次快照，无法确认归属，未删除")
 	}
 	cleaned := content
-	for _, markers := range blocks {
-		cleaned, err = storage.RemoveManagedBlockChecked(cleaned, markers[0], markers[1])
+	for _, markers := range configuration.ManagedBlocks() {
+		cleaned, err = markers.Remove(cleaned)
 		if err != nil {
 			return nil, err
 		}

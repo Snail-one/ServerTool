@@ -98,3 +98,18 @@ func TestManagedPathIsIdempotentAndCleanable(t *testing.T) {
 		t.Fatalf("unrelated bashrc content was removed:\n%s", content)
 	}
 }
+
+func TestLegacyGoEnvironmentMarkers(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".bashrc")
+	legacy := "export KEEP=yes\n# ===== BEGIN SNAIL GO ENVIRONMENT =====\n" + pathBody + "\n# ===== END SNAIL GO ENVIRONMENT =====\n"
+	if err := os.WriteFile(path, []byte(legacy), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeManagedPath(path); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || strings.Count(string(data), pathBody) != 1 || !strings.Contains(string(data), "BEGIN SNAIL GO CONFIG") || strings.Contains(string(data), "GO ENVIRONMENT") {
+		t.Fatalf("migration %s %v", data, err)
+	}
+}
