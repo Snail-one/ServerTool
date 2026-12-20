@@ -711,3 +711,38 @@ func TestWireGuardEditedTemplatePreservesProvidedPSK(t *testing.T) {
 		t.Fatal("must preserve the supplied PSK and generate one for the other peer")
 	}
 }
+
+func TestCreateProfileBackAndCancel(t *testing.T) {
+	setupWireGuardManagement(t)
+	key := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{4}, 32))
+	commandOutput = func(name string, args ...string) (string, error) {
+		if name != "wg" || !reflect.DeepEqual(args, []string{"genkey"}) {
+			t.Fatalf("unexpected command %s %v", name, args)
+		}
+		return key, nil
+	}
+	for _, tc := range []struct {
+		input                   string
+		names, addresses, peers int
+	}{
+		{"\n\n\nq\nq\nq\nq\n", 2, 2, 2},
+		{"\n\n\nn\n", 1, 1, 1},
+		{"\n\n\n\n", 1, 1, 1},
+	} {
+		view := newUIWithInput(t, tc.input+"parent\n")
+		output := wireGuardTestOutput(t, func() {
+			if err := createWireGuardProfile(view); !errors.Is(err, ui.ErrReturnToMenu) {
+				t.Fatal(err)
+			}
+		})
+		if strings.Count(output, "请输入接口名") != tc.names || strings.Count(output, "请输入隧道地址") != tc.addresses || strings.Count(output, "请输入首个对端配置") != tc.peers || strings.Contains(output, key) {
+			t.Fatalf("wrong pages or exposed key for %q", tc.input)
+		}
+		if next, err := view.ReadLine(); err != nil || next != "parent" {
+			t.Fatalf("unexpected parent input %q: %v", next, err)
+		}
+		if _, err := os.Stat(wireGuardProfilePath("wg0")); !os.IsNotExist(err) {
+			t.Fatalf("canceled creation left a profile: %v", err)
+		}
+	}
+}

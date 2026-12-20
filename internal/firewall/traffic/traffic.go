@@ -266,6 +266,10 @@ func monitorTrafficTable(view *ui.UI, interval time.Duration, table trafficTable
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				// A slow query can leave a tick ready alongside cancellation.
+				if ctx.Err() != nil {
+					return
+				}
 				refresh()
 			}
 		}

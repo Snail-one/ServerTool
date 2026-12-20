@@ -11,8 +11,7 @@ import (
 func Run(view *ui.UI) error {
 	command := "podman compose"
 	for {
-		ui.ClearScreen()
-		ui.MenuTitle("容器管理", "Compose")
+		ui.StartPage("容器管理", "Podman", "Compose")
 		ui.MenuOptionHint("1", "管理运行中项目", command+" ls")
 		ui.MenuOptionHint("2", "扫描 Compose 项目", "扫描 Compose 配置目录")
 		ui.MenuOptionHint("3", "更新运行中应用", command+" pull && "+command+" up -d")

@@ -81,12 +81,18 @@ func ensureSSHAuthorizedKeys(view *ui.UI, account *system.Account) error {
 		return nil
 	}
 
-	log.Warn("一键初始化必须先添加至少一把有效 SSH 公钥")
+	notice := "一键初始化必须先添加至少一把有效 SSH 公钥"
 	for {
 		if IsConfigured(account) {
 			return nil
 		}
 
+		ui.StartPage("配置管理", "一键初始化", "添加 SSH 公钥")
+		ui.PrintField("配置用户", account.Name)
+		if notice != "" {
+			log.Warn(notice)
+			notice = ""
+		}
 		ui.MenuSection("请选择添加方式")
 		ui.MenuOption("1", "粘贴公钥")
 		ui.MenuOptionHint("2", "使用编辑器打开", "自动选择 vim / vi / nano")
@@ -115,16 +121,18 @@ func ensureSSHAuthorizedKeys(view *ui.UI, account *system.Account) error {
 				return err
 			}
 			if !IsConfigured(account) {
-				log.Warn("仍未检测到有效 SSH 公钥")
+				notice = "仍未检测到有效 SSH 公钥"
 			}
 		default:
-			ui.InvalidChoice()
+			notice = "无效选项，请重新输入"
 		}
 		fmt.Println()
 	}
 }
 
 func pasteRequiredSSHAuthorizedKey(view *ui.UI, account *system.Account) error {
+	ui.StartPage("配置管理", "一键初始化", "添加 SSH 公钥", "粘贴公钥")
+	ui.PrintField("配置用户", account.Name)
 	for {
 		pubkey, err := view.Ask("请粘贴 SSH 公钥（必填，0/q 返回）：")
 		if err != nil {

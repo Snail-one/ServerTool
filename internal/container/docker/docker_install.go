@@ -125,7 +125,7 @@ func newDockerInstaller(view *ui.UI) *dockerInstaller {
 			fmt.Println("- " + line)
 		}
 		fmt.Println("取消将保持仓库、软件包和服务不变。")
-		return view.Confirm("确认执行上述安装计划？(y/N)：")
+		return confirmInstall(view, "确认执行上述安装计划？(y/N，0/q 返回安装方式)：")
 	}
 	installer.confirmOnline = func() (bool, error) {
 		fmt.Println("本地 Docker Engine 与插件验证已通过。")

@@ -134,6 +134,12 @@ func canClearScreen() bool {
 	return terminalOutput() && !strings.EqualFold(os.Getenv("TERM"), "dumb")
 }
 
+// StartPage replaces the current menu, keeping a readable transcript off-terminal.
+func StartPage(parts ...string) {
+	ClearScreen()
+	MenuTitle(parts...)
+}
+
 // MenuTitle prints a consistent, color-aware breadcrumb for terminal menus.
 func MenuTitle(parts ...string) {
 	printMenuTitle(parts...)

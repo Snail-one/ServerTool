@@ -42,7 +42,10 @@ func Run(view *ui.UI) error {
 
 	steps := []setupStep{
 		{name: "SSH 公钥", run: func() error { return keys.EnsureSSHAuthorizedKeys(view) }},
-		{name: "SSH 安全策略", run: func() error { return security.ConfigureSSHSecurity(view) }},
+		{name: "SSH 安全策略", run: func() error {
+			ui.StartPage("配置管理", "一键初始化", "SSH 安全策略")
+			return security.ConfigureSSHSecurity(view)
+		}},
 		{name: "Vim 配置", run: func() error { return commonvim.ConfigureVim(view) }},
 		{name: "Bash 配置", run: commonbash.ConfigureBash},
 	}

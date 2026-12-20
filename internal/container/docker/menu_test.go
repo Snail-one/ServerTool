@@ -1,6 +1,12 @@
 package docker
 
-import "testing"
+import (
+	"errors"
+	"os"
+	"testing"
+
+	"snail_tool/internal/ui"
+)
 
 func TestStatusFieldsIncludeLogAndProxy(t *testing.T) {
 	fields := statusFields(
@@ -32,5 +38,39 @@ func TestUninstallLabelKeepsDockerServiceDetail(t *testing.T) {
 	}
 	if got := uninstallLabel("Docker（服务异常：daemon 不可达）"); got != "Docker 卸载（服务异常：daemon 不可达）" {
 		t.Fatalf("abnormal docker label = %q", got)
+	}
+}
+
+func TestInstallConfirmationNavigation(t *testing.T) {
+	for _, tc := range []struct {
+		answer string
+		want   error
+	}{
+		{"q", errBackToInstallMethods}, {"0", errBackToInstallMethods}, {"", ui.ErrReturnToMenu}, {"n", ui.ErrReturnToMenu}, {"y", nil},
+	} {
+		t.Run(tc.answer, func(t *testing.T) {
+			input, err := os.CreateTemp(t.TempDir(), "input")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer input.Close()
+			if _, err := input.WriteString(tc.answer + "\nnext\n"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := input.Seek(0, 0); err != nil {
+				t.Fatal(err)
+			}
+			old := os.Stdin
+			os.Stdin = input
+			view := ui.New()
+			os.Stdin = old
+			ok, err := confirmInstall(view, "确认安装？")
+			if !errors.Is(err, tc.want) || ok != (tc.want == nil) {
+				t.Fatalf("confirmed=%v err=%v", ok, err)
+			}
+			if next, err := view.ReadLine(); err != nil || next != "next" {
+				t.Fatalf("unexpected input %q: %v", next, err)
+			}
+		})
 	}
 }

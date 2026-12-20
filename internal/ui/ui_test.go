@@ -365,3 +365,15 @@ func TestPauseNormalizesEllipsis(t *testing.T) {
 		t.Fatalf("暂停提示未统一中文省略号：%q", output)
 	}
 }
+
+func TestStartPageKeepsPlainTranscript(t *testing.T) {
+	t.Setenv("TERM", "xterm")
+	t.Setenv("NO_COLOR", "1")
+	output := captureStdout(t, func() {
+		StartPage("容器管理", "Compose")
+		StartPage("容器管理", "Compose", "扫描目录")
+	})
+	if strings.Contains(output, "\x1b") || strings.Count(output, "ServerTool") != 2 || !strings.Contains(output, "Compose  ›  扫描目录") {
+		t.Fatalf("unexpected transcript %q", output)
+	}
+}

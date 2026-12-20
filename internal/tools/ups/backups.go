@@ -19,6 +19,7 @@ func originalNUTBackupPath(path string) string {
 }
 
 func restoreUPSBackup(view *ui.UI) error {
+	ui.StartPage("系统工具", "UPS（NUT）", "恢复首次备份")
 	backups := existingNUTBackups()
 	if len(backups) == 0 {
 		fmt.Println("未发现 UPS 配置备份文件")
@@ -59,6 +60,7 @@ func restoreUPSBackup(view *ui.UI) error {
 }
 
 func deleteUPSBackups(view *ui.UI) error {
+	ui.StartPage("系统工具", "UPS（NUT）", "删除 UPS 配置备份")
 	all, err := backupStore.List()
 	if err != nil {
 		return err

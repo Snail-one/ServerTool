@@ -99,11 +99,12 @@ func runUninstallMode(view dockerUninstallPrompter, choose func(dockerUninstallP
 }
 
 func selectDockerUninstallMode(view dockerUninstallPrompter) (bool, bool, error) {
+	ui.StartPage("容器管理", "Docker", "卸载方式")
+	ui.MenuSection("请选择 Docker 卸载方式")
+	ui.MenuOptionHint("1", "卸载运行时", "保留容器、镜像和卷数据")
+	ui.MenuOptionHint("2", "完全卸载", "永久删除容器、镜像、卷数据及 docker 用户组")
+	ui.MenuExit("0/q", "返回")
 	for {
-		ui.MenuSection("请选择 Docker 卸载方式")
-		ui.MenuOptionHint("1", "卸载运行时", "保留容器、镜像和卷数据")
-		ui.MenuOptionHint("2", "完全卸载", "永久删除容器、镜像、卷数据及 docker 用户组")
-		ui.MenuExit("0/q", "返回")
 		choice, err := view.Ask("请选择：")
 		if err != nil {
 			return false, false, err
@@ -148,6 +149,7 @@ func newDockerUninstaller(view *ui.UI, removeData bool) *dockerUninstaller {
 }
 
 func confirmDockerUninstall(view dockerUninstallPrompter, plan dockerUninstallPlan) (bool, error) {
+	ui.StartPage("容器管理", "Docker", "卸载方式", "确认卸载")
 	fmt.Println(ui.PrimaryBoldText("即将卸载 Docker："))
 	if len(plan.packages) > 0 {
 		fmt.Println("软件包：")

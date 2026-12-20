@@ -74,6 +74,7 @@ func (r Runtime) label() string {
 }
 
 func (r Runtime) Run(view *ui.UI) error {
+	ui.StartPage("容器管理", r.label(), "Compose", "更新运行中应用")
 	log.Info("批量更新运行中的 " + r.label() + " Compose 应用")
 	fmt.Println()
 
@@ -193,6 +194,7 @@ func parseComposeProjectDirs(output string, runningOnly bool) ([]string, error) 
 }
 
 func (r Runtime) RebuildRunningComposeProjects(view *ui.UI) error {
+	ui.StartPage("容器管理", r.label(), "Compose", "重建运行中项目")
 	return r.RebuildRunningComposeProjectsWithPrompt(view, "")
 }
 
@@ -284,13 +286,14 @@ func composeOutputGlobal(compose ComposeCommand, args ...string) (string, error)
 }
 
 func (r Runtime) AskComposeScanDirs(view *ui.UI, defaultRoots []string) ([]string, []string, error) {
-	for {
-		fmt.Println("默认扫描目录：")
-		for _, root := range defaultRoots {
-			fmt.Printf("- %s\n", root)
-		}
-		fmt.Println()
+	ui.StartPage("容器管理", r.label(), "Compose", "扫描 Compose 项目")
+	fmt.Println("默认扫描目录：")
+	for _, root := range defaultRoots {
+		fmt.Printf("- %s\n", root)
+	}
+	fmt.Println()
 
+	for {
 		rawRoots, err := view.Ask("请输入扫描目录（回车使用默认目录，多个用空格或逗号分隔，路径含空格请加引号，0/q 返回）：")
 		if err != nil {
 			return nil, nil, err

@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -35,11 +36,17 @@ func ChooseInstall(view *ui.UI, checkAvailable func() error) error {
 		}
 		switch strings.ToLower(strings.TrimSpace(choice)) {
 		case "1":
-			return installFromRepository(view, checkAvailable)
+			ui.StartPage("容器管理", "安装 Docker", "官方仓库")
+			err = installFromRepository(view, checkAvailable)
 		case "2":
-			return installFromScript(view, checkAvailable)
+			ui.StartPage("容器管理", "安装 Docker", "官方脚本")
+			err = installFromScript(view, checkAvailable)
 		default:
 			invalidChoice = true
+			continue
+		}
+		if !errors.Is(err, errBackToInstallMethods) {
+			return err
 		}
 	}
 }
@@ -62,4 +69,17 @@ func installFromScript(view *ui.UI, checkAvailable func() error) error {
 		return fmt.Errorf("使用官方脚本安装 Docker 需要 root 权限，请使用 sudo 运行本工具")
 	}
 	return InstallWithScript(view)
+}
+
+var errBackToInstallMethods = errors.New("back to Docker install methods")
+
+func confirmInstall(view *ui.UI, prompt string) (bool, error) {
+	ok, err := view.Confirm(prompt)
+	if errors.Is(err, ui.ErrReturnToMenu) {
+		return false, errBackToInstallMethods
+	}
+	if err == nil && !ok {
+		return false, ui.ErrReturnToMenu
+	}
+	return ok, err
 }

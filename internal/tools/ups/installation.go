@@ -15,6 +15,7 @@ func ensureNUTInstalled(view *ui.UI) (bool, error) {
 		return true, nil
 	}
 
+	ui.StartPage("系统工具", "UPS（NUT）", "安装 NUT")
 	log.Warn("未检测到 NUT 服务端组件")
 	ui.MenuSection("请选择安装方式")
 	ui.MenuOptionHint("1", "手动安装", "显示安装命令并返回")

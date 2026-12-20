@@ -240,7 +240,7 @@ func askTimezone(view *ui.UI, zones []string, system, entered string) (string, e
 			notice = "没有匹配的时区"
 			continue
 		}
-		ui.InvalidChoice()
+		notice = "无效选项，请重新输入"
 	}
 }
 

@@ -46,3 +46,17 @@ func navigationUI(t *testing.T, input string) *ui.UI {
 	os.Stdin = previous
 	return view
 }
+
+func TestReleasePagingAndRetry(t *testing.T) {
+	versions := make([]release, versionPageSize+1)
+	versions[0].Version = "go1.25.0"
+	versions[versionPageSize].Version = "go1.24.0"
+	view := navigationUI(t, "n\np\nn\n2\n1\nparent\n")
+	chosen, err := selectRelease(view, versions, "amd64")
+	if err != nil || chosen.Version != "go1.24.0" {
+		t.Fatalf("selected %q: %v", chosen.Version, err)
+	}
+	if next, err := view.ReadLine(); err != nil || next != "parent" {
+		t.Fatalf("unexpected next input %q: %v", next, err)
+	}
+}

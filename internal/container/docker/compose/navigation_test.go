@@ -43,7 +43,13 @@ func TestProjectCancellationReturnsWithoutAnExtraPause(t *testing.T) {
 
 func TestComposeScanReturnsThroughProjectListAndDirectoryPrompt(t *testing.T) {
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\nprintf '[]\\n'\n"), 0755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(`#!/bin/sh
+case "$*" in
+  *" stop") : > "$TRACE.stopped" ;;
+  *" ps --all --format json") if [ -f "$TRACE.stopped" ]; then : > "$TRACE.refreshed"; fi ;;
+esac
+printf '[]\n'
+`), 0755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
@@ -60,9 +66,16 @@ func TestComposeScanReturnsThroughProjectListAndDirectoryPrompt(t *testing.T) {
 		"1\n2\ny\n\nq\nq\n", // completed action -> project list -> scan directories
 	} {
 		t.Run(sequence, func(t *testing.T) {
+			trace := filepath.Join(t.TempDir(), "compose")
+			t.Setenv("TRACE", trace)
 			view := navigationUI(t, root+"\n"+sequence+"parent-next\n")
 			if err := manageComposeProjects(view, false); !errors.Is(err, ui.ErrReturnToMenu) {
 				t.Fatal(err)
+			}
+			if sequence == "1\n2\ny\n\nq\nq\n" {
+				if _, err := os.Stat(trace + ".refreshed"); err != nil {
+					t.Fatal("project list did not refresh after stop")
+				}
 			}
 			if next, err := view.Ask("parent"); err != nil || next != "parent-next" {
 				t.Fatalf("Compose skipped a page: next=%q err=%v", next, err)

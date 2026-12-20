@@ -62,13 +62,13 @@ func ConfigureProxy(view *ui.UI) error {
 		return err
 	}
 
-	ui.ClearScreen()
-	ui.MenuTitle("配置管理", "HTTP/HTTPS 代理")
-	if currentProxy, ok := CurrentProxyURL(account); ok {
-		ui.PrintInfoCard("当前代理配置", ui.CardField{Label: "代理服务器", Value: maskProxyURL(currentProxy)})
-		fmt.Println()
+	draw := func(stage string) {
+		ui.StartPage("配置管理", "HTTP/HTTPS 代理", stage)
+		if currentProxy, ok := CurrentProxyURL(account); ok {
+			ui.PrintInfoCard("当前代理配置", ui.CardField{Label: "代理服务器", Value: maskProxyURL(currentProxy)})
+			fmt.Println()
+		}
 	}
-
 	bashrc := filepath.Join(account.Home, ".bashrc")
 	assignments, err := unmanagedProxyAssignments(bashrc)
 	if err != nil {
@@ -77,6 +77,7 @@ func ConfigureProxy(view *ui.UI) error {
 	proxyURL := ""
 	err = ui.RunPromptSteps(
 		ui.PromptStep{Enabled: func() bool { return len(assignments) > 0 }, Run: func() error {
+			draw("已有代理配置")
 			replace, err := confirmUnmanagedProxyOverride(view, bashrc)
 			if err != nil {
 				return err
@@ -88,6 +89,7 @@ func ConfigureProxy(view *ui.UI) error {
 		}},
 		ui.PromptStep{Run: func() error {
 			var err error
+			draw("设置代理地址")
 			proxyURL, err = promptEnvironmentProxyURL(view.Ask)
 			return err
 		}},

@@ -83,6 +83,8 @@ func runMenu(view *ui.UI, account *system.Account, steps []cleanupStep) error {
 		}
 		switch choice {
 		case allChoice:
+			ui.StartPage("清理配置", "清理全部本工具配置")
+			ui.PrintField("当前配置用户", account.Name)
 			dataInfo, err := softwaredata.Inspect(storage.DataDir)
 			if err != nil {
 				return err
@@ -183,6 +185,8 @@ func runCleanupStepWithConfirm(view *ui.UI, account *system.Account, step cleanu
 	if step.confirm != nil {
 		return step.confirm(view)
 	}
+	ui.StartPage("清理配置", "清理 "+step.label)
+	ui.PrintField("当前配置用户", account.Name)
 	if step.detail != "" {
 		ui.PrintDangerCard("清理 "+step.label, ui.CardField{Label: "操作范围", Value: step.detail})
 	}

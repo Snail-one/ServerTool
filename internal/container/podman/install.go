@@ -9,6 +9,7 @@ import (
 )
 
 func Install(view *ui.UI, ensureAbsent func() error) error {
+	ui.StartPage("容器管理", "安装 Podman")
 	if !system.IsRoot() {
 		return fmt.Errorf("安装 Podman 需要 root 权限，请使用 sudo 运行本工具")
 	}

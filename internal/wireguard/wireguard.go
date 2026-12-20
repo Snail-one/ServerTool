@@ -138,6 +138,7 @@ func Run(view *ui.UI) error {
 }
 
 func installWireGuard(view *ui.UI) error {
+	ui.StartPage("WireGuard", "安装工具")
 	if !isRoot() {
 		return fmt.Errorf("安装 WireGuard 需要 root 权限，请使用 sudo 运行本工具")
 	}
@@ -163,6 +164,7 @@ func installWireGuard(view *ui.UI) error {
 }
 
 func uninstallWireGuard(view *ui.UI) error {
+	ui.StartPage("WireGuard", "卸载工具")
 	if !isRoot() {
 		return fmt.Errorf("卸载 WireGuard 需要 root 权限，请使用 sudo 运行本工具")
 	}

@@ -66,6 +66,8 @@ func Run(view *ui.UI, display string) error {
 			}
 		}
 
+		ui.StartPage("容器管理", "Podman 清理", "确认清理")
+		ui.PrintField("运行时", display)
 		ui.PrintWarningCard("容器清理影响",
 			ui.CardField{Label: "操作", Value: item.name},
 			ui.CardField{Label: "影响", Value: item.impact},

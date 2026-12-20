@@ -121,6 +121,7 @@ func manageComposeProjects(view *ui.UI, useLS bool) error {
 		return err
 	}
 
+	var dirs []string
 	for {
 		var projects []composeProjectInfo
 		if useLS {
@@ -129,10 +130,11 @@ func manageComposeProjects(view *ui.UI, useLS bool) error {
 				return err
 			}
 		} else {
-			var dirs []string
-			_, dirs, err = update.Docker.AskComposeScanDirs(view, update.DefaultComposeRoots())
-			if err != nil {
-				return err
+			if dirs == nil {
+				_, dirs, err = update.Docker.AskComposeScanDirs(view, update.DefaultComposeRoots())
+				if err != nil {
+					return err
+				}
 			}
 			projects = listComposeProjectsFromDirs(compose, dirs)
 		}
@@ -141,14 +143,14 @@ func manageComposeProjects(view *ui.UI, useLS bool) error {
 			log.Info("未发现 Compose 项目")
 			view.Pause()
 			if !useLS {
+				dirs = nil
 				continue
 			}
 			return ui.ErrReturnToMenu
 		}
 
 		for {
-			ui.ClearScreen()
-			ui.MenuTitle("容器管理", "Compose 项目")
+			ui.StartPage("容器管理", "Docker", "Compose", "项目列表")
 			printComposeProjects(projects)
 			fmt.Println()
 
@@ -160,6 +162,7 @@ func manageComposeProjects(view *ui.UI, useLS bool) error {
 
 			if ui.IsReturnChoice(raw) {
 				if !useLS {
+					dirs = nil
 					break
 				}
 				return ui.ErrReturnToMenu
@@ -179,19 +182,18 @@ func manageComposeProjects(view *ui.UI, useLS bool) error {
 				}
 				return err
 			}
-			// Keep the project selector after an operation.
-			continue
+			// Refresh status without asking for the scan roots again.
+			break
 		}
 	}
 }
 
 func manageSingleProject(view *ui.UI, compose update.ComposeCommand, dir string) error {
 	for {
-		ui.ClearScreen()
-		ui.MenuTitle("容器管理", "Compose 项目", filepath.Base(dir))
+		ui.StartPage("容器管理", "Docker", "Compose", "项目列表", filepath.Base(dir))
 		fmt.Printf("项目目录：%s\n", dir)
 		fmt.Println()
-		summary, _, err := composeProjectContainerSummary(compose, dir, true)
+		summary, _, err := composeProjectContainerSummary(compose, dir)
 		status := "状态获取失败"
 		if err == nil {
 			status = composeProjectStatusDisplay(composeProjectInfo{Containers: summary})

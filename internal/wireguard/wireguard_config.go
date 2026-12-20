@@ -185,58 +185,114 @@ func createWireGuardProfile(view *ui.UI) error {
 	if !isRoot() {
 		return fmt.Errorf("写入 WireGuard 配置需要 root 权限")
 	}
-	name, err := view.Ask("请输入接口名（回车使用 wg0，0/q 返回）：")
+	var name, address string
+	var useDefaults bool
+	var data, device []byte
+	defaults := func() bool { return useDefaults }
+	err := ui.RunPromptSteps(
+		ui.PromptStep{Run: func() error {
+			ui.StartPage("WireGuard", "新建配置", "接口名")
+			ui.PrintField("配置方式", "回车逐步配置 wg0，输入接口名使用编辑器")
+			var err error
+			name, err = view.Ask("请输入接口名（回车使用 wg0，0/q 返回）：")
+			if err != nil {
+				return err
+			}
+			if ui.IsReturnChoice(name) {
+				return ui.ErrReturnToMenu
+			}
+			useDefaults = name == ""
+			if useDefaults {
+				name = "wg0"
+			}
+			if !validWireGuardName(name) {
+				return fmt.Errorf("接口名无效，支持 1–15 个字母、数字及 _ = + . -")
+			}
+			path := wireGuardProfilePath(name)
+			if _, exists, err := storage.ReadRegularFile(path); err != nil {
+				return err
+			} else if exists {
+				return fmt.Errorf("配置 %s 已存在，请通过编辑入口修改", path)
+			}
+
+			data, device = nil, nil
+			return nil
+		}},
+		ui.PromptStep{Enabled: defaults, Run: func() error {
+			ui.StartPage("WireGuard", "新建配置", name, "隧道地址")
+			var err error
+			device = nil
+			address, err = askWireGuardAddress(view)
+			return err
+		}},
+		ui.PromptStep{Enabled: defaults, Run: func() error {
+			ui.StartPage("WireGuard", "新建配置", name, "首个对端")
+			ui.PrintField("本机隧道地址", address)
+			peer, err := askFirstWireGuardPeer(view)
+			if err != nil {
+				return err
+			}
+			if device == nil {
+				device, err = newWireGuardDevice(address)
+				if err != nil {
+					return err
+				}
+			}
+			data = append(device, peer...)
+			return nil
+		}},
+		ui.PromptStep{Enabled: func() bool { return !useDefaults }, Run: func() error {
+			ui.StartPage("WireGuard", "新建配置", name, "编辑配置")
+			var err error
+			if data == nil {
+				data, err = newWireGuardDevice(defaultWireGuardAddress)
+				if err != nil {
+					return err
+				}
+				data = append(data, []byte("\n# [Peer]\n# PublicKey = 对端公钥\n# AllowedIPs = 10.77.0.2/32\n# 留空时保存前生成 PresharedKey\n")...)
+			}
+			data, err = editWireGuardCopy(data)
+			if err != nil {
+				return err
+			}
+			data, err = withDefaultWireGuardPSKs(data)
+			return err
+		}},
+		ui.PromptStep{Run: func() error {
+			ui.StartPage("WireGuard", "新建配置", name, "确认保存")
+			config, err := parseWireGuardConfig(data)
+			if err != nil {
+				return err
+			}
+			showWireGuardSave(wireGuardProfilePath(name), config, false)
+			ok, err := view.Confirm("确认保存？(y/N，0/q 返回上一步)：")
+			if err == nil && !ok {
+				return ui.ErrCancelAction
+			}
+			return err
+		}},
+	)
 	if err != nil {
 		return err
-	}
-	if ui.IsReturnChoice(name) {
-		return ui.ErrReturnToMenu
-	}
-	useDefaults := name == ""
-	if useDefaults {
-		name = "wg0"
-	}
-	if !validWireGuardName(name) {
-		return fmt.Errorf("接口名无效，支持 1–15 个字母、数字及 _ = + . -")
 	}
 	path := wireGuardProfilePath(name)
-	if _, exists, err := storage.ReadRegularFile(path); err != nil {
+	if err := checkWireGuardProfile(path, nil); err != nil {
 		return err
-	} else if exists {
-		return fmt.Errorf("配置 %s 已存在，请通过编辑入口修改", path)
 	}
+	if err := storage.EnsurePrivateDir(wireGuardConfigDir); err != nil {
+		return err
+	}
+	return saveInactiveWireGuardProfile(path, nil, data)
+}
 
-	address := defaultWireGuardAddress
-	if useDefaults {
-		address, err = askWireGuardAddress(view)
-		if err != nil {
-			return err
-		}
-	}
+func newWireGuardDevice(address string) ([]byte, error) {
 	key, err := generateWireGuardKey("genkey", "私钥")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	port := 20000 + rand.IntN(60000-20000+1)
 	data := []byte(fmt.Sprintf("[Interface]\nPrivateKey = %s\nAddress = %s\nListenPort = %d\n", key, address, port))
-	if useDefaults {
-		peer, err := askFirstWireGuardPeer(view)
-		if err != nil {
-			return err
-		}
-		data = append(data, peer...)
-	} else {
-		data = append(data, []byte("\n# [Peer]\n# PublicKey = 对端公钥\n# AllowedIPs = 10.77.0.2/32\n# 留空时保存前生成 PresharedKey\n")...)
-		data, err = editWireGuardCopy(data)
-		if err != nil {
-			return err
-		}
-		data, err = withDefaultWireGuardPSKs(data)
-		if err != nil {
-			return err
-		}
-	}
-	return saveWireGuardProfile(view, name, nil, data)
+	return data, nil
 }
 
 func parseWireGuardAddress(value string) (netip.Prefix, error) {
@@ -390,29 +446,7 @@ func saveWireGuardProfile(view *ui.UI, name string, before, after []byte, detail
 			saveOnStop = strings.EqualFold(wireGuardValue(old.device, "saveconfig"), "true")
 		}
 	}
-	effect := "下次启动接口时读取"
-	if running {
-		effect = "确认后重启接口，连接会短暂中断"
-	}
-	fields := []ui.CardField{
-		{Label: "路径", Value: path},
-		{Label: "对端数量", Value: strconv.Itoa(len(config.peers))},
-		{Label: "生效方式", Value: effect},
-	}
-	fields = append(fields, details...)
-	fields = append(fields, wireGuardFields(config.device, [][2]string{
-		{"address", "隧道地址"}, {"listenport", "监听端口"},
-	})...)
-	for _, peer := range config.peers {
-		if wireGuardValue(peer, "presharedkey") != "" {
-			fields = append(fields, ui.CardField{Label: "预共享密钥", Value: "对应的两端必须填写相同值"})
-			break
-		}
-	}
-	if strings.EqualFold(wireGuardValue(config.device, "saveconfig"), "true") {
-		fields = append(fields, ui.CardField{Label: "SaveConfig", Value: "接口停止时将运行状态写回配置文件"})
-	}
-	ui.PrintInfoCard("保存 WireGuard 配置", fields...)
+	showWireGuardSave(path, config, running, details...)
 	prompt := "确认保存"
 	if running {
 		prompt = "确认保存并重启接口"
@@ -447,6 +481,36 @@ func saveWireGuardProfile(view *ui.UI, name string, before, after []byte, detail
 		ui.PrintSuccessCard("WireGuard 配置已保存，接口已重启")
 		return nil
 	}
+	return saveInactiveWireGuardProfile(path, before, after)
+}
+
+func showWireGuardSave(path string, config wireGuardConfig, running bool, details ...ui.CardField) {
+	effect := "下次启动接口时读取"
+	if running {
+		effect = "确认后重启接口，连接会短暂中断"
+	}
+	fields := []ui.CardField{
+		{Label: "路径", Value: path},
+		{Label: "对端数量", Value: strconv.Itoa(len(config.peers))},
+		{Label: "生效方式", Value: effect},
+	}
+	fields = append(fields, details...)
+	fields = append(fields, wireGuardFields(config.device, [][2]string{
+		{"address", "隧道地址"}, {"listenport", "监听端口"},
+	})...)
+	for _, peer := range config.peers {
+		if wireGuardValue(peer, "presharedkey") != "" {
+			fields = append(fields, ui.CardField{Label: "预共享密钥", Value: "对应的两端必须填写相同值"})
+			break
+		}
+	}
+	if strings.EqualFold(wireGuardValue(config.device, "saveconfig"), "true") {
+		fields = append(fields, ui.CardField{Label: "SaveConfig", Value: "接口停止时将运行状态写回配置文件"})
+	}
+	ui.PrintInfoCard("保存 WireGuard 配置", fields...)
+}
+
+func saveInactiveWireGuardProfile(path string, before, after []byte) error {
 	if err := writeWireGuardProfile(path, before, after); err != nil {
 		return err
 	}

@@ -99,6 +99,7 @@ func DefaultLocations() Locations {
 }
 
 func Run(view *ui.UI) error {
+	ui.StartPage("清理配置", "清理中断临时文件")
 	return run(view, DefaultLocations())
 }
 

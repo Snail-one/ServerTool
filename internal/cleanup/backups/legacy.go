@@ -12,6 +12,7 @@ import (
 var legacyStore = storage.LegacyBackupStore{Root: "/"}
 
 func cleanLegacy(view *ui.UI) error {
+	ui.StartPage("清理配置", "清理备份", "清理旧备份")
 	entries, err := legacyStore.List()
 	if err != nil {
 		return fmt.Errorf("检测旧备份失败，未删除文件: %w", err)
@@ -20,7 +21,7 @@ func cleanLegacy(view *ui.UI) error {
 		log.Info("未检测到旧位置的备份文件")
 		return nil
 	}
-	ui.MenuTitle("清理配置", "清理旧备份")
+
 	fmt.Println("检测到以下旧位置备份，请逐项核对：")
 	fmt.Println()
 	var total int64

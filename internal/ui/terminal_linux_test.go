@@ -17,6 +17,7 @@ func TestInteractiveTerminal(t *testing.T) {
 	if os.Getenv("SERVERTOOL_TEST_TERMINAL") == "1" {
 		view := New()
 		for i := 0; i < 2; i++ {
+			StartPage("定时器", fmt.Sprintf("步骤 %d", i+1))
 			v, err := view.Ask("触发时间：")
 			if err != nil {
 				t.Fatal(err)
@@ -105,6 +106,8 @@ func TestInteractiveTerminal(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			wait("\x1b[2J")
+			wait("定时器  ›  步骤 1")
 			wait("\x1b[?2004h")
 			wait("触发时间：")
 			if interrupt {
@@ -128,6 +131,8 @@ func TestInteractiveTerminal(t *testing.T) {
 				wait("03:30:00")
 				send(strings.Repeat("\x1b[D", 4) + "\x7f4\r")
 				wait("time=*-*-* 03:40:00")
+				wait("\x1b[2J")
+				wait("定时器  ›  步骤 2")
 				wait("触发时间：")
 				send("\x1b")
 				wait("\x1b[K")

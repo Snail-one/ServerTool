@@ -81,6 +81,7 @@ func ConfigureUPS(view *ui.UI) error {
 		return fmt.Errorf("UPS 配置需要 root 权限，请使用 sudo 运行 snail_tool")
 	}
 
+	invalid := false
 	for {
 		ui.ClearScreen()
 		ui.MenuTitle("系统工具", "UPS（NUT）")
@@ -91,6 +92,10 @@ func ConfigureUPS(view *ui.UI) error {
 		ui.MenuOption("3", "删除 UPS 配置备份")
 		ui.MenuExit("0/q", "返回")
 
+		if invalid {
+			ui.InvalidChoice()
+			invalid = false
+		}
 		choice, err := view.Ask("请选择：")
 		if err != nil {
 			return err
@@ -108,8 +113,7 @@ func ConfigureUPS(view *ui.UI) error {
 		case "3":
 			ui.RunAction(view, "UPS 备份删除失败，已返回 UPS 菜单", func() error { return deleteUPSBackups(view) })
 		default:
-			ui.InvalidChoice()
-			fmt.Println()
+			invalid = true
 		}
 	}
 }
@@ -122,8 +126,6 @@ func configureUPS(view *ui.UI) error {
 	if !installed {
 		return nil
 	}
-
-	printLSUSBDevices()
 
 	device, err := askUPSDeviceConfig(view)
 	if err != nil {
@@ -161,16 +163,23 @@ func askUPSDeviceConfig(view *ui.UI) (upsDeviceConfig, error) {
 	var device upsDeviceConfig
 	err := ui.RunPromptSteps(
 		ui.PromptStep{Run: func() error {
+			ui.StartPage("系统工具", "UPS（NUT）", "配置设备", "Vendor ID")
+			printLSUSBDevices()
 			value, err := askUSBID(view, "请输入 vendorid（例如 0463，0/q 返回 UPS 菜单）：")
 			device.VendorID = strings.ToLower(value)
 			return err
 		}},
 		ui.PromptStep{Run: func() error {
+			ui.StartPage("系统工具", "UPS（NUT）", "配置设备", "Product ID")
+			printLSUSBDevices()
+			ui.PrintField("Vendor ID", device.VendorID)
 			value, err := askUSBID(view, "请输入 productid（例如 ffff，0/q 返回 vendorid）：")
 			device.ProductID = strings.ToLower(value)
 			return err
 		}},
 		ui.PromptStep{Run: func() error {
+			ui.StartPage("系统工具", "UPS（NUT）", "配置设备", "设备说明")
+			ui.PrintField("USB ID", device.VendorID+":"+device.ProductID)
 			value, err := view.Ask("请输入 desc（例如 SANTAK TG-BOX 850 USB UPS，0/q 返回 productid）：")
 			if err != nil {
 				return err

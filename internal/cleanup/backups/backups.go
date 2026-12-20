@@ -185,6 +185,7 @@ func Run(view *ui.UI) error {
 			continue
 		}
 		ui.RunAction(view, "备份清理失败，已返回备份管理", func() error {
+			ui.StartPage("清理配置", "清理备份", "确认清理备份")
 			chosen, err := prepare(selected)
 			if err != nil {
 				return err

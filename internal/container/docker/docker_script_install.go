@@ -38,7 +38,7 @@ func newDockerScriptInstaller(view *ui.UI) *dockerScriptInstaller {
 				ui.CardField{Label: "适用场景", Value: "Docker 官方建议主要用于测试和开发环境"},
 				ui.CardField{Label: "版本风险", Value: "默认安装最新 stable，可能升级主版本"},
 			)
-			return view.Confirm("确认继续使用官方脚本安装 Docker？(y/N)：")
+			return confirmInstall(view, "确认继续使用官方脚本安装 Docker？(y/N，0/q 返回安装方式)：")
 		},
 	}
 }

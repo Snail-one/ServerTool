@@ -142,7 +142,7 @@ func sortComposeProjects(projects []composeProjectInfo) []composeProjectInfo {
 
 func enrichComposeProjects(compose update.ComposeCommand, projects []composeProjectInfo) []composeProjectInfo {
 	for i := range projects {
-		summary, projectName, err := composeProjectContainerSummary(compose, projects[i].Dir, false)
+		summary, projectName, err := composeProjectContainerSummary(compose, projects[i].Dir)
 		if err != nil {
 			projects[i].StatusError = err.Error()
 			continue
@@ -155,11 +155,8 @@ func enrichComposeProjects(compose update.ComposeCommand, projects []composeProj
 	return projects
 }
 
-func composeProjectContainerSummary(compose update.ComposeCommand, dir string, includeStopped bool) (composeContainerSummary, string, error) {
-	args := []string{"ps"}
-	if includeStopped {
-		args = append(args, "--all")
-	}
+func composeProjectContainerSummary(compose update.ComposeCommand, dir string) (composeContainerSummary, string, error) {
+	args := []string{"ps", "--all"}
 	output, err := composeOutputInDir(compose, dir, append(args, "--format", "json")...)
 	if err == nil {
 		summary, projectName, parseErr := parseComposePSJSON(output)
