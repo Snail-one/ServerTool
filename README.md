@@ -34,6 +34,27 @@ wget -qO- https://raw.githubusercontent.com/Snail-one/ServerTool/main/scripts/in
 sudo snail
 ```
 
+### 独立 SSH 管理脚本
+
+无法安装主程序或主程序未提供二进制的平台，可以直接远程执行独立 SSH 管理脚本（提供 SSH 公钥、安全策略、查看生效配置、Root 登录策略及清理功能）：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Snail-one/ServerTool/main/scripts/ssh.sh | sudo sh
+```
+
+系统没有 curl 时：
+
+```bash
+wget -qO- https://raw.githubusercontent.com/Snail-one/ServerTool/main/scripts/ssh.sh | sudo sh
+```
+
+Termux 中无需 root，安装 OpenSSH 后直接执行：
+
+```bash
+pkg install openssh
+curl -fsSL https://raw.githubusercontent.com/Snail-one/ServerTool/main/scripts/ssh.sh | sh
+```
+
 ### 使用要求
 
 - 交互菜单、安装、更新和卸载需要 root 权限；帮助和版本查询无需 root。
