@@ -1,0 +1,93 @@
+package container
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestContainerSiteToggleAndListState(t *testing.T) {
+	target := fallbackFixture(t, "docker")
+	path := containerConfPath("app.example.com")
+	text := containerSite{Domain: "app.example.com", CertDomain: "app.example.com", Target: "8080"}.renderForTest(t)
+	if err := os.WriteFile(path, []byte(text), 0644); err != nil {
+		t.Fatal(err)
+	}
+	list, err := containerSiteConfigs()
+	if err != nil || list.managed != 1 || len(list.rows) != 1 || list.rows[0].State != "启用" {
+		t.Fatalf("initial list = %+v, %v", list, err)
+	}
+	changes, err := containerToggleChanges([]string{path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := console{v: scripted(t, "y\n")}
+	if err := c.confirmConfigs(target, changes); err != nil {
+		t.Fatal(err)
+	}
+	disabled := path + ".off"
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("enabled path still exists: %v", err)
+	}
+	if data, err := os.ReadFile(disabled); err != nil || string(data) != text {
+		t.Fatalf("disabled config = %q, %v", data, err)
+	}
+	list, err = containerSiteConfigs()
+	if err != nil || list.managed != 1 || len(list.rows) != 1 || list.rows[0].State != "停用" {
+		t.Fatalf("disabled list = %+v, %v", list, err)
+	}
+	changes, err = containerToggleChanges([]string{disabled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.v = scripted(t, "y\n")
+	if err := c.confirmConfigs(target, changes); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (s containerSite) renderForTest(t *testing.T) string {
+	t.Helper()
+	text, err := s.render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return text
+}
+
+func TestUpdateContainerRunsComposePullAndUp(t *testing.T) {
+	root := t.TempDir()
+	prevRoot := containerDataRoot
+	containerDataRoot = root
+	t.Cleanup(func() { containerDataRoot = prevRoot })
+	if err := os.WriteFile(filepath.Join(root, "docker-compose.yml"), []byte("services:\n  nginx:\n    image: nginx:latest\n    container_name: nginx\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	trace := filepath.Join(t.TempDir(), "trace")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$TRACE\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("TRACE", trace)
+	c := console{v: scripted(t, "y\n")}
+	target := nginxContainer{engine: "docker", id: "abc", name: "nginx", image: "nginx:latest"}
+	if err := c.updateContainer(target); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{"compose pull\n", "compose up -d\n"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("trace missing %q:\n%s", want, text)
+		}
+	}
+}

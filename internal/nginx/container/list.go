@@ -26,10 +26,12 @@ func containerSiteConfigs() (containerList, error) {
 	if err != nil {
 		return list, err
 	}
-	var other []string
+	type otherEntry struct{ path, state string }
+	var other []otherEntry
 	for _, f := range files {
 		name := f.Name()
-		if !f.Type().IsRegular() || !strings.HasSuffix(name, ".conf") || strings.HasPrefix(name, ".") || name == common.UpgradeFilename || name == "default.conf" {
+		base := strings.TrimSuffix(name, ".off")
+		if !f.Type().IsRegular() || !strings.HasSuffix(base, ".conf") || strings.HasPrefix(name, ".") || base == common.UpgradeFilename || base == "default.conf" {
 			continue
 		}
 		path := filepath.Join(dir, name)
@@ -40,10 +42,14 @@ func containerSiteConfigs() (containerList, error) {
 		if !exists {
 			continue
 		}
+		state := "启用"
+		if strings.HasSuffix(name, ".off") {
+			state = "停用"
+		}
 		text := string(data)
 		site, ok := decodeContainerSite(text)
 		if !ok {
-			other = append(other, path)
+			other = append(other, otherEntry{path: path, state: state})
 			continue
 		}
 		source, _ := common.SiteSource(text)
@@ -51,13 +57,13 @@ func containerSiteConfigs() (containerList, error) {
 		if site.Target != "" {
 			kind, target = "反向代理", common.ProxyTarget(site.Target)
 		}
-		list.rows = append(list.rows, common.SiteRow{Group: "HTTPS 站点", Name: site.Domain, Kind: kind, Protocol: "HTTPS", Source: source, Route: "80 / 443 → " + target, Cert: ssl.CertPath(site.certificateName())})
+		list.rows = append(list.rows, common.SiteRow{Group: "HTTPS 站点", State: state, Name: site.Domain, Kind: kind, Protocol: "HTTPS", Source: source, Route: "80 / 443 → " + target, Cert: ssl.CertPath(site.certificateName())})
 		list.paths = append(list.paths, path)
 	}
 	list.managed = len(list.rows)
-	for _, path := range other {
-		list.rows = append(list.rows, common.SiteRow{Group: common.OtherGroup, Name: filepath.Base(path), Kind: "原文配置", Source: "待核对"})
-		list.paths = append(list.paths, path)
+	for _, entry := range other {
+		list.rows = append(list.rows, common.SiteRow{Group: common.OtherGroup, State: entry.state, Name: filepath.Base(entry.path), Kind: "原文配置", Source: "待核对"})
+		list.paths = append(list.paths, entry.path)
 	}
 	return list, nil
 }

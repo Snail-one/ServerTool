@@ -31,6 +31,7 @@ type containerSite struct {
 	Timeout     int
 	Buffer      bool
 	Independent bool
+	Static      bool
 }
 
 func (s containerSite) certificateName() string {
@@ -196,6 +197,100 @@ func ensureContainerCompose443() error {
 	return nil
 }
 
+func (c console) pickAddContainerConfig(fallback configChange) (string, error) {
+	c.page("添加配置")
+	items := []string{"反向代理", "静态网站"}
+	hints := []string{"输入域名和代理目标", "填写域名并选择证书，目标留空使用静态首页"}
+	kinds := []string{"proxy", "static"}
+	if label, hint, ok := fallback.fallbackAction(); ok {
+		items = append(items, label)
+		hints = append(hints, hint)
+		kinds = append(kinds, "fallback")
+	}
+	index, err := c.pickGroups([]menuGroup{{title: "选择添加类型", items: items, hints: hints}})
+	if err != nil {
+		return "", err
+	}
+	if kinds[index] != "proxy" {
+		return kinds[index], nil
+	}
+	independent, err := c.pickContainerSiteLayout()
+	if err != nil {
+		return "", err
+	}
+	if independent {
+		return "proxy-independent", nil
+	}
+	return "proxy", nil
+}
+
+func containerToggleChanges(paths []string) ([]configChange, error) {
+	var changes []configChange
+	for _, path := range paths {
+		data, exists, err := storage.ReadRegularFile(path)
+		if err != nil {
+			return nil, err
+		}
+		if !exists {
+			return nil, fmt.Errorf("配置文件不存在：%s", path)
+		}
+		dst := strings.TrimSuffix(path, ".off")
+		if dst == path {
+			dst += ".off"
+		}
+		if _, err := os.Lstat(dst); err == nil {
+			return nil, fmt.Errorf("目标已存在：%s", dst)
+		} else if !os.IsNotExist(err) {
+			return nil, err
+		}
+		changes = append(changes,
+			configChange{path: path, before: string(data), exists: true, after: "", remove: true},
+			configChange{path: dst, before: "", exists: false, after: string(data)},
+		)
+	}
+	return changes, nil
+}
+
+func (c console) selectContainerSiteFiles(paths []string) ([]string, error) {
+	val, err := c.v.Ask("请输入文件序号（逗号分隔）：")
+	if err != nil {
+		return nil, err
+	}
+	if ui.IsReturnChoice(val) {
+		return nil, ui.ErrReturnToMenu
+	}
+	var picked []string
+	for _, part := range strings.Split(strings.ReplaceAll(val, "，", ","), ",") {
+		n, err := strconv.Atoi(strings.TrimSpace(part))
+		if err != nil || n < 1 || n > len(paths) {
+			return nil, fmt.Errorf("序号无效")
+		}
+		picked = append(picked, paths[n-1])
+	}
+	if len(picked) == 0 {
+		return nil, ui.ErrReturnToMenu
+	}
+	return picked, nil
+}
+
+func (c console) batchToggleContainer(container nginxContainer, list containerList) error {
+	if len(list.paths) == 0 {
+		return fmt.Errorf("暂无可操作的站点文件")
+	}
+	c.page("批量切换启停")
+	common.PrintSites(list.rows)
+	ui.MenuExit("0/q", "返回")
+	picked, err := c.selectContainerSiteFiles(list.paths)
+	if err != nil {
+		return err
+	}
+	changes, err := containerToggleChanges(picked)
+	if err != nil {
+		return err
+	}
+	return c.confirmConfigs(container, changes)
+}
+
 func (c console) containerSites(container nginxContainer) error {
 	for !c.v.InputEnded() {
 		c.page("站点管理")
@@ -228,12 +323,9 @@ func (c console) containerSites(container nginxContainer) error {
 		}
 		fmt.Println()
 		ui.MenuSection("站点操作")
-		if label, hint, ok := fallback.fallbackAction(); ok {
-			ui.MenuShortcutHint("d", label, hint)
-		}
-		ui.MenuShortcutHint("a", "配置 HTTPS 站点", "从统一证书库选择证书")
+		ui.MenuShortcutHint("a", "添加配置", "反向代理、静态网站与默认兜底")
+		ui.MenuShortcutHint("t", "批量切换启停", "反转启用 / 停用状态")
 		ui.MenuShortcutHint("r", common.RegenerateLabel, "使用最新内置反代模板")
-		ui.MenuShortcutHint("c", "公共配置管理", "查看、编辑、恢复模板或接入已有反代")
 		ui.MenuExit("0/q", "返回")
 		choice, err := c.v.Ask("请选择：")
 		if err != nil {
@@ -251,6 +343,39 @@ func (c console) containerSites(container nginxContainer) error {
 			continue
 		}
 		switch choice {
+		case "a":
+			kind, err := c.child("站点管理").pickAddContainerConfig(fallback)
+			if err != nil {
+				if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
+					continue
+				}
+				return err
+			}
+			switch kind {
+			case "proxy", "proxy-independent":
+				independent := kind == "proxy-independent"
+				ui.RunAction(c.v, "配置容器 HTTPS 站点失败", func() error {
+					return c.child("站点管理").configureContainerHTTPSFor(container, containerSite{Independent: independent})
+				})
+			case "static":
+				ui.RunAction(c.v, "配置容器 HTTPS 站点失败", func() error {
+					return c.child("站点管理").configureContainerHTTPSFor(container, containerSite{Static: true})
+				})
+			case "fallback":
+				label, _, ok := fallback.fallbackAction()
+				if !ok {
+					ui.InvalidChoice()
+					c.v.Pause()
+					continue
+				}
+				ui.RunAction(c.v, label+"失败", func() error {
+					return c.child("站点管理").createContainerFallback(container)
+				})
+			}
+		case "t":
+			ui.RunAction(c.v, "批量切换启停失败", func() error {
+				return c.child("站点管理").batchToggleContainer(container, list)
+			})
 		case "r":
 			ui.RunAction(c.v, common.RegenerateLabel+"失败", func() error {
 				c.page("站点管理", common.RegenerateLabel)
@@ -267,31 +392,6 @@ func (c console) containerSites(container nginxContainer) error {
 					files = append(files, f)
 				}
 				return c.regenerate(container, files)
-			})
-		case "c":
-			ui.RunAction(c.v, "公共配置管理失败", func() error {
-				return c.child("站点管理", "公共配置管理").sharedMenu(container)
-			})
-		case "d":
-			label, _, ok := fallback.fallbackAction()
-			if !ok {
-				ui.InvalidChoice()
-				c.v.Pause()
-				continue
-			}
-			ui.RunAction(c.v, label+"失败", func() error {
-				return c.child("站点管理").createContainerFallback(container)
-			})
-		case "a":
-			independent, err := c.child("站点管理").pickContainerSiteLayout()
-			if err != nil {
-				if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
-					continue
-				}
-				return err
-			}
-			ui.RunAction(c.v, "配置容器 HTTPS 站点失败", func() error {
-				return c.child("站点管理").configureContainerHTTPSFor(container, containerSite{Independent: independent})
 			})
 		default:
 			ui.InvalidChoice()
@@ -323,69 +423,136 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 		}
 		text := string(data)
 		site, ok := decodeContainerSite(text)
-		if !ok {
-			c.page(filepath.Base(confPath))
-			ui.PrintInfoCard("原文配置", ui.CardField{Label: "配置文件", Value: confPath}, ui.CardField{Label: "配置来源", Value: "待核对", Detail: "无法识别为托管站点，请核对原文件。"})
-			return nil
+		disabled := strings.HasSuffix(confPath, ".off")
+		c.page(filepath.Base(confPath))
+		state := "启用"
+		if disabled {
+			state = "停用"
 		}
-		c.page(site.Domain)
-		target := "静态首页"
-		if site.Target != "" {
-			target = "代理 " + common.ProxyTarget(site.Target)
+		if ok {
+			target := "静态首页"
+			if site.Target != "" {
+				target = "代理 " + common.ProxyTarget(site.Target)
+			}
+			kind := "静态网站"
+			if site.Target != "" {
+				kind = "反向代理"
+			}
+			ui.PrintInfoCard("站点信息",
+				ui.CardField{Label: "名称", Value: site.Domain},
+				ui.CardField{Label: "类型", Value: kind},
+				common.SourceField(text),
+				ui.CardField{Label: "状态", Value: state},
+				ui.CardField{Label: "目标", Value: target},
+				ui.CardField{Label: "证书", Value: ssl.CertPath(site.certificateName())},
+				ui.CardField{Label: "证书状态", Value: common.Expiry(ssl.CertPath(site.certificateName()))},
+				ui.CardField{Label: "配置文件", Value: confPath},
+			)
+		} else {
+			ui.PrintInfoCard("站点信息",
+				ui.CardField{Label: "文件", Value: confPath},
+				ui.CardField{Label: "状态", Value: state},
+				ui.CardField{Label: "配置来源", Value: "待核对", Detail: "无法识别为托管站点，请核对原文件。"},
+			)
 		}
-		ui.PrintInfoCard("站点信息",
-			ui.CardField{Label: "域名", Value: site.Domain},
-			ui.CardField{Label: "目标", Value: target},
-			common.SourceField(text),
-			ui.CardField{Label: "证书", Value: ssl.CertPath(site.certificateName())},
-			ui.CardField{Label: "证书状态", Value: common.Expiry(ssl.CertPath(site.certificateName()))},
-			ui.CardField{Label: "配置文件", Value: confPath},
-		)
 		fmt.Println()
-		ui.MenuSection("站点操作")
-		ui.MenuOptionHint("1", "编辑 HTTPS 配置", "修改域名、代理目标和证书")
-		ui.MenuOptionHint("2", "删除 HTTPS 配置", "移除站点的 HTTPS 配置")
-		total := 2
-		layoutLabel := ""
-		if site.Target != "" {
-			total++
-			ui.MenuOptionHint("3", "站点独立参数", "上传限制、代理超时、响应缓冲")
-			total++
-			layoutLabel = "改为独立配置"
+		ui.MenuSection("查看与修改")
+		ui.MenuOptionHint("1", "查看完整配置", "显示配置文件原文")
+		if ok {
+			ui.MenuOptionHint("2", "站点设置", "修改域名、代理目标、证书与高级参数")
+		}
+		ui.MenuOptionHint("3", "手动编辑", "使用编辑器直接修改原文")
+		fmt.Println()
+		ui.MenuSection("启停与历史")
+		ui.MenuOptionHint("4", "切换启停", "切换站点启用或停用")
+		ui.MenuOptionHint("5", "查看历史并恢复", "查看并恢复该配置的历史备份")
+		fmt.Println()
+		ui.MenuSection("快捷操作")
+		ui.MenuShortcutHint("d", "删除配置", "删除站点配置，保留网站文件和证书")
+		if ok && site.Target != "" {
+			ui.MenuShortcutHint("p", "站点独立参数", "上传限制、代理超时、响应缓冲")
+			layoutLabel := "改为独立配置"
 			if site.Independent {
 				layoutLabel = "改为共享配置"
 			}
-			ui.MenuOptionHint(strconv.Itoa(total), layoutLabel, "在公共配置和独立配置之间切换")
+			ui.MenuShortcutHint("a", layoutLabel, "在公共配置和独立配置之间切换")
 			if site.Independent {
-				total++
-				ui.MenuOptionHint("5", common.RegenerateLabel, "使用最新内置反代模板")
+				ui.MenuShortcutHint("r", common.RegenerateLabel, "使用最新内置反代模板")
 			}
 		}
 		ui.MenuExit("0/q", "返回")
-		choice, err := c.choose(total)
-		if err != nil {
-			return err
-		}
-		switch choice {
-		case 4:
-			c.page(site.Domain, common.RegenerateLabel)
-			ui.RunAction(c.v, common.RegenerateLabel+"失败", func() error {
-				return c.regenerate(container, []common.Edit{{Path: confPath, Before: text, Exists: true}})
-			})
-		case 0, 2:
-			ui.RunAction(c.v, "编辑容器 HTTPS 配置失败", func() error {
-				if choice == 2 {
-					return c.child(site.Domain).overrideProxy(container, site, confPath)
+		var number int
+		var shortcut string
+		for {
+			raw, err := c.v.Ask("请选择：")
+			if err != nil {
+				return err
+			}
+			if ui.IsReturnChoice(raw) {
+				return ui.ErrReturnToMenu
+			}
+			choice := strings.ToLower(strings.TrimSpace(raw))
+			switch choice {
+			case "d", "p", "a", "r":
+				shortcut = choice
+			default:
+				n, convErr := strconv.Atoi(choice)
+				if convErr != nil || n < 1 || n > 5 {
+					ui.InvalidChoice()
+					continue
 				}
+				number = n
+			}
+			break
+		}
+		switch {
+		case number == 1:
+			c.page(filepath.Base(confPath), "查看完整配置")
+			fmt.Print(text)
+			c.v.PauseWithPrompt("按回车返回站点详情…")
+		case number == 2:
+			if !ok {
+				ui.InvalidChoice()
+				continue
+			}
+			if disabled {
+				ui.RunAction(c.v, "编辑容器 HTTPS 配置失败", func() error {
+					return fmt.Errorf("站点已停用，请先切换为启用")
+				})
+				continue
+			}
+			ui.RunAction(c.v, "编辑容器 HTTPS 配置失败", func() error {
 				return c.child(site.Domain).configureContainerHTTPSFor(container, site)
 			})
-		case 3:
-			c.page(site.Domain, layoutLabel)
-			ui.RunAction(c.v, "切换配置方式失败", func() error {
-				return c.child(site.Domain).toggleContainerSiteLayout(container, site, confPath)
+		case number == 3:
+			edited, err := common.EditDraft(confPath, text)
+			if err != nil {
+				if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
+					continue
+				}
+				return err
+			}
+			if edited != text {
+				change := configChange{path: confPath, before: text, exists: true, after: edited}
+				ui.RunAction(c.v, "编辑容器配置失败", func() error {
+					return c.confirmConfigs(container, []configChange{change})
+				})
+			}
+		case number == 4:
+			changes, err := containerToggleChanges([]string{confPath})
+			if err != nil {
+				return err
+			}
+			ui.RunAction(c.v, "切换启停失败", func() error {
+				return c.confirmConfigs(container, changes)
 			})
-		case 1:
-			if err := c.confirm("删除 " + site.Domain + " 的 HTTPS 配置文件？证书仍保留在统一证书库中"); err != nil {
+			return ui.ErrReturnToMenu
+		case number == 5:
+			ui.RunAction(c.v, "恢复备份失败", func() error {
+				return c.containerSiteBackups(container, confPath)
+			})
+		case shortcut == "d":
+			if err := c.confirm("删除 " + outputName(ok, site, confPath) + " 的配置文件？证书仍保留在统一证书库中"); err != nil {
 				if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
 					continue
 				}
@@ -405,16 +572,49 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 				if err := system.Run(container.engine, "exec", container.id, "nginx", "-s", "reload"); err != nil {
 					return err
 				}
-				fmt.Println("已删除 HTTPS 站点配置：" + site.Domain)
+				fmt.Println("已删除 HTTPS 站点配置：" + outputName(ok, site, confPath))
 				removed = true
 				return nil
 			})
 			if removed {
 				return ui.ErrReturnToMenu
 			}
+		case shortcut == "p":
+			if !ok || site.Target == "" {
+				ui.InvalidChoice()
+				continue
+			}
+			ui.RunAction(c.v, "设置站点独立参数失败", func() error {
+				return c.child(site.Domain).overrideProxy(container, site, confPath)
+			})
+		case shortcut == "a":
+			if !ok || site.Target == "" {
+				ui.InvalidChoice()
+				continue
+			}
+			c.page(filepath.Base(confPath), "切换配置方式")
+			ui.RunAction(c.v, "切换配置方式失败", func() error {
+				return c.child(site.Domain).toggleContainerSiteLayout(container, site, confPath)
+			})
+		case shortcut == "r":
+			if !ok || !site.Independent {
+				ui.InvalidChoice()
+				continue
+			}
+			c.page(filepath.Base(confPath), common.RegenerateLabel)
+			ui.RunAction(c.v, common.RegenerateLabel+"失败", func() error {
+				return c.regenerate(container, []common.Edit{{Path: confPath, Before: text, Exists: true}})
+			})
 		}
 	}
 	return ui.ErrReturnToMenu
+}
+
+func outputName(ok bool, site containerSite, confPath string) string {
+	if ok {
+		return site.Domain
+	}
+	return filepath.Base(confPath)
 }
 
 func (c console) configureContainerHTTPS(container nginxContainer) error {
@@ -501,7 +701,7 @@ func (c console) configureContainerHTTPSFor(container nginxContainer, preset con
 		}
 		return nil
 	}}
-	targetStep := ui.PromptStep{Run: func() error {
+	targetStep := ui.PromptStep{Enabled: func() bool { return !preset.Static }, Run: func() error {
 		for {
 			c.page("配置 HTTPS 站点")
 			common.ProxyTargetHintCard(false, true)

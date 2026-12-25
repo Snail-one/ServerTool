@@ -224,6 +224,37 @@ func (c console) containerBackupVersions(container nginxContainer, group contain
 	return ui.ErrReturnToMenu
 }
 
+func (c console) containerSiteBackups(container nginxContainer, confPath string) error {
+	rows, err := containerBackupRows()
+	if err != nil {
+		return err
+	}
+	key := strings.TrimSuffix(confPath, ".off")
+	var filtered []containerBackupRow
+	for _, row := range rows {
+		if strings.TrimSuffix(row.source, ".off") != key {
+			continue
+		}
+		row.source = confPath
+		filtered = append(filtered, row)
+	}
+	if len(filtered) == 0 {
+		c.page("查看历史并恢复")
+		ui.PrintInfoCard("历史备份",
+			ui.CardField{Label: "配置文件", Value: confPath},
+			ui.CardField{Label: "历史记录", Value: "0 份"},
+			ui.CardField{Label: "保留策略", Value: fmt.Sprintf("每个来源最多 %d 份", storage.MaxBackupSnapshots)},
+		)
+		fmt.Println()
+		fmt.Println("  暂无历史备份")
+		fmt.Println()
+		c.v.PauseWithPrompt("按回车返回站点详情…")
+		return ui.ErrReturnToMenu
+	}
+	group := containerBackupGroup{source: confPath, name: filepath.Base(confPath), rows: filtered}
+	return c.containerBackupVersions(container, group)
+}
+
 func (c console) restoreContainerBackup(container nginxContainer, row containerBackupRow) error {
 	if err := container.checkMount(); err != nil {
 		return err

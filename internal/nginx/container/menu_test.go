@@ -134,10 +134,10 @@ func TestContainerMenuRendersCategories(t *testing.T) {
 	defer output.Close()
 	previous := os.Stdout
 	os.Stdout = output
-	_, err = c.pickGroups(containerMenuGroups())
+	_, update, err := c.chooseContainerMenu()
 	os.Stdout = previous
-	if !errors.Is(err, ui.ErrReturnToMenu) {
-		t.Fatalf("pickGroups error = %v", err)
+	if !errors.Is(err, ui.ErrReturnToMenu) || update {
+		t.Fatalf("chooseContainerMenu = update %v, error %v", update, err)
 	}
 	data, err := os.ReadFile(output.Name())
 	if err != nil {
@@ -157,8 +157,8 @@ func TestContainerMenuRendersCategories(t *testing.T) {
 		"查看容器最近 100 行日志",
 		"6   备份与恢复",
 		"备份或恢复容器配置文件",
-		"快捷操作\n\n  7   切换容器",
-		"选择其他运行中的 Nginx 容器",
+		"快捷操作\n\n  u   更新",
+		"拉取最新镜像并更新当前 Nginx 容器",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("container menu missing %q in:\n%s", want, text)
@@ -317,7 +317,7 @@ esac
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
-	v := scripted(t, "7\nq\nq\nparent-next\n")
+	v := scripted(t, "2\n6\nq\nq\nq\nparent-next\n")
 	if err := Run(v); !errors.Is(err, ui.ErrReturnToMenu) {
 		t.Fatalf("Run error = %v", err)
 	}

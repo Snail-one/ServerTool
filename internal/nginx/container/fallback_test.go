@@ -41,7 +41,7 @@ func TestContainerFallbackMenu(t *testing.T) {
 	for _, engine := range []string{"docker", "podman"} {
 		t.Run(engine, func(t *testing.T) {
 			target := fallbackFixture(t, engine)
-			c := console{v: scripted(t, "d\n0\nd\ny\n\nd\n\nq\n")}
+			c := console{v: scripted(t, "a\n3\n0\na\n3\ny\n\nq\n")}
 			if err := c.containerSites(target); !errors.Is(err, ui.ErrReturnToMenu) {
 				t.Fatal(err)
 			}
@@ -143,11 +143,11 @@ func TestContainerFallbackMenuStates(t *testing.T) {
 		want    []string
 		notWant []string
 	}{
-		{name: "absent", want: []string{"未创建", "d   创建默认兜底配置"}},
-		{name: "current", content: &common.FallbackConfig, want: []string{"已接入"}, notWant: []string{"d   创建默认兜底配置", "d   恢复默认兜底配置"}},
-		{name: "outdated", content: &oldTemplate, want: []string{"默认模板已更新", "d   恢复默认兜底配置"}},
-		{name: "custom", content: ptr("# custom\n"), want: []string{"同名文件，需核对", "d   恢复默认兜底配置"}},
-		{name: "legacy", content: ptr(legacyWelcomeConfig), want: []string{"默认欢迎页", "d   恢复默认兜底配置"}},
+		{name: "absent", want: []string{"未创建", "创建默认兜底配置"}},
+		{name: "current", content: &common.FallbackConfig, want: []string{"已接入"}, notWant: []string{"创建默认兜底配置", "恢复默认兜底配置"}},
+		{name: "outdated", content: &oldTemplate, want: []string{"默认模板已更新", "恢复默认兜底配置"}},
+		{name: "custom", content: ptr("# custom\n"), want: []string{"同名文件，需核对", "恢复默认兜底配置"}},
+		{name: "legacy", content: ptr(legacyWelcomeConfig), want: []string{"默认欢迎页", "恢复默认兜底配置"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			target := fallbackFixture(t, "docker")
@@ -157,7 +157,7 @@ func TestContainerFallbackMenuStates(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			text := captureContainerSitesOutput(t, target, "q\n")
+			text := captureContainerSitesOutput(t, target, "a\nq\nq\n")
 			for _, want := range tc.want {
 				if !strings.Contains(text, want) {
 					t.Fatalf("menu missing %q:\n%s", want, text)
@@ -189,7 +189,7 @@ func TestContainerFallbackResetBackupAndRollback(t *testing.T) {
 			if err := os.WriteFile(f.path, []byte(tc.content), 0644); err != nil {
 				t.Fatal(err)
 			}
-			output := captureContainerSitesOutput(t, target, "d\ny\n\nq\n")
+			output := captureContainerSitesOutput(t, target, "a\n3\ny\n\nq\n")
 			if !strings.Contains(output, "配置变更 "+f.path) || !strings.Contains(output, "# ServerTool default fallback sha256:") {
 				t.Fatalf("restore did not show diff:\n%s", output)
 			}

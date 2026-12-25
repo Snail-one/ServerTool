@@ -30,7 +30,7 @@ func TestContainerRegenerate(t *testing.T) {
 			if err = os.WriteFile(shared, []byte(other), 0644); err != nil {
 				t.Fatal(err)
 			}
-			for _, script := range []string{"r\na\ny\n\nq\n", "1\n5\ny\n\nq\nq\n"} {
+			for _, script := range []string{"r\na\ny\n\nq\n", "1\nr\ny\n\nq\nq\n"} {
 				if err = os.WriteFile(path, []byte(before), 0644); err != nil {
 					t.Fatal(err)
 				}

@@ -466,11 +466,53 @@ func containerMenuGroups() []menuGroup {
 				"备份或恢复容器配置文件",
 			},
 		},
-		{
-			title: "快捷操作",
-			items: []string{"切换容器"},
-			hints: []string{"选择其他运行中的 Nginx 容器"},
-		},
+	}
+}
+
+func (c console) chooseContainerMenu() (int, bool, error) {
+	groups := containerMenuGroups()
+	total := 0
+	for index, group := range groups {
+		if index > 0 {
+			fmt.Println()
+		}
+		if group.title != "" {
+			ui.MenuSection(group.title)
+		}
+		for itemIndex, item := range group.items {
+			total++
+			key := strconv.Itoa(total)
+			hint := ""
+			if itemIndex < len(group.hints) {
+				hint = group.hints[itemIndex]
+			}
+			if hint != "" {
+				ui.MenuOptionHint(key, item, hint)
+			} else {
+				ui.MenuOption(key, item)
+			}
+		}
+	}
+	fmt.Println()
+	ui.MenuSection("快捷操作")
+	ui.MenuShortcutHint("u", "更新", "拉取最新镜像并更新当前 Nginx 容器")
+	ui.MenuExit("0/q", "返回")
+	for {
+		raw, err := c.v.Ask("请选择：")
+		if err != nil {
+			return 0, false, err
+		}
+		if ui.IsReturnChoice(raw) {
+			return 0, false, ui.ErrReturnToMenu
+		}
+		choice := strings.ToLower(strings.TrimSpace(raw))
+		if choice == "u" {
+			return 0, true, nil
+		}
+		if number, err := strconv.Atoi(choice); err == nil && number >= 1 && number <= total {
+			return number - 1, false, nil
+		}
+		ui.InvalidChoice()
 	}
 }
 
@@ -479,7 +521,7 @@ func (c console) containerAction(index int, container nginxContainer) error {
 	case 0:
 		return c.containerSites(container)
 	case 1:
-		return c.containerServices(container)
+		return c.containerServices(container, nil)
 	case 2:
 		return c.containerGlobal(container)
 	case 3:
@@ -492,19 +534,20 @@ func (c console) containerAction(index int, container nginxContainer) error {
 	return nil
 }
 
-func (c console) containerServices(container nginxContainer) error {
+func (c console) containerServices(container nginxContainer, onSelect func(nginxContainer)) error {
 	for !c.v.InputEnded() {
 		c.page("服务管理")
 		ui.PrintInfoCard("容器服务", containerInfoFields(container)...)
 		fmt.Println()
 		ui.MenuSection("服务控制")
 		ui.MenuOptionHint("1", "查看容器状态", "查看容器运行时状态")
-		ui.MenuOptionHint("2", "查看容器配置", "查看镜像、启动命令、网络、端口和挂载")
+		ui.MenuOptionHint("2", "查看容器配置", "查看镜像、启动命令、网络、端口、挂载和 Compose 内容")
 		ui.MenuOptionHint("3", "测试配置", "执行 nginx -t 校验容器内配置")
 		ui.MenuOptionHint("4", "测试并重载", "校验后重载容器内 Nginx")
 		ui.MenuOptionHint("5", "重启容器", "重启当前 Nginx 容器")
+		ui.MenuOptionHint("6", "切换容器", "选择其他运行中的 Nginx 容器")
 		ui.MenuExit("0/q", "返回")
-		choice, err := c.choose(5)
+		choice, err := c.choose(6)
 		if err != nil {
 			return err
 		}
@@ -538,6 +581,18 @@ func (c console) containerServices(container nginxContainer) error {
 				fmt.Println("容器已重启")
 				return nil
 			})
+		case 5:
+			picked, err := c.pickContainer(c.v, runningContainers())
+			if err != nil {
+				if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
+					continue
+				}
+				return err
+			}
+			container = picked
+			if onSelect != nil {
+				onSelect(picked)
+			}
 		}
 	}
 	return ui.ErrReturnToMenu
@@ -589,6 +644,58 @@ func (c console) containerConfig(container nginxContainer) error {
 		fmt.Println()
 		fmt.Println("未找到 Compose 文件：" + composePath)
 	}
+	return nil
+}
+
+func containerComposeHasName(content, name string) bool {
+	for _, line := range strings.Split(content, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "container_name:") {
+			continue
+		}
+		value := strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, "container_name:")), `"'`)
+		if value == name {
+			return true
+		}
+	}
+	return false
+}
+
+func (c console) updateContainer(container nginxContainer) error {
+	composePath := filepath.Join(containerDataRoot, "docker-compose.yml")
+	data, exists, err := storage.ReadRegularFile(composePath)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return fmt.Errorf("未找到 Compose 文件：%s", composePath)
+	}
+	if !containerComposeHasName(string(data), container.name) {
+		return fmt.Errorf("当前容器未在 Compose 文件中配置：%s", composePath)
+	}
+	c.page("更新容器")
+	ui.PrintInfoCard("更新容器",
+		ui.CardField{Label: "运行时", Value: engineTitle(container.engine)},
+		ui.CardField{Label: "容器", Value: container.name, Detail: container.id},
+		ui.CardField{Label: "当前镜像", Value: container.image},
+		ui.CardField{Label: "Compose 文件", Value: composePath},
+		ui.CardField{Label: "更新方式", Value: "拉取最新镜像并重建容器"},
+	)
+	fmt.Println()
+	if err := c.confirm("拉取最新镜像并更新容器 " + container.name + "？可能重启服务"); err != nil {
+		return err
+	}
+	compose, err := composeupdate.Runtime(container.engine).DetectComposeCommand()
+	if err != nil {
+		return err
+	}
+	if err := composeupdate.RunCompose(compose, containerDataRoot, "pull"); err != nil {
+		return err
+	}
+	if err := composeupdate.RunCompose(compose, containerDataRoot, "up", "-d"); err != nil {
+		return err
+	}
+	fmt.Println("容器已更新：" + container.name)
 	return nil
 }
 
@@ -766,24 +873,25 @@ func containerRun(v *ui.UI) error {
 			c.page()
 			ui.PrintInfoCard("容器 Nginx", containerInfoFields(selected)...)
 			fmt.Println()
-			action, err := c.pickGroups(containerMenuGroups())
+			action, update, err := c.chooseContainerMenu()
 			if err != nil {
 				if fromSelection {
 					break
 				}
 				return ui.ErrReturnToMenu
 			}
-			if action == 6 {
-				picked, err := c.pickContainer(v, all)
-				if err != nil {
-					if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
-						continue
-					}
-					return err
-				}
-				selected = picked
-				forceSelection = true
-				fromSelection = true
+			if update {
+				ui.RunAction(v, "更新容器失败", func() error { return c.updateContainer(selected) })
+				continue
+			}
+			if action == 1 {
+				ui.RunAction(v, "容器内 Nginx 操作未完成", func() error {
+					return c.containerServices(selected, func(next nginxContainer) {
+						selected = next
+						forceSelection = true
+						fromSelection = true
+					})
+				})
 				continue
 			}
 			ui.RunAction(v, "容器内 Nginx 操作未完成", func() error {

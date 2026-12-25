@@ -48,10 +48,10 @@ func (f configChange) fallbackField() ui.CardField {
 	field := ui.CardField{Label: "默认兜底", Value: f.fallbackStatus()}
 	switch {
 	case !f.exists:
-		field.Detail = "可执行 d 创建默认兜底配置"
+		field.Detail = "在 a 添加配置中选择创建默认兜底配置"
 	case f.before == common.FallbackConfig:
 	default:
-		field.Detail = "可执行 d 恢复默认兜底配置"
+		field.Detail = "在 a 添加配置中选择恢复默认兜底配置"
 	}
 	return field
 }
