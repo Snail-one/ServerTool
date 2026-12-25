@@ -102,6 +102,28 @@ func AcmeBinary() (string, error) {
 	return bin, nil
 }
 
+func AcmeVersion() (string, error) {
+	data, exists, err := storage.ReadRegularFile(filepath.Join(AcmeHome, "acme.sh"))
+	if err != nil {
+		return "", err
+	}
+	if !exists {
+		return "", fmt.Errorf("acme.sh 未安装")
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		value, ok := strings.CutPrefix(line, "VER=")
+		if !ok {
+			continue
+		}
+		value = strings.Trim(strings.TrimSpace(value), `"'`)
+		if value != "" {
+			return value, nil
+		}
+	}
+	return "", fmt.Errorf("未找到 acme.sh 版本信息")
+}
+
 func GitAvailable() bool {
 	_, err := exec.LookPath("git")
 	return err == nil

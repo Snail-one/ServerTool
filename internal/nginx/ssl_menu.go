@@ -230,6 +230,10 @@ func sslAcmeField() ui.CardField {
 	if path, err := ssl.AcmeBinary(); err == nil {
 		status = "已安装"
 		detail = path + " · 运行用户 snail-acme · 工作目录 " + ssl.AcmeHome
+		if version, versionErr := ssl.AcmeVersion(); versionErr == nil {
+			version = strings.TrimPrefix(strings.TrimSpace(version), "v")
+			detail = "v" + version + " · " + detail
+		}
 	}
 	return ui.CardField{Label: "acme.sh", Value: status, Detail: detail}
 }
@@ -299,8 +303,13 @@ func installAcme(v *ui.UI) error {
 	if err != nil {
 		return fmt.Errorf("安装后仍未找到 acme.sh: %w", err)
 	}
+	version := "未知"
+	if value, versionErr := ssl.AcmeVersion(); versionErr == nil {
+		version = "v" + strings.TrimPrefix(strings.TrimSpace(value), "v")
+	}
 	ui.PrintSuccessCard("acme.sh "+action+"完成",
 		ui.CardField{Label: "方式", Value: method},
+		ui.CardField{Label: "版本", Value: version},
 		ui.CardField{Label: "程序", Value: path},
 		ui.CardField{Label: "工作目录", Value: ssl.AcmeHome},
 	)

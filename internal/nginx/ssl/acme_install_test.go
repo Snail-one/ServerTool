@@ -65,6 +65,20 @@ func testAcmeArchive(t *testing.T) []byte {
 	return buffer.Bytes()
 }
 
+func TestAcmeVersionReadsScriptVersion(t *testing.T) {
+	previous := AcmeHome
+	AcmeHome = t.TempDir()
+	t.Cleanup(func() { AcmeHome = previous })
+	script := "#!/bin/sh\nVER=3.1.9\n"
+	if err := os.WriteFile(filepath.Join(AcmeHome, "acme.sh"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	version, err := AcmeVersion()
+	if err != nil || version != "3.1.9" {
+		t.Fatalf("AcmeVersion() = %q, %v", version, err)
+	}
+}
+
 func TestInstallAcmeFromArchiveDownloadsOfficialArchiveAndPreservesConfig(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(testAcmeArchive(t))
