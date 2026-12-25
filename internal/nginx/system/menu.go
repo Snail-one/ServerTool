@@ -414,6 +414,9 @@ func (c console) save(batch []change) error {
 		return nil
 	}
 	for _, x := range batch {
+		if x.After.Path == c.fallbackPath() && !x.Before.Exists && x.After.Text == fallbackConfig {
+			fmt.Println("将创建默认兜底配置，监听 IPv4 / IPv6 的 80 和 443 端口。已有 default_server 时请先核对监听冲突。")
+		}
 		fmt.Println("\n配置变更", x.Before.Path)
 		if !x.After.Exists {
 			fmt.Println("删除文件")

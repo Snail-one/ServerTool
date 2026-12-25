@@ -75,6 +75,9 @@ func detect() (manager, error) {
 	m.check = func() error {
 		out, e := output("nginx", "-t", "-c", m.main)
 		if e != nil {
+			if strings.Contains(out, "duplicate default server") {
+				return fmt.Errorf("默认监听冲突，请检查已有站点的 default_server（如 sites-enabled/default）：%w", e)
+			}
 			return e
 		}
 		if strings.Contains(out, "conflicting server name") || strings.Contains(out, "protocol options redefined") {
@@ -190,6 +193,27 @@ func (m manager) newConfig(group, name, data string) ([]change, error) {
 			return nil, fmt.Errorf("配置已存在：%s", p)
 		}
 	}
+	if path == m.fallbackPath() {
+		return nil, fmt.Errorf("文件名 %s 保留用于默认兜底配置", name)
+	}
+	extra, e := m.newConfigInclude(group)
+	if e != nil {
+		return nil, e
+	}
+	var batch []change
+	if group == "http" {
+		batch, e = m.fallbackChange()
+		if e != nil {
+			return nil, e
+		}
+	}
+	f := file{Path: path, Mode: 0644}
+	batch = append(batch, f.set(data))
+	return append(batch, extra...), nil
+}
+
+func (m manager) newConfigInclude(group string) ([]change, error) {
+	dir := m.dir(group)
 	extra, e := m.attach(group)
 	if e != nil {
 		return nil, e
@@ -203,9 +227,16 @@ func (m manager) newConfig(group, name, data string) ([]change, error) {
 			return nil, fmt.Errorf("已有未接入配置，请先在全局配置中检查并重新接入 %s", dir)
 		}
 	}
-	f := file{Path: path, Mode: 0644}
-	return append([]change{f.set(data)}, extra...), nil
+	return extra, nil
 }
+
+func (m manager) siteFiles(files []file) []file {
+	path := m.fallbackPath()
+	return slices.DeleteFunc(files, func(f file) bool {
+		return strings.TrimSuffix(f.Path, ".off") == path
+	})
+}
+
 func (m manager) list() ([]file, error) {
 	var files []file
 	for _, group := range []string{"http", "stream"} {

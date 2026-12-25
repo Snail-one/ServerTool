@@ -70,7 +70,7 @@ func TestTransaction(t *testing.T) {
 		t.Run(failure, func(t *testing.T) {
 			m := fixture(t)
 			batch, e := m.newConfig("http", "demo", "server {}\n")
-			if e != nil || len(batch) != 2 {
+			if e != nil || len(batch) != 3 || batch[0].After.Path != m.fallbackPath() {
 				t.Fatal(e)
 			}
 			reloads := 0
@@ -111,15 +111,17 @@ func TestTransaction(t *testing.T) {
 			if failure == "reload" && reloads != 2 || failure == "check" && reloads != 0 {
 				t.Fatal(reloads)
 			}
-			f, e := read(batch[0].Before.Path)
-			if e != nil || f.Exists {
-				t.Fatal(e, f)
+			for _, change := range batch[:2] {
+				f, e := read(change.Before.Path)
+				if e != nil || f.Exists {
+					t.Fatal(e, f)
+				}
 			}
 			main, e := read(m.main)
 			if e != nil || main.Mode != 0640 {
 				t.Fatal(e, main)
 			}
-			want := batch[1].Before.Text
+			want := batch[2].Before.Text
 			if failure == "stale" {
 				want = "# concurrent"
 			}
@@ -140,6 +142,7 @@ func TestToggleAndHistory(t *testing.T) {
 	}
 	for i := 0; i < 22; i++ {
 		files, e := m.list()
+		files = m.siteFiles(files)
 		if e != nil || len(files) != 1 {
 			t.Fatal(e, files)
 		}
@@ -164,6 +167,7 @@ func TestRealNginx(t *testing.T) {
 	if bin == "" {
 		t.Skip("set SNAIL_TEST_NGINX to test against a local binary")
 	}
+	testFallbackPorts(t)
 	m := fixture(t)
 	dir := m.root()
 	cert, key := dir+"/cert.pem", dir+"/key.pem"

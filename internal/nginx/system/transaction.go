@@ -75,6 +75,10 @@ func (m manager) backup(batch []change) error {
 		return err
 	}
 	src := batch[0].Before.Path
+	// Keep the first site's snapshot under its own name.
+	if src == m.fallbackPath() && len(batch) > 1 && filepath.Dir(batch[1].Before.Path) == m.dir("http") {
+		src = batch[1].Before.Path
+	}
 	dir, err := m.store.Directory(src)
 	if err != nil {
 		return err
@@ -231,6 +235,11 @@ func (m manager) checkListeners(batch []change) error {
 		planned[c.After.Path] = c.After
 	}
 	used := map[string]string{}
+	fallback := planned[m.fallbackPath()]
+	hasFallback := fallback.Exists && fallback.Text == fallbackConfig
+	if hasFallback {
+		used["tcp/80"], used["tcp/443"] = "http", "http"
+	}
 	for _, x := range planned {
 		if !x.Exists || !strings.HasSuffix(x.Path, ".conf") {
 			continue
@@ -238,6 +247,9 @@ func (m manager) checkListeners(batch []change) error {
 		s, ok := decode(x.Text)
 		if !ok {
 			continue
+		}
+		if hasFallback && !s.stream() && (s.Port == 443 || s.Cert != "" && s.TLS == 80) {
+			return fmt.Errorf("与默认兜底配置冲突，80 用于 HTTP，443 用于 HTTPS")
 		}
 		protocol := "tcp"
 		if s.Kind == "udp" {

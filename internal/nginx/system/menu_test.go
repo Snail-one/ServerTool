@@ -106,7 +106,7 @@ func TestSiteMenuIncludesStreamForwardAction(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(data)
-	for _, want := range []string{"站点与转发", "f   添加 stream 转发", "暂无站点或 stream 转发"} {
+	for _, want := range []string{"站点与转发", "d   创建默认兜底配置", "f   添加 stream 转发", "暂无站点或 stream 转发"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("site menu missing %q:\n%s", want, text)
 		}
@@ -266,7 +266,7 @@ func TestCreateProxyForm(t *testing.T) {
 				t.Fatal(err)
 			}
 			files, e := m.list()
-			if e != nil || len(files) != 1 || !strings.Contains(files[0].Text, "proxy_pass http://127.0.0.1:3000;") {
+			if e != nil || len(files) != 2 || files[0].Text != fallbackConfig || !strings.Contains(files[1].Text, "proxy_pass http://127.0.0.1:3000;") {
 				t.Fatal(files, e)
 			}
 		} else {
@@ -286,10 +286,10 @@ func TestConfigureFormBackPreservesValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	files, err := m.list()
-	if err != nil || len(files) != 1 {
+	if err != nil || len(files) != 2 {
 		t.Fatal(files, err)
 	}
-	text := files[0].Text
+	text := files[1].Text
 	if !strings.Contains(text, "listen 8080;") || !strings.Contains(text, "proxy_set_header Upgrade $http_upgrade;") {
 		t.Fatalf("back navigation lost values:\n%s", text)
 	}

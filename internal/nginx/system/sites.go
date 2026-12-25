@@ -362,6 +362,8 @@ func (c console) sites() error {
 		if e != nil {
 			return e
 		}
+		fallback := c.fallbackStatus(files, main.Text)
+		files = c.siteFiles(files)
 		labels := make([]string, len(files))
 		enabled, disabled, detached := 0, 0, 0
 		for index, x := range files {
@@ -391,6 +393,7 @@ func (c console) sites() error {
 			labels[index] = state + "  " + label
 		}
 		ui.PrintInfoCard("站点与转发概览",
+			fallback,
 			ui.CardField{Label: "托管文件", Value: fmt.Sprintf("%d 个", len(files))},
 			ui.CardField{Label: "启用", Value: strconv.Itoa(enabled)},
 			ui.CardField{Label: "停用", Value: strconv.Itoa(disabled)},
@@ -408,6 +411,7 @@ func (c console) sites() error {
 		}
 		fmt.Println()
 		ui.MenuSection("站点操作")
+		ui.MenuShortcutHint("d", "创建默认兜底配置", "拒绝未匹配的 HTTP 请求与 TLS 握手")
 		ui.MenuShortcutHint("a", "添加反向代理", "输入域名和代理目标")
 		ui.MenuShortcutHint("s", "添加静态网站", "填写已有网站目录")
 		ui.MenuShortcutHint("f", "添加 stream 转发", "配置本机端口到目标 host:port（需要 stream 模块）")
@@ -430,6 +434,10 @@ func (c console) sites() error {
 			continue
 		}
 		switch choice {
+		case "d":
+			ui.RunAction(c.v, "创建默认兜底配置失败", func() error {
+				return c.child("站点与转发").createFallback()
+			})
 		case "a":
 			ui.RunAction(c.v, "添加反向代理失败", func() error {
 				return c.child("站点与转发").configure(file{}, site{Kind: "proxy"})
@@ -730,11 +738,12 @@ func (c console) existing() error {
 					if p == c.main || strings.HasPrefix(p, c.dir("")+"/") || !strings.Contains(x.Text, "server") {
 						return fmt.Errorf("请选择独立的外部站点配置")
 					}
-					batch, e := c.newConfig("http", "import-"+filepath.Base(p), x.Text)
+					name := "import-" + filepath.Base(p)
+					batch, e := c.newConfig("http", name, x.Text)
 					if e != nil {
 						return e
 					}
-					return c.save(append(batch, x.set("# Moved to "+batch[0].After.Path+" by ServerTool\n")))
+					return c.save(append(batch, x.set("# Moved to "+filepath.Join(c.dir("http"), name+".conf")+" by ServerTool\n")))
 				})
 			}
 		}

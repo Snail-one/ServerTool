@@ -65,6 +65,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 │   ├── nginx/                               系统 Nginx 主配置目录（以 nginx -V 为准）
 │   │   ├── snailtool/
 │   │   │   ├── http/                        托管 HTTP 站点配置
+│   │   │   │   └── 00-default.conf          默认兜底，单独创建或随首个 HTTP 站点创建
 │   │   │   └── stream/                      托管 TCP/UDP 转发配置
 │   │   ├── conf.d/                          读取已有 Nginx 配置（可导入）
 │   │   ├── sites-enabled/                   读取已有站点配置
