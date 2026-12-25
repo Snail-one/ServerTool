@@ -33,6 +33,7 @@ func (c console) child(parts ...string) console {
 type menuGroup struct {
 	title string
 	items []string
+	hints []string
 }
 
 func (c console) confirm(label string) error { return common.Confirm(c.v, label) }
@@ -42,7 +43,7 @@ func (c console) pick(items []string) (int, error) {
 func (c console) pickGroups(groups []menuGroup) (int, error) {
 	converted := make([]common.MenuGroup, len(groups))
 	for i, group := range groups {
-		converted[i] = common.MenuGroup{Title: group.title, Items: group.items}
+		converted[i] = common.MenuGroup{Title: group.title, Items: group.items, Hints: group.hints}
 	}
 	return common.PickGroups(c.v, converted)
 }

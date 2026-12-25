@@ -130,9 +130,20 @@ func TestGlobalMenuRendersCategoriesAndMapsOptions(t *testing.T) {
 	}
 	text := string(data)
 	for _, want := range []string{
-		"配置查看\n\n  1   查看主配置\n  2   查看完整配置 nginx -T",
-		"配置修改\n\n  3   手动编辑 nginx.conf\n  4   修改常用全局指令\n  5   管理已有站点配置\n  6   重新接入托管目录",
+		"配置查看\n\n  1   查看主配置",
+		"查看 nginx.conf 原文",
+		"2   查看完整配置 nginx -T",
+		"查看最终生效配置",
+		"配置修改\n\n  3   手动编辑 nginx.conf",
+		"用编辑器直接修改主配置",
+		"4   修改常用全局指令",
+		"worker_processes / worker_connections 等常用指令",
+		"5   管理已有站点配置",
+		"查看、编辑或导入外部配置",
+		"6   重新接入托管目录",
+		"将 http / stream 托管入口写回主配置",
 		"配置恢复\n\n  7   恢复主配置",
+		"从历史备份恢复 nginx.conf",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("global menu missing %q in:\n%s", want, text)

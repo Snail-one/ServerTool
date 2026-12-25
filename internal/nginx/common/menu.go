@@ -143,6 +143,7 @@ func Pick(view *ui.UI, items []string) (int, error) {
 type MenuGroup struct {
 	Title string
 	Items []string
+	Hints []string
 }
 
 func PickGroups(view *ui.UI, groups []MenuGroup) (int, error) {
@@ -154,9 +155,18 @@ func PickGroups(view *ui.UI, groups []MenuGroup) (int, error) {
 		if group.Title != "" {
 			ui.MenuSection(group.Title)
 		}
-		for _, name := range group.Items {
+		for index, name := range group.Items {
 			items = append(items, name)
-			ui.MenuOption(strconv.Itoa(len(items)), name)
+			key := strconv.Itoa(len(items))
+			hint := ""
+			if index < len(group.Hints) {
+				hint = group.Hints[index]
+			}
+			if hint != "" {
+				ui.MenuOptionHint(key, name, hint)
+			} else {
+				ui.MenuOption(key, name)
+			}
 		}
 	}
 	if len(items) == 0 {

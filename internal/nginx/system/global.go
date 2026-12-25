@@ -15,9 +15,26 @@ import (
 
 func globalMenuGroups() []menuGroup {
 	return []menuGroup{
-		{title: "配置查看", items: []string{"查看主配置", "查看完整配置 nginx -T"}},
-		{title: "配置修改", items: []string{"手动编辑 nginx.conf", "修改常用全局指令", "管理已有站点配置", "重新接入托管目录"}},
-		{title: "配置恢复", items: []string{"恢复主配置"}},
+		{
+			title: "配置查看",
+			items: []string{"查看主配置", "查看完整配置 nginx -T"},
+			hints: []string{"查看 nginx.conf 原文", "查看最终生效配置"},
+		},
+		{
+			title: "配置修改",
+			items: []string{"手动编辑 nginx.conf", "修改常用全局指令", "管理已有站点配置", "重新接入托管目录"},
+			hints: []string{
+				"用编辑器直接修改主配置",
+				"worker_processes / worker_connections 等常用指令",
+				"查看、编辑或导入外部配置",
+				"将 http / stream 托管入口写回主配置",
+			},
+		},
+		{
+			title: "配置恢复",
+			items: []string{"恢复主配置"},
+			hints: []string{"从历史备份恢复 nginx.conf"},
+		},
 	}
 }
 
@@ -127,8 +144,24 @@ func (c console) changeGlobalDirective(main file) error {
 	c.page()
 	keys := []string{"worker_processes", "worker_connections", "client_max_body_size", "gzip", "server_tokens", "keepalive_timeout"}
 	k, e := c.pickGroups([]menuGroup{
-		{title: "进程与连接", items: keys[:2]},
-		{title: "请求与安全", items: keys[2:]},
+		{
+			title: "进程与连接",
+			items: keys[:2],
+			hints: []string{
+				"工作进程数，auto 自动检测 CPU",
+				"每个工作进程的最大连接数",
+			},
+		},
+		{
+			title: "请求与安全",
+			items: keys[2:],
+			hints: []string{
+				"客户端请求体大小上限，如 100m",
+				"是否启用响应压缩，on / off",
+				"是否显示 Nginx 版本信息，on / off",
+				"长连接保持时间，如 65 或 65s",
+			},
+		},
 	})
 	if e != nil {
 		return e
