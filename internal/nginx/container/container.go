@@ -468,7 +468,7 @@ func containerMenuGroups() []menuGroup {
 		{
 			title: "站点与服务",
 			items: []string{"站点管理", "服务管理"},
-			hints: []string{"管理容器内 HTTPS 站点与证书", "查看状态与配置、重启与切换容器"},
+			hints: []string{"管理容器内 HTTPS 站点与证书", "查看状态与配置、重载、重启与切换容器"},
 		},
 		{
 			title: "配置与维护",
@@ -556,10 +556,11 @@ func (c console) containerServices(container nginxContainer, onSelect func(nginx
 		ui.MenuSection("服务控制")
 		ui.MenuOptionHint("1", "查看容器状态", "查看容器运行时状态")
 		ui.MenuOptionHint("2", "查看容器配置", "查看镜像、启动命令、网络、端口、挂载和 Compose 内容")
-		ui.MenuOptionHint("3", "重启容器", "重启当前 Nginx 容器")
-		ui.MenuOptionHint("4", "切换容器", "选择其他运行中的 Nginx 容器")
+		ui.MenuOptionHint("3", "重载容器", "校验配置后重载容器内 Nginx")
+		ui.MenuOptionHint("4", "重启容器", "重启当前 Nginx 容器")
+		ui.MenuOptionHint("5", "切换容器", "选择其他运行中的 Nginx 容器")
 		ui.MenuExit("0/q", "返回")
-		choice, err := c.choose(4)
+		choice, err := c.choose(5)
 		if err != nil {
 			return err
 		}
@@ -569,6 +570,16 @@ func (c console) containerServices(container nginxContainer, onSelect func(nginx
 		case 1:
 			ui.RunAction(c.v, "查看容器配置失败", func() error { return c.containerConfig(container) })
 		case 2:
+			ui.RunAction(c.v, "重载容器失败", func() error {
+				if err := system.Run(container.engine, "exec", container.id, "nginx", "-t"); err != nil {
+					return err
+				}
+				if err := c.confirm("重载容器 " + container.name + " 中的 Nginx？"); err != nil {
+					return err
+				}
+				return system.Run(container.engine, "exec", container.id, "nginx", "-s", "reload")
+			})
+		case 3:
 			ui.RunAction(c.v, "重启容器失败", func() error {
 				if err := c.confirm("重启容器 " + container.name + "？可能短暂中断容器内 Nginx 服务"); err != nil {
 					return err
@@ -579,7 +590,7 @@ func (c console) containerServices(container nginxContainer, onSelect func(nginx
 				fmt.Println("容器已重启")
 				return nil
 			})
-		case 3:
+		case 4:
 			picked, err := c.pickContainer(c.v, runningContainers())
 			if err != nil {
 				if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
@@ -705,33 +716,90 @@ func (c console) containerGlobal(container nginxContainer) error {
 			ui.CardField{Label: "容器", Value: container.name, Detail: container.id},
 			ui.CardField{Label: "版本", Value: version},
 			ui.CardField{Label: "主配置", Value: "/etc/nginx/nginx.conf", Detail: "位于容器内，由镜像维护"},
+			ui.CardField{Label: "全局配置文件", Value: containerGlobalSettingPath()},
 			ui.CardField{Label: "配置目录", Value: filepath.Join(containerDataRoot, "conf.d")},
 			ui.CardField{Label: "公共配置目录", Value: sharedDir()},
 		)
 		fmt.Println()
+		ui.MenuSection("基础设置")
+		ui.MenuOptionHint("1", "性能与连接", "需要挂载主配置，当前无法配置 worker 参数")
+		ui.MenuOptionHint("2", "HTTP 设置", "请求体大小、长连接、压缩与传输")
+		ui.MenuOptionHint("3", "安全设置", "版本信息与请求超时")
+		fmt.Println()
 		ui.MenuSection("配置文件")
-		ui.MenuOptionHint("1", "查看主配置", "查看容器内 /etc/nginx/nginx.conf")
-		ui.MenuOptionHint("2", "查看完整配置", "执行 nginx -T 查看容器内完整配置")
+		ui.MenuOptionHint("4", "查看主配置", "查看容器内 /etc/nginx/nginx.conf")
+		ui.MenuOptionHint("5", "查看完整配置", "执行 nginx -T 查看容器内完整配置")
+		ui.MenuOptionHint("6", "编辑主配置", "需要挂载主配置，当前无法持久化编辑")
 		fmt.Println()
 		ui.MenuSection("托管管理")
-		ui.MenuOptionHint("3", "公共配置管理", "查看、编辑、恢复模板或接入已有反代")
+		ui.MenuOptionHint("7", "托管目录管理", "查看容器配置目录与接入说明")
+		ui.MenuOptionHint("8", "公共配置管理", "查看、编辑、恢复模板或接入已有反代")
 		ui.MenuExit("0/q", "返回")
-		choice, err := c.choose(3)
+		choice, err := c.choose(8)
 		if err != nil {
 			return err
 		}
 		switch choice {
 		case 0:
-			ui.RunAction(c.v, "查看主配置失败", func() error { return c.containerMainConfig(container) })
+			ui.RunAction(c.v, "性能与连接设置不可用", func() error {
+				return c.containerGlobalLimited("性能与连接",
+					"容器主配置位于镜像内，未挂载 /etc/nginx/nginx.conf",
+					"worker_processes、worker_connections、worker_rlimit_nofile、multi_accept 需要写入主配置和 events 块，无法通过 conf.d 设置",
+					"HTTP 设置与安全设置仍可在基础设置中配置")
+			})
 		case 1:
-			ui.RunAction(c.v, "查看完整配置失败", func() error { return c.containerFullConfig(container) })
+			ui.RunAction(c.v, "修改 HTTP 设置失败", func() error {
+				return c.containerSettingsMenu(container, "基础设置 · HTTP 设置", containerHTTPSettings)
+			})
 		case 2:
+			ui.RunAction(c.v, "修改安全设置失败", func() error {
+				return c.containerSettingsMenu(container, "基础设置 · 安全设置", containerSecuritySettings)
+			})
+		case 3:
+			ui.RunAction(c.v, "查看主配置失败", func() error { return c.containerMainConfig(container) })
+		case 4:
+			ui.RunAction(c.v, "查看完整配置失败", func() error { return c.containerFullConfig(container) })
+		case 5:
+			ui.RunAction(c.v, "编辑主配置不可用", func() error {
+				return c.containerGlobalLimited("编辑主配置",
+					"容器主配置位于镜像内，未挂载 /etc/nginx/nginx.conf",
+					"直接修改容器内主配置会在容器重建或更新镜像后丢失",
+					"可在 conf.d 中通过站点配置、公共配置和 HTTP / 安全设置完成常用调整")
+			})
+		case 6:
+			ui.RunAction(c.v, "查看托管目录失败", func() error { return c.containerManagedDirectories(container) })
+		case 7:
 			ui.RunAction(c.v, "公共配置管理失败", func() error {
 				return c.child("全局配置", "公共配置管理").sharedMenu(container)
 			})
 		}
 	}
 	return ui.ErrReturnToMenu
+}
+
+func (c console) containerGlobalLimited(label, reason, detail, alternative string) error {
+	c.page("全局配置", label)
+	ui.PrintInfoCard(label,
+		ui.CardField{Label: "限制", Value: reason},
+		ui.CardField{Label: "说明", Value: detail},
+		ui.CardField{Label: "替代方式", Value: alternative},
+	)
+	fmt.Println()
+	return nil
+}
+
+func (c console) containerManagedDirectories(container nginxContainer) error {
+	c.page("全局配置", "托管目录管理")
+	ui.PrintInfoCard("托管目录",
+		ui.CardField{Label: "容器", Value: container.name, Detail: container.id},
+		ui.CardField{Label: "配置目录", Value: filepath.Join(containerDataRoot, "conf.d")},
+		ui.CardField{Label: "容器内路径", Value: "/etc/nginx/conf.d"},
+		ui.CardField{Label: "公共配置目录", Value: sharedDir()},
+		ui.CardField{Label: "接入方式", Value: "主配置 include /etc/nginx/conf.d/*.conf"},
+		ui.CardField{Label: "说明", Value: "容器 conf.d 已通过挂载接入，无需额外操作"},
+	)
+	fmt.Println()
+	return nil
 }
 
 func (c console) containerMainConfig(container nginxContainer) error {

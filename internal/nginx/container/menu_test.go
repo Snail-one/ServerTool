@@ -148,7 +148,7 @@ func TestContainerMenuRendersCategories(t *testing.T) {
 		"站点与服务\n\n  1   站点管理",
 		"管理容器内 HTTPS 站点与证书",
 		"2   服务管理",
-		"查看状态与配置、重启与切换容器",
+		"查看状态与配置、重载、重启与切换容器",
 		"配置与维护\n\n  3   全局配置",
 		"查看完整配置、公共配置管理",
 		"4   检查配置",
@@ -317,7 +317,7 @@ esac
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
-	v := scripted(t, "2\n4\nq\nq\nq\nparent-next\n")
+	v := scripted(t, "2\n5\nq\nq\nq\nparent-next\n")
 	if err := Run(v); !errors.Is(err, ui.ErrReturnToMenu) {
 		t.Fatalf("Run error = %v", err)
 	}

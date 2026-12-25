@@ -31,7 +31,7 @@ func containerSiteConfigs() (containerList, error) {
 	for _, f := range files {
 		name := f.Name()
 		base := strings.TrimSuffix(name, ".off")
-		if !f.Type().IsRegular() || !strings.HasSuffix(base, ".conf") || strings.HasPrefix(name, ".") || base == common.UpgradeFilename || base == "default.conf" {
+		if !f.Type().IsRegular() || !strings.HasSuffix(base, ".conf") || strings.HasPrefix(name, ".") || base == common.UpgradeFilename || base == "default.conf" || base == "00-global.conf" {
 			continue
 		}
 		path := filepath.Join(dir, name)

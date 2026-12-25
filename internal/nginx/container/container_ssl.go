@@ -23,15 +23,16 @@ var (
 )
 
 type containerSite struct {
-	Domain      string
-	Target      string
-	CertDomain  string
-	Local       common.Overrides
-	SizeMB      int
-	Timeout     int
-	Buffer      bool
-	Independent bool
-	Static      bool
+	Domain        string
+	Target        string
+	CertDomain    string
+	Local         common.Overrides
+	SizeMB        int
+	Timeout       int
+	Buffer        bool
+	Independent   bool
+	Static        bool
+	DisableSocket bool
 }
 
 func (s containerSite) certificateName() string {
@@ -73,7 +74,7 @@ func (s containerSite) renderFor(layout common.Layout) (string, error) {
 			return "", err
 		}
 		proxy := common.Proxy{Dir: common.ContainerDir, Layout: layout, Name: name, Cert: certPath, Key: keyPath,
-			Port: 80, TLS: 443, SizeMB: 1024, Timeout: 300, Redirect: true, Socket: true, Host: true}
+			Port: 80, TLS: 443, SizeMB: 1024, Timeout: 300, Redirect: true, Socket: !s.DisableSocket, Host: true}
 		if layout == common.Inline {
 			d := common.NewInlineProxy()
 			proxy.SizeMB, proxy.Timeout, proxy.Socket, proxy.Host, proxy.Buffer = d.SizeMB, d.Timeout, d.Socket, d.Host, d.Buffer
@@ -137,9 +138,10 @@ func decodeContainerSite(text string) (containerSite, bool) {
 		return containerSite{}, false
 	}
 	s := containerSite{
-		Domain:      parsed.Name,
-		Target:      common.ShortTarget(parsed.Target),
-		Independent: parsed.Target != "" && parsed.Source == common.SourceIndependent,
+		Domain:        parsed.Name,
+		Target:        common.ShortTarget(parsed.Target),
+		Independent:   parsed.Target != "" && parsed.Source == common.SourceIndependent,
+		DisableSocket: parsed.Kind == "proxy" && parsed.Target != "" && !parsed.Socket,
 	}
 	certDomain := parsed.Cert
 	const certPrefix = "/etc/nginx/certs/"
@@ -775,6 +777,66 @@ func (c console) editContainerSiteDomain(container nginxContainer, confPath stri
 	return true, nil
 }
 
+func containerCoveringCertificates(domainName string) ([]ssl.Certificate, error) {
+	certs, err := ssl.List()
+	if err != nil {
+		return nil, err
+	}
+	var matches []ssl.Certificate
+	for _, cert := range certs {
+		certData, exists, err := storage.ReadRegularFile(cert.Cert)
+		if err != nil {
+			return nil, err
+		}
+		if !exists {
+			continue
+		}
+		keyData, exists, err := storage.ReadRegularFile(cert.Key)
+		if err != nil {
+			return nil, err
+		}
+		if !exists {
+			continue
+		}
+		if common.ValidateCertData(domainName, certData, keyData) == nil {
+			matches = append(matches, cert)
+		}
+	}
+	return matches, nil
+}
+
+func (c console) pickContainerCertificate(domainName, current string) (string, error) {
+	certs, err := containerCoveringCertificates(domainName)
+	if err != nil {
+		return "", err
+	}
+	if len(certs) == 0 {
+		return "", fmt.Errorf("统一证书库中没有可覆盖 %s 的证书，请先在 SSL 证书管理中申请或导入", domainName)
+	}
+	if len(certs) == 1 {
+		return certs[0].Domain, nil
+	}
+	c.page("选择证书")
+	ui.PrintInfoCard("选择证书",
+		ui.CardField{Label: "站点域名", Value: domainName},
+		ui.CardField{Label: "可用证书", Value: fmt.Sprintf("%d 张", len(certs))},
+	)
+	fmt.Println()
+	labels := make([]string, len(certs))
+	for index, cert := range certs {
+		label := cert.Domain + "  " + common.Expiry(cert.Cert)
+		if cert.Domain == current {
+			label += "  （当前）"
+		}
+		labels[index] = label
+	}
+	index, err := common.Pick(c.v, labels)
+	if err != nil {
+		return "", err
+	}
+	return certs[index].Domain, nil
+}
+
 func (c console) editContainerSiteCertificate(container nginxContainer, confPath string, site containerSite, text string) (bool, error) {
 	current := site.certificateName()
 	c.page(filepath.Base(confPath), "站点设置", "HTTPS 设置")
@@ -785,27 +847,9 @@ func (c console) editContainerSiteCertificate(container nginxContainer, confPath
 		ui.CardField{Label: "有效期", Value: common.Expiry(ssl.CertPath(current))},
 	)
 	fmt.Println()
-	f := common.Form{V: c.v}
-	certName := strings.ToLower(strings.TrimSpace(f.Ask("证书库中的证书域名（如 example.com 或 *.example.com）", current)))
-	if f.Err != nil {
-		return false, f.Err
-	}
-	if !common.Domain(strings.TrimPrefix(certName, "*.")) {
-		return false, fmt.Errorf("证书域名无效")
-	}
-	if !ssl.Has(certName) {
-		return false, fmt.Errorf("统一证书库中不存在该证书：%s", certName)
-	}
-	cert, _, err := storage.ReadRegularFile(ssl.CertPath(certName))
+	certName, err := c.pickContainerCertificate(site.Domain, current)
 	if err != nil {
 		return false, err
-	}
-	key, _, err := storage.ReadRegularFile(ssl.KeyPath(certName))
-	if err != nil {
-		return false, err
-	}
-	if err := common.ValidateCertData(site.Domain, cert, key); err != nil {
-		return false, fmt.Errorf("证书无法用于 %s：%w", site.Domain, err)
 	}
 	next := site
 	if certName == site.Domain {
@@ -908,16 +952,14 @@ func (c console) configureContainerHTTPSFor(container nginxContainer, preset con
 		return nil
 	}}
 	certificateStep := ui.PromptStep{Enabled: func() bool { return preset.Domain == "" && !ssl.Has(name) }, Run: func() error {
-		f := common.Form{V: c.v}
-		certName = strings.ToLower(f.Ask("证书库中覆盖 "+name+" 的证书域名（如 example.com 或 *.example.com）", ""))
-		if f.Err != nil {
-			return f.Err
+		selected, err := c.pickContainerCertificate(name, "")
+		if err != nil {
+			return err
 		}
-		if !common.Domain(strings.TrimPrefix(certName, "*.")) || !ssl.Has(certName) {
-			return fmt.Errorf("请先在统一证书库中申请或导入对应证书")
-		}
+		certName = selected
 		return nil
 	}}
+	socketEnabled := !preset.DisableSocket
 	targetStep := ui.PromptStep{Enabled: func() bool { return !preset.Static }, Run: func() error {
 		for {
 			c.page("配置 HTTPS 站点")
@@ -944,17 +986,24 @@ func (c console) configureContainerHTTPSFor(container nginxContainer, preset con
 				if _, err := common.Normalize(target); err != nil {
 					return err
 				}
+				sf := common.Form{V: c.v}
+				socketEnabled = sf.Yes("启用 WebSocket", socketEnabled)
+				if sf.Err != nil {
+					return sf.Err
+				}
 			}
 			return nil
 		}
 	}}
-	if err := ui.RunPromptSteps(domainStep, certificateStep, targetStep); err != nil {
+	if err := ui.RunPromptSteps(domainStep, targetStep, certificateStep); err != nil {
 		return err
 	}
 	site := preset
 	site.Domain, site.Target = name, target
 	if target == "" {
 		site.Independent = false
+	} else {
+		site.DisableSocket = !socketEnabled
 	}
 	if certName != "" && certName != name {
 		site.CertDomain = certName

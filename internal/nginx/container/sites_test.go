@@ -50,6 +50,32 @@ func TestContainerSiteToggleAndListState(t *testing.T) {
 	}
 }
 
+func TestContainerGlobalHTTPSettingEdit(t *testing.T) {
+	target := fallbackFixture(t, "docker")
+	c := console{v: scripted(t, "100m\ny\n")}
+	if err := c.editContainerSetting(target, "HTTP 设置", containerHTTPSettings[0]); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(containerGlobalSettingPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "client_max_body_size 100m;") {
+		t.Fatalf("global config = %q", data)
+	}
+	c.v = scripted(t, "-\ny\n")
+	if err := c.editContainerSetting(target, "HTTP 设置", containerHTTPSettings[0]); err != nil {
+		t.Fatal(err)
+	}
+	data, err = os.ReadFile(containerGlobalSettingPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "client_max_body_size") {
+		t.Fatalf("setting was not removed: %q", data)
+	}
+}
+
 func (s containerSite) renderForTest(t *testing.T) string {
 	t.Helper()
 	text, err := s.render()
