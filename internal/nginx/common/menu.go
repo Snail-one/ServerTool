@@ -105,6 +105,23 @@ func (f *Form) Yes(label string, def bool) bool {
 	return false
 }
 
+// ProxyTargetHintCard prints supported proxy target forms above the target prompt.
+func ProxyTargetHintCard(multiple, allowStatic bool) {
+	var fields []ui.CardField
+	if allowStatic {
+		fields = append(fields, ui.CardField{Label: "静态首页", Value: "留空", Detail: "不代理，使用默认静态首页"})
+	}
+	fields = append(fields,
+		ui.CardField{Label: "端口", Value: "8080", Detail: "快捷写法，等价于 http://127.0.0.1:8080"},
+		ui.CardField{Label: "主机 / URL", Value: "127.0.0.1:3000 或 https://backend.example.com", Detail: "省略协议默认 http；只填协议、主机和端口，不含路径"},
+	)
+	if multiple {
+		fields = append(fields, ui.CardField{Label: "多目标", Value: "8080|127.0.0.1:3000", Detail: "用 | 分隔且不加空格，仅支持 HTTP 目标"})
+	}
+	fields = append(fields, ui.CardField{Label: "选择容器", Value: "d", Detail: "选择运行中容器已发布的 TCP 端口映射"})
+	ui.PrintInfoCard("代理目标提示", fields...)
+}
+
 func Confirm(view *ui.UI, label string) error {
 	for {
 		value, err := view.Ask(label + " (y/N)：")

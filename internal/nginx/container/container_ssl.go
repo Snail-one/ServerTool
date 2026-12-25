@@ -354,6 +354,8 @@ func (c console) configureContainerHTTPSFor(container nginxContainer, preset con
 	}}
 	targetStep := ui.PromptStep{Run: func() error {
 		c.page("配置 HTTPS 站点")
+		common.ProxyTargetHintCard(false, true)
+		fmt.Println()
 		f := common.Form{V: c.v}
 		target = strings.TrimSpace(f.Ask("反向代理目标（端口 / URL / 输入 d 选择容器 / 留空使用静态首页）", target))
 		if f.Err != nil {

@@ -120,6 +120,8 @@ func (c console) configure(old file, s site) error {
 		if s.Kind == "proxy" {
 			steps = append(steps,
 				ui.PromptStep{Run: func() error {
+					common.ProxyTargetHintCard(true, false)
+					fmt.Println()
 					return askStep(func(f *common.Form) error {
 						s.Target = f.Ask("代理目标（端口 / URL / 多目标用 | 分隔 / 输入 d 选择容器）", s.Target)
 						if f.Err != nil {
