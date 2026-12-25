@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"snail_tool/internal/nginx/common"
 	"snail_tool/internal/ui"
 )
 
@@ -105,6 +106,11 @@ func writeFallbackFile(t *testing.T, path, content string) {
 	}
 }
 
+func outdatedFallbackTemplate() string {
+	body := strings.Replace(common.FallbackTemplateBody(fallbackConfig), "return 444;", "return 403;", 1)
+	return common.MarkFallbackTemplate(body)
+}
+
 func TestFallbackMenuHidesCreateWhenCurrent(t *testing.T) {
 	m := fixture(t)
 	attachHTTP(t, m)
@@ -121,7 +127,7 @@ func TestFallbackMenuHidesCreateWhenCurrent(t *testing.T) {
 }
 
 func TestFallbackResetOutdatedAndCustom(t *testing.T) {
-	oldTemplate := strings.Replace(fallbackConfig, " v1\n", " v0\n", 1)
+	oldTemplate := outdatedFallbackTemplate()
 	t.Run("outdated", func(t *testing.T) {
 		m := fixture(t)
 		attachHTTP(t, m)
@@ -133,7 +139,7 @@ func TestFallbackResetOutdatedAndCustom(t *testing.T) {
 			}
 		}
 		output := captureSitesOutput(t, m, "d\ny\n\nq\n")
-		if !strings.Contains(output, "+# ServerTool default fallback v1") {
+		if !strings.Contains(output, "+# ServerTool default fallback sha256:") {
 			t.Fatalf("restore did not show diff:\n%s", output)
 		}
 		f, err := read(m.fallbackPath())
@@ -156,7 +162,7 @@ func TestFallbackResetOutdatedAndCustom(t *testing.T) {
 			}
 		}
 		output := captureSitesOutput(t, m, "d\ny\n\nq\n")
-		if !strings.Contains(output, "-# custom") || !strings.Contains(output, "+# ServerTool default fallback v1") {
+		if !strings.Contains(output, "-# custom") || !strings.Contains(output, "+# ServerTool default fallback sha256:") {
 			t.Fatalf("restore did not show diff:\n%s", output)
 		}
 		f, err := read(m.fallbackPath())
@@ -213,7 +219,7 @@ func TestFallbackDisabledOutdatedRestoreStaysDisabled(t *testing.T) {
 	m := fixture(t)
 	attachHTTP(t, m)
 	offPath := m.fallbackPath() + ".off"
-	writeFallbackFile(t, offPath, strings.Replace(fallbackConfig, " v1\n", " v0\n", 1))
+	writeFallbackFile(t, offPath, outdatedFallbackTemplate())
 	text := captureSitesOutput(t, m, "q\n")
 	for _, want := range []string{"已停用", "d   恢复默认兜底模板", "e   启用默认兜底配置"} {
 		if !strings.Contains(text, want) {

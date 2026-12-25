@@ -57,6 +57,11 @@ func TestContainerFallbackMenu(t *testing.T) {
 	}
 }
 
+func outdatedFallbackTemplate() string {
+	body := strings.Replace(common.FallbackTemplateBody(common.FallbackConfig), "return 444;", "return 403;", 1)
+	return common.MarkFallbackTemplate(body)
+}
+
 func TestContainerFallbackWithSite(t *testing.T) {
 	for _, fail := range []string{"", "-t", "-s", "mount", "custom", "outdated"} {
 		t.Run("failure="+fail, func(t *testing.T) {
@@ -67,7 +72,7 @@ func TestContainerFallbackWithSite(t *testing.T) {
 			case "custom":
 				before = "# custom"
 			case "outdated":
-				before = strings.Replace(common.FallbackConfig, " v1\n", " v0\n", 1)
+				before = outdatedFallbackTemplate()
 			}
 			if err := os.WriteFile(f.path, []byte(before), 0644); err != nil {
 				t.Fatal(err)
@@ -131,7 +136,7 @@ func captureContainerSitesOutput(t *testing.T, target nginxContainer, answers st
 }
 
 func TestContainerFallbackMenuStates(t *testing.T) {
-	oldTemplate := strings.Replace(common.FallbackConfig, " v1\n", " v0\n", 1)
+	oldTemplate := outdatedFallbackTemplate()
 	for _, tc := range []struct {
 		name    string
 		content *string
@@ -174,7 +179,7 @@ func TestContainerFallbackResetBackupAndRollback(t *testing.T) {
 		name    string
 		content string
 	}{
-		{name: "outdated", content: strings.Replace(common.FallbackConfig, " v1\n", " v0\n", 1)},
+		{name: "outdated", content: outdatedFallbackTemplate()},
 		{name: "custom", content: "# custom\n"},
 		{name: "legacy", content: legacyWelcomeConfig},
 	} {
@@ -185,7 +190,7 @@ func TestContainerFallbackResetBackupAndRollback(t *testing.T) {
 				t.Fatal(err)
 			}
 			output := captureContainerSitesOutput(t, target, "d\ny\n\nq\n")
-			if !strings.Contains(output, "配置变更 "+f.path) || !strings.Contains(output, "# ServerTool default fallback v1") {
+			if !strings.Contains(output, "配置变更 "+f.path) || !strings.Contains(output, "# ServerTool default fallback sha256:") {
 				t.Fatalf("restore did not show diff:\n%s", output)
 			}
 			got, err := containerFallback()
@@ -206,7 +211,7 @@ func TestContainerFallbackResetBackupAndRollback(t *testing.T) {
 	t.Run("rollback", func(t *testing.T) {
 		target := fallbackFixture(t, "docker")
 		f, _ := containerFallback()
-		oldTemplate := strings.Replace(common.FallbackConfig, " v1\n", " v0\n", 1)
+		oldTemplate := outdatedFallbackTemplate()
 		if err := os.WriteFile(f.path, []byte(oldTemplate), 0644); err != nil {
 			t.Fatal(err)
 		}
@@ -231,7 +236,7 @@ func TestContainerFallbackResetBackupAndRollback(t *testing.T) {
 	t.Run("mount", func(t *testing.T) {
 		target := fallbackFixture(t, "docker")
 		f, _ := containerFallback()
-		oldTemplate := strings.Replace(common.FallbackConfig, " v1\n", " v0\n", 1)
+		oldTemplate := outdatedFallbackTemplate()
 		if err := os.WriteFile(f.path, []byte(oldTemplate), 0644); err != nil {
 			t.Fatal(err)
 		}
