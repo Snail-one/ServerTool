@@ -66,6 +66,13 @@ func ConfigureDeployment(v *ui.UI, c ssl.Certificate) error {
 	if err != nil {
 		return err
 	}
+	ui.StartPage("Nginx", "SSL 证书管理", c.Domain, "部署路径")
+	ui.PrintInfoCard("部署路径",
+		ui.CardField{Label: "域名", Value: c.Domain},
+		ui.CardField{Label: "当前证书链", Value: current.Cert},
+		ui.CardField{Label: "当前私钥", Value: current.Key},
+	)
+	fmt.Println()
 	f := common.Form{V: v}
 	fmt.Println("填写宿主机绝对路径。统一证书库始终保留，旧部署文件不会自动删除。")
 	next := deployment{f.Ask("证书链路径", current.Cert), f.Ask("私钥路径", current.Key)}

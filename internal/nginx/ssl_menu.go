@@ -34,6 +34,11 @@ func ensureCronForRenewal(v *ui.UI) error {
 	if cronAvailable() {
 		return nil
 	}
+	ui.StartPage("Nginx", "SSL 证书管理", "安装 cron 自动续签依赖")
+	ui.PrintInfoCard("cron 自动续签依赖",
+		ui.CardField{Label: "用途", Value: "每日自动检查并续签 acme.sh 证书"},
+	)
+	fmt.Println()
 	pm, err := packagemanager.Detect(platform.CommandExists)
 	if err != nil {
 		return fmt.Errorf("自动续签需要 cron，但%s", err)
@@ -251,17 +256,32 @@ func installAcme(v *ui.UI) error {
 	if _, err := ssl.AcmeBinary(); err == nil {
 		action = "更新"
 	}
+	gitAvailable := ssl.GitAvailable()
 	method := "git 仓库"
-	install := ssl.InstallAcme
-	if ssl.GitAvailable() {
+	if !gitAvailable {
+		method = "源码归档"
+	}
+	ui.StartPage("Nginx", "SSL 证书管理", action+" acme.sh")
+	current := "未安装"
+	if path, err := ssl.AcmeBinary(); err == nil {
+		current = path
+	}
+	ui.PrintInfoCard("acme.sh "+action,
+		ui.CardField{Label: "方式", Value: method},
+		ui.CardField{Label: "当前程序", Value: current},
+		ui.CardField{Label: "目标目录", Value: ssl.AcmeHome},
+	)
+	fmt.Println()
+	var install func() error
+	if gitAvailable {
 		if err := common.Confirm(v, fmt.Sprintf("使用 git 从 acme.sh 官方仓库%s到 %s 并配置独立账户 snail-acme？", action, ssl.AcmeHome)); err != nil {
 			return err
 		}
+		install = ssl.InstallAcme
 	} else {
 		if err := common.Confirm(v, fmt.Sprintf("未找到 git，是否回退为下载官方源码归档并%s到 %s 并配置独立账户 snail-acme？", action, ssl.AcmeHome)); err != nil {
 			return err
 		}
-		method = "源码归档"
 		install = ssl.InstallAcmeFromArchive
 	}
 	if err := install(); err != nil {
@@ -337,20 +357,27 @@ func pickCertificateProvider(v *ui.UI) (ssl.Provider, error) {
 		if index < len(providers) {
 			return providers[index], nil
 		}
-		f := common.Form{V: v}
-		raw := f.Ask("ACME 服务器目录 URL（https://...）", "")
-		if f.Err != nil {
-			if errors.Is(f.Err, ui.ErrReturnToMenu) {
+		ui.StartPage("Nginx", "SSL 证书管理", "申请 acme.sh 证书", "自定义 ACME 服务器")
+		ui.PrintInfoCard("自定义 ACME 服务器",
+			ui.CardField{Label: "目录 URL", Value: "填写符合 RFC 8555 的 ACME directory URL", Detail: "例如 https://acme.example.org/directory"},
+		)
+		fmt.Println()
+		for !v.InputEnded() {
+			f := common.Form{V: v}
+			raw := f.Ask("ACME 服务器目录 URL（https://...）", "")
+			if f.Err != nil {
+				if errors.Is(f.Err, ui.ErrReturnToMenu) {
+					break
+				}
+				return ssl.Provider{}, f.Err
+			}
+			provider, err := ssl.ResolveProvider(raw)
+			if err != nil {
+				fmt.Println(ui.WarningText(err.Error()))
 				continue
 			}
-			return ssl.Provider{}, f.Err
+			return provider, nil
 		}
-		provider, err := ssl.ResolveProvider(raw)
-		if err != nil {
-			fmt.Println(ui.WarningText(err.Error()))
-			continue
-		}
-		return provider, nil
 	}
 	return ssl.Provider{}, ui.ErrReturnToMenu
 }
@@ -804,6 +831,13 @@ func deleteCertificateDomain(v *ui.UI, cert ssl.Certificate) error {
 	if len(refs) > 0 {
 		return fmt.Errorf("证书仍被以下配置引用：%s", strings.Join(refs, "、"))
 	}
+	ui.StartPage("Nginx", "SSL 证书管理", cert.Domain, "删除证书")
+	ui.PrintInfoCard("删除证书",
+		ui.CardField{Label: "域名", Value: cert.Domain},
+		ui.CardField{Label: "证书", Value: cert.Cert},
+		ui.CardField{Label: "私钥", Value: cert.Key},
+	)
+	fmt.Println()
 	if err := common.Confirm(v, "从统一证书库删除 "+cert.Domain+" 的证书和私钥？"); err != nil {
 		return err
 	}
@@ -816,10 +850,16 @@ func deleteCertificateDomain(v *ui.UI, cert ssl.Certificate) error {
 }
 
 func toggleRenewal(v *ui.UI) error {
-	enabled, _, err := ssl.RenewalStatus()
+	enabled, cronExists, err := ssl.RenewalStatus()
 	if err != nil {
 		return err
 	}
+	ui.StartPage("Nginx", "SSL 证书管理", "自动续签")
+	ui.PrintInfoCard("自动续签",
+		sslRenewalField(enabled, cronExists),
+		ui.CardField{Label: "任务文件", Value: ssl.CronPath},
+	)
+	fmt.Println()
 	if enabled {
 		if err := common.Confirm(v, "关闭每日自动续签？将停止所有 acme.sh 证书的自动续签。"); err != nil {
 			return err
