@@ -20,10 +20,11 @@ var (
 )
 
 type Certificate struct {
-	Domain string `json:"domain"`
-	Source string `json:"source"`
-	Cert   string `json:"-"`
-	Key    string `json:"-"`
+	Domain   string `json:"domain"`
+	Source   string `json:"source"`
+	Provider string `json:"provider,omitempty"`
+	Cert     string `json:"-"`
+	Key      string `json:"-"`
 }
 
 func SafeName(domainName string) string {
@@ -86,6 +87,9 @@ func readMeta(domainName string) (Certificate, error) {
 	}
 	if meta.Source != "" {
 		c.Source = meta.Source
+	}
+	if meta.Provider != "" {
+		c.Provider = meta.Provider
 	}
 	return c, nil
 }

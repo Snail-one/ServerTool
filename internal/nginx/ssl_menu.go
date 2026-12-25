@@ -192,10 +192,55 @@ func installAcme(v *ui.UI) error {
 	return nil
 }
 
+func pickCertificateProvider(v *ui.UI) (ssl.Provider, error) {
+	providers := ssl.Providers()
+	for !v.InputEnded() {
+		ui.StartPage("Nginx", "SSL 证书管理", "申请 acme.sh 证书", "选择证书提供商")
+		items := make([]string, 0, len(providers)+1)
+		hints := make([]string, 0, len(providers)+1)
+		for _, provider := range providers {
+			items = append(items, provider.Label)
+			hints = append(hints, provider.Hint)
+		}
+		items = append(items, "自定义 ACME 服务器")
+		hints = append(hints, "填写符合 RFC 8555 的 ACME directory URL")
+		index, err := common.PickGroups(v, []common.MenuGroup{{
+			Title: "证书提供商",
+			Items: items,
+			Hints: hints,
+		}})
+		if err != nil {
+			return ssl.Provider{}, err
+		}
+		if index < len(providers) {
+			return providers[index], nil
+		}
+		f := common.Form{V: v}
+		raw := f.Ask("ACME 服务器目录 URL（https://...）", "")
+		if f.Err != nil {
+			if errors.Is(f.Err, ui.ErrReturnToMenu) {
+				continue
+			}
+			return ssl.Provider{}, f.Err
+		}
+		provider, err := ssl.ResolveProvider(raw)
+		if err != nil {
+			fmt.Println(ui.WarningText(err.Error()))
+			continue
+		}
+		return provider, nil
+	}
+	return ssl.Provider{}, ui.ErrReturnToMenu
+}
+
 func issueCertificate(v *ui.UI) error {
 	methods := []string{"HTTP 验证（公网 80 端口）", "Cloudflare DNS 验证（支持泛域名）"}
 	for !v.InputEnded() {
-		ui.StartPage("Nginx", "SSL 证书管理", "申请 acme.sh 证书")
+		provider, err := pickCertificateProvider(v)
+		if err != nil {
+			return err
+		}
+		ui.StartPage("Nginx", "SSL 证书管理", "申请 acme.sh 证书", provider.Label)
 		method, err := common.PickGroups(v, []common.MenuGroup{{
 			Title: "验证方式",
 			Items: methods,
@@ -256,7 +301,7 @@ func issueCertificate(v *ui.UI) error {
 		steps = append(steps,
 			ui.PromptStep{Run: func() error {
 				f := common.Form{V: v}
-				email = strings.TrimSpace(f.Ask("Let's Encrypt 账户邮箱", email))
+				email = strings.TrimSpace(f.Ask(provider.Label+" 账户邮箱", email))
 				if f.Err != nil {
 					return f.Err
 				}
@@ -266,7 +311,7 @@ func issueCertificate(v *ui.UI) error {
 				return nil
 			}},
 			ui.PromptStep{Run: func() error {
-				return common.Confirm(v, "同意 Let's Encrypt 服务条款并为 "+domainName+" 签发证书？")
+				return common.Confirm(v, "同意 "+provider.Label+" 服务条款并为 "+domainName+" 签发证书？")
 			}},
 		)
 		err = common.RunSteps(steps...)
@@ -280,11 +325,12 @@ func issueCertificate(v *ui.UI) error {
 		if method == 1 {
 			verify = "dns"
 		}
-		if err := ssl.Issue(domainName, verify, zone, token, email); err != nil {
+		if err := ssl.IssueWithProvider(domainName, verify, zone, token, email, provider.Name); err != nil {
 			return err
 		}
 		ui.PrintSuccessCard("证书申请完成",
 			ui.CardField{Label: "域名", Value: domainName},
+			ui.CardField{Label: "证书提供商", Value: provider.Label},
 			ui.CardField{Label: "证书", Value: ssl.CertPath(domainName)},
 			ui.CardField{Label: "私钥", Value: ssl.KeyPath(domainName)},
 		)
@@ -445,13 +491,19 @@ func manageCertificates(v *ui.UI) error {
 func certificateDetail(v *ui.UI, cert ssl.Certificate) error {
 	for !v.InputEnded() {
 		ui.StartPage("Nginx", "SSL 证书管理", "证书管理", cert.Domain)
-		ui.PrintInfoCard("证书详情",
-			ui.CardField{Label: "域名", Value: cert.Domain},
-			ui.CardField{Label: "来源", Value: certificateSource(cert)},
+		fields := []ui.CardField{
+			{Label: "域名", Value: cert.Domain},
+			{Label: "来源", Value: certificateSource(cert)},
+		}
+		if cert.Provider != "" {
+			fields = append(fields, ui.CardField{Label: "证书提供商", Value: ssl.ProviderLabel(cert.Provider)})
+		}
+		fields = append(fields,
 			ui.CardField{Label: "有效期", Value: common.Expiry(cert.Cert)},
 			ui.CardField{Label: "证书", Value: cert.Cert},
 			ui.CardField{Label: "私钥", Value: cert.Key},
 		)
+		ui.PrintInfoCard("证书详情", fields...)
 		fmt.Println()
 		ui.MenuSection("操作")
 		ui.MenuShortcutHint("r", "替换证书", "重新导入证书链和私钥")

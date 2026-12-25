@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"snail_tool/internal/nginx/ssl"
+	"snail_tool/internal/ui"
 )
 
 func TestSSLInfoFieldsShowAcmeAndRenewalStatus(t *testing.T) {
@@ -41,5 +42,42 @@ func TestSSLInfoFieldsShowAcmeAndRenewalStatus(t *testing.T) {
 	}
 	if fields[3].Value != "已安装" {
 		t.Fatalf("unexpected installed cron field: %+v", fields[3])
+	}
+}
+
+func scriptedUI(t *testing.T, answers string) *ui.UI {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "answers")
+	if err := os.WriteFile(path, []byte(answers), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { f.Close() })
+	prev := os.Stdin
+	os.Stdin = f
+	t.Cleanup(func() { os.Stdin = prev })
+	return ui.New()
+}
+
+func TestPickCertificateProvider(t *testing.T) {
+	for _, tc := range []struct {
+		answers string
+		name    string
+		label   string
+	}{
+		{"1\n", "letsencrypt", "Let's Encrypt"},
+		{"2\n", "zerossl", "ZeroSSL"},
+		{"6\nhttps://acme.example.org/directory\n", "https://acme.example.org/directory", "https://acme.example.org/directory"},
+	} {
+		provider, err := pickCertificateProvider(scriptedUI(t, tc.answers))
+		if err != nil {
+			t.Fatalf("answers %q: %v", tc.answers, err)
+		}
+		if provider.Name != tc.name || provider.Label != tc.label {
+			t.Fatalf("answers %q -> %+v", tc.answers, provider)
+		}
 	}
 }

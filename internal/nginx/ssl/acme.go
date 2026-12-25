@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,6 +33,61 @@ var (
 	acmeArchiveURL = "https://github.com/acmesh-official/acme.sh/archive/refs/heads/master.tar.gz"
 	acmeHTTPClient = &http.Client{Timeout: 2 * time.Minute}
 )
+
+// DefaultProvider is the ACME CA used when no explicit provider is chosen.
+const DefaultProvider = "letsencrypt"
+
+// Provider describes an ACME certificate authority supported by acme.sh.
+type Provider struct {
+	Name  string
+	Label string
+	Hint  string
+}
+
+var acmeProviders = []Provider{
+	{"letsencrypt", "Let's Encrypt", "免费 DV 证书，默认提供商，支持 HTTP / DNS 验证"},
+	{"zerossl", "ZeroSSL", "免费 DV 证书，acme.sh 会按账户邮箱注册"},
+	{"google", "Google Trust Services", "Google 公共 ACME CA，部分场景需要 EAB 凭据"},
+	{"buypass", "Buypass", "Buypass Go SSL 免费证书"},
+	{"sslcom", "SSL.com", "SSL.com DV 证书，部分场景需要 EAB 凭据"},
+}
+
+// Providers returns the built-in certificate providers in display order.
+func Providers() []Provider {
+	return append([]Provider(nil), acmeProviders...)
+}
+
+// ResolveProvider validates a provider short name or custom ACME directory URL.
+func ResolveProvider(value string) (Provider, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		value = DefaultProvider
+	}
+	if strings.EqualFold(value, "ssl.com") {
+		value = "sslcom"
+	}
+	for _, provider := range acmeProviders {
+		if strings.EqualFold(provider.Name, value) {
+			return provider, nil
+		}
+	}
+	u, err := url.Parse(value)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return Provider{}, fmt.Errorf("不支持的证书提供商：%s", value)
+	}
+	return Provider{Name: value, Label: value, Hint: "自定义 ACME 服务器"}, nil
+}
+
+// ProviderLabel returns a human-readable name for a stored provider value.
+func ProviderLabel(value string) string {
+	if value == "" {
+		return ""
+	}
+	if provider, err := ResolveProvider(value); err == nil {
+		return provider.Label
+	}
+	return value
+}
 
 func AcmeBinary() (string, error) {
 	candidates := []string{filepath.Join(AcmeHome, "acme.sh"), "acme.sh", "/root/.acme.sh/acme.sh"}
@@ -276,13 +332,24 @@ exit 0
 	return hook, nil
 }
 
+// Issue requests a certificate from the default provider (Let's Encrypt).
 func Issue(domainName, method, zone, token, email string) error {
+	return IssueWithProvider(domainName, method, zone, token, email, DefaultProvider)
+}
+
+// IssueWithProvider requests a certificate from the selected ACME provider.
+// provider may be a built-in short name or an ACME directory URL.
+func IssueWithProvider(domainName, method, zone, token, email, provider string) error {
+	selected, err := ResolveProvider(provider)
+	if err != nil {
+		return err
+	}
 	domainName = strings.ToLower(strings.TrimSpace(domainName))
 	if !common.Domain(strings.TrimPrefix(domainName, "*.")) {
 		return fmt.Errorf("域名无效")
 	}
 	base := strings.TrimPrefix(domainName, "*.")
-	args := []string{"--issue", "--server", "letsencrypt", "--keylength", "ec-256", "-d", domainName}
+	args := []string{"--issue", "--server", selected.Name, "--keylength", "ec-256", "-d", domainName}
 	var env []string
 	switch method {
 	case "http":
@@ -348,7 +415,7 @@ func Issue(domainName, method, zone, token, email string) error {
 	if err := common.ValidateCertData(domainName, certData, keyData); err != nil {
 		return fmt.Errorf("已签发证书校验失败：%w", err)
 	}
-	if err := WriteMeta(Certificate{Domain: domainName, Source: "acme", Cert: CertPath(domainName), Key: KeyPath(domainName)}); err != nil {
+	if err := WriteMeta(Certificate{Domain: domainName, Source: "acme", Provider: selected.Name, Cert: CertPath(domainName), Key: KeyPath(domainName)}); err != nil {
 		return err
 	}
 	if err := EnableRenewal(); err != nil {
