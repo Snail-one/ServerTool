@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"snail_tool/internal/storage"
@@ -112,9 +113,49 @@ func systemMenuGroups(installed bool) []menuGroup {
 		return []menuGroup{{items: []string{"安装"}}}
 	}
 	return []menuGroup{
-		{title: "站点与服务", items: []string{"更新", "站点管理", "服务管理"}},
+		{title: "站点与服务", items: []string{"站点管理", "服务管理"}},
 		{title: "配置与维护", items: []string{"全局配置", "检查配置", "查看日志", "备份与恢复"}},
 		{title: "网络转发", items: []string{"TCP / UDP 转发"}},
+	}
+}
+
+func (c console) chooseSystemMenu(installed bool) (int, error) {
+	groups := systemMenuGroups(installed)
+	total := 0
+	for index, group := range groups {
+		if index > 0 {
+			fmt.Println()
+		}
+		if group.title != "" {
+			ui.MenuSection(group.title)
+		}
+		for _, item := range group.items {
+			total++
+			ui.MenuOption(strconv.Itoa(total), item)
+		}
+	}
+	if installed {
+		fmt.Println()
+		ui.MenuSection("快捷操作")
+		ui.MenuShortcutHint("u", "更新", "")
+	}
+	ui.MenuExit("0/q", "返回")
+	for {
+		raw, err := c.v.Ask("请选择：")
+		if err != nil {
+			return 0, err
+		}
+		if ui.IsReturnChoice(raw) {
+			return 0, ui.ErrReturnToMenu
+		}
+		choice := strings.ToLower(strings.TrimSpace(raw))
+		if installed && choice == "u" {
+			return -1, nil
+		}
+		if number, err := strconv.Atoi(choice); err == nil && number >= 1 && number <= total {
+			return number - 1, nil
+		}
+		ui.InvalidChoice()
 	}
 }
 
@@ -133,7 +174,7 @@ func systemRun(v *ui.UI, m manager) error {
 		installed := platform.CommandExists("nginx")
 		ui.PrintInfoCard("系统 Nginx", systemFields(m, installed)...)
 		fmt.Println()
-		i, e := c.pickGroups(systemMenuGroups(installed))
+		i, e := c.chooseSystemMenu(installed)
 		if e != nil {
 			return e
 		}
@@ -141,22 +182,23 @@ func systemRun(v *ui.UI, m manager) error {
 			if !installed {
 				return c.install()
 			}
+			if i == -1 {
+				return c.install()
+			}
 			switch i {
 			case 0:
-				return c.install()
-			case 1:
 				return c.sites()
-			case 2:
+			case 1:
 				return c.service()
-			case 3:
+			case 2:
 				return c.global()
-			case 4:
+			case 3:
 				return c.checkConfig(m)
-			case 5:
+			case 4:
 				return c.logs()
-			case 6:
+			case 5:
 				return c.backups("")
-			case 7:
+			case 6:
 				return c.configure(file{}, site{Kind: "tcp"})
 			}
 			return nil

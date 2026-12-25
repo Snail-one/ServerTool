@@ -66,6 +66,19 @@ func sslManagement(v *ui.UI) error {
 		cronInstalled := cronAvailable()
 		ui.PrintInfoCard("SSL 证书管理", sslInfoFields(certs, enabled, cronExists, cronInstalled)...)
 		fmt.Println()
+		ui.MenuSection("证书列表")
+		if len(certs) == 0 {
+			fmt.Println("  暂无证书")
+		} else {
+			for index, cert := range certs {
+				source := "acme.sh"
+				if cert.Source == "imported" {
+					source = "导入"
+				}
+				fmt.Printf("  %d. %s  %s  %s\n", index+1, cert.Domain, source, common.Expiry(cert.Cert))
+			}
+		}
+		fmt.Println()
 		ui.MenuSection("证书操作")
 		ui.MenuOption("1", "申请 acme.sh 证书")
 		ui.MenuOption("2", "导入已有证书")
@@ -163,28 +176,13 @@ func sslInfoFields(certs []ssl.Certificate, renewalEnabled, cronExists, cronInst
 		cronStatus = "未安装"
 		cronDetail = "按 c 安装 cron 自动续签依赖"
 	}
-	fields := []ui.CardField{
+	return []ui.CardField{
 		{Label: "证书数量", Value: fmt.Sprintf("%d 张", len(certs))},
 		{Label: "acme.sh", Value: acmeStatus, Detail: acmeDetail},
 		{Label: "自动续签", Value: renewal, Detail: renewalDetail},
 		{Label: "cron", Value: cronStatus, Detail: cronDetail},
 		{Label: "证书目录", Value: ssl.Root},
 	}
-	if len(certs) == 0 {
-		fields = append(fields, ui.CardField{Label: "证书", Value: "暂无证书"})
-		return fields
-	}
-	for _, cert := range certs {
-		source := "acme.sh"
-		if cert.Source == "imported" {
-			source = "导入"
-		}
-		fields = append(fields, ui.CardField{
-			Label: cert.Domain,
-			Value: source + " · " + common.Expiry(cert.Cert),
-		})
-	}
-	return fields
 }
 
 func installAcme(v *ui.UI) error {
@@ -308,6 +306,17 @@ func issueCertificate(v *ui.UI) error {
 
 func importCertificate(v *ui.UI) error {
 	ui.StartPage("Nginx", "SSL 证书管理", "导入已有证书")
+	certs, err := ssl.List()
+	if err != nil {
+		return err
+	}
+	ui.PrintInfoCard("导入已有证书",
+		ui.CardField{Label: "证书库", Value: ssl.Root, Detail: "导入后统一供系统 Nginx 和容器 Nginx 使用"},
+		ui.CardField{Label: "已有证书", Value: fmt.Sprintf("%d 张", len(certs))},
+		ui.CardField{Label: "校验", Value: "证书链与私钥匹配且证书包含所填域名"},
+		ui.CardField{Label: "续签", Value: "导入证书不参与 acme.sh 自动续签"},
+	)
+	fmt.Println()
 	domainName, certSource, keySource := "", "", ""
 	steps := []ui.PromptStep{
 		{Run: func() error {

@@ -15,7 +15,7 @@ func TestSSLInfoFieldsShowAcmeAndRenewalStatus(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 
 	fields := sslInfoFields(nil, false, false, false)
-	if len(fields) < 6 || fields[0].Label != "证书数量" || fields[0].Value != "0 张" {
+	if len(fields) != 5 || fields[0].Label != "证书数量" || fields[0].Value != "0 张" {
 		t.Fatalf("unexpected fields: %+v", fields)
 	}
 	if fields[1].Label != "acme.sh" || fields[1].Value != "未安装" || fields[1].Detail != "按 i 从官方仓库安装" {
