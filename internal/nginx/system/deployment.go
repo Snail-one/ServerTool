@@ -1,4 +1,4 @@
-package nginx
+package system
 
 import (
 	"crypto/tls"
@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 
+	"snail_tool/internal/nginx/common"
 	"snail_tool/internal/storage"
 )
 
@@ -59,15 +60,15 @@ func (c console) deploymentPrompt(name string) (deployment, error) {
 	if e != nil {
 		return deployment{}, e
 	}
-	f := form{v: c.v}
+	f := common.Form{V: c.v}
 	d := prev
-	d.Cert = f.ask("证书链部署路径（绝对文件路径）", prev.Cert)
+	d.Cert = f.Ask("证书链部署路径（绝对文件路径）", prev.Cert)
 	if filepath.Dir(d.Cert) != filepath.Dir(prev.Cert) && filepath.Dir(prev.Key) == filepath.Dir(prev.Cert) {
 		d.Key = filepath.Join(filepath.Dir(d.Cert), filepath.Base(prev.Key))
 	}
-	d.Key = f.ask("私钥部署路径（绝对文件路径）", d.Key)
-	if f.err != nil {
-		return deployment{}, f.err
+	d.Key = f.Ask("私钥部署路径（绝对文件路径）", d.Key)
+	if f.Err != nil {
+		return deployment{}, f.Err
 	}
 	if e = c.validatePaths(d); e != nil {
 		return deployment{}, e

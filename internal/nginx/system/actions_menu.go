@@ -1,4 +1,4 @@
-package nginx
+package system
 
 import (
 	"errors"
@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"snail_tool/internal/nginx/common"
 	"snail_tool/internal/storage"
 	"snail_tool/internal/ui"
 )
@@ -197,10 +198,10 @@ func (c console) addActions() ([]certAction, error) {
 		if kind == "command" {
 			prompt = "输入受信任的单行 shell 命令（root 执行，请勿填写密钥）"
 		}
-		f := form{v: c.v}
-		a := certAction{kind, f.ask(prompt, "")}
-		if f.err != nil {
-			return nil, f.err
+		f := common.Form{V: c.v}
+		a := certAction{kind, f.Ask(prompt, "")}
+		if f.Err != nil {
+			return nil, f.Err
 		}
 		if _, e := a.command(); e != nil {
 			return nil, e

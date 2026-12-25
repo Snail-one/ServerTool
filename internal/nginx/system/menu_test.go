@@ -1,4 +1,4 @@
-package nginx
+package system
 
 import (
 	"errors"
@@ -82,129 +82,6 @@ func TestSystemFieldsShowsNotInstalledPanel(t *testing.T) {
 	}
 }
 
-func TestContainerNginxDetectedInInfoPanel(t *testing.T) {
-	bin := t.TempDir()
-	script := "#!/bin/sh\nprintf '%s\\n' 'abc|web|nginx:1.27|nginx -g daemon off;' 'def|app|myapp|node server.js'\n"
-	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin)
-	containers := nginxContainers()
-	if len(containers) != 1 || containers[0].engine != "docker" || containers[0].name != "web" || containers[0].image != "nginx:1.27" {
-		t.Fatalf("unexpected containers: %+v", containers)
-	}
-	fields := modeFields(false, containers)
-	if len(fields) != 2 || fields[0].Label != "System Nginx" || fields[0].Value != "未安装" || fields[1].Label != "Container Nginx" || fields[1].Value != "运行中" || !strings.Contains(fields[1].Detail, "Docker · web · nginx:1.27") {
-		t.Fatalf("unexpected mode panel: %+v", fields)
-	}
-}
-
-func TestInstallNginxContainerRunsPullAndRun(t *testing.T) {
-	bin := t.TempDir()
-	trace := filepath.Join(t.TempDir(), "trace")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$TRACE\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin)
-	t.Setenv("TRACE", trace)
-	root := filepath.Join(t.TempDir(), "nginx")
-	previousRoot := containerDataRoot
-	containerDataRoot = root
-	t.Cleanup(func() { containerDataRoot = previousRoot })
-	c := console{v: scripted(t, "\n\n\n\ny\n")}
-	if err := c.installContainer(); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(trace)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"compose pull\n", "compose up -d\n"} {
-		if !strings.Contains(string(data), want) {
-			t.Fatalf("trace missing %q: %q", want, string(data))
-		}
-	}
-	composeBytes, err := os.ReadFile(filepath.Join(root, "docker-compose.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	compose := string(composeBytes)
-	for _, want := range []string{
-		"image: nginx:latest",
-		"container_name: nginx",
-		"ports:\n      - \"80:80\"\n      - \"443:443\"",
-		"./conf.d:/etc/nginx/conf.d",
-		"./html:/usr/share/nginx/html",
-		"./certs:/etc/nginx/certs",
-	} {
-		if !strings.Contains(compose, want) {
-			t.Fatalf("compose file missing %q:\n%s", want, compose)
-		}
-	}
-	for _, file := range []string{filepath.Join(root, "conf.d", "default.conf"), filepath.Join(root, "html", "index.html")} {
-		if _, err := os.Stat(file); err != nil {
-			t.Fatalf("missing initialized file %s: %v", file, err)
-		}
-	}
-}
-
-func TestContainerMenuRendersCategories(t *testing.T) {
-	t.Setenv("NO_COLOR", "1")
-	c := console{v: scripted(t, "q\n")}
-	output, err := os.CreateTemp(t.TempDir(), "nginx-container-menu-output")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer output.Close()
-	previous := os.Stdout
-	os.Stdout = output
-	_, err = c.pickGroups(containerMenuGroups())
-	os.Stdout = previous
-	if !errors.Is(err, ui.ErrReturnToMenu) {
-		t.Fatalf("pickGroups error = %v", err)
-	}
-	data, err := os.ReadFile(output.Name())
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(data)
-	for _, want := range []string{
-		"配置与检查\n\n  1   查看完整配置\n  2   测试配置\n  3   测试并重载\n  4   SSL 证书管理",
-		"日志与信息\n\n  5   查看容器日志\n  6   查看配置挂载路径",
-		"容器操作\n\n  7   重启容器\n  8   切换容器\n  9   卸载容器",
-	} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("container menu missing %q in:\n%s", want, text)
-		}
-	}
-}
-
-func TestContainerSiteRenderAndDecode(t *testing.T) {
-	for _, site := range []containerSite{
-		{Domain: "app.example.org"},
-		{Domain: "app.example.org", Target: "3000"},
-	} {
-		text, err := site.render()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(text, "listen 443 ssl;") || !strings.Contains(text, "ssl_certificate /etc/nginx/certs/app.example.org/fullchain.pem;") {
-			t.Fatalf("unexpected HTTPS config:\n%s", text)
-		}
-		if site.Target == "" && !strings.Contains(text, "root /usr/share/nginx/html;") {
-			t.Fatalf("static config missing root:\n%s", text)
-		}
-		if site.Target != "" && !strings.Contains(text, "proxy_pass http://127.0.0.1:3000;") {
-			t.Fatalf("proxy config missing target:\n%s", text)
-		}
-		decoded, ok := decodeContainerSite(text)
-		if !ok || decoded != site {
-			t.Fatalf("decode = %+v, %t", decoded, ok)
-		}
-	}
-}
-
 func TestCreateProxyForm(t *testing.T) {
 	for _, answer := range []string{"n", "y", "q"} {
 		m := fixture(t)
@@ -225,29 +102,6 @@ func TestCreateProxyForm(t *testing.T) {
 			if _, e := os.Stat(m.dir("http")); !os.IsNotExist(e) {
 				t.Fatal("cancel created directory")
 			}
-		}
-	}
-}
-func TestContainerPort(t *testing.T) {
-	bin := t.TempDir()
-	for _, engine := range []string{"docker", "podman"} {
-		if e := os.WriteFile(filepath.Join(bin, engine), []byte(`#!/bin/sh
-case "$1" in
-ps) echo 'abc123 myapp image' ;;
-port) echo '80/udp -> 0.0.0.0:3000'
-      echo '80/tcp -> 0.0.0.0:4000'
-      echo '80/tcp -> [::]:4000' ;;
-*) exit 1 ;;
-esac
-`), 0700); e != nil {
-			t.Fatal(e)
-		}
-	}
-	t.Setenv("PATH", bin)
-	for choice, want := range map[string]string{"1": "127.0.0.1:4000", "2": "[::1]:4000"} {
-		c := console{fixture(t), scripted(t, choice+"\n1\n"+choice+"\n")}
-		if got, e := c.published(); e != nil || got != want {
-			t.Fatal(got, e)
 		}
 	}
 }

@@ -1,8 +1,6 @@
-package nginx
+package container
 
 import (
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -11,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"snail_tool/internal/nginx/common"
 	"snail_tool/internal/storage"
 	"snail_tool/internal/system"
 	"snail_tool/internal/ui"
@@ -35,7 +34,7 @@ func containerConfPath(domainName string) string {
 
 func (s containerSite) render() (string, error) {
 	name := strings.ToLower(strings.TrimSpace(s.Domain))
-	if !domain(strings.TrimPrefix(name, "*.")) {
+	if !common.Domain(strings.TrimPrefix(name, "*.")) {
 		return "", fmt.Errorf("域名无效")
 	}
 	safe := strings.ReplaceAll(name, "*.", "_wildcard.")
@@ -51,7 +50,7 @@ func (s containerSite) render() (string, error) {
         try_files $uri $uri/ =404;
     }`
 	} else {
-		target, err := normalize(s.Target)
+		target, err := common.Normalize(s.Target)
 		if err != nil {
 			return "", err
 		}
@@ -112,31 +111,19 @@ func containerSiteConfigs() ([]containerSite, []string, error) {
 	var sites []containerSite
 	var sitePaths []string
 	for _, path := range paths {
-		f, err := read(path)
+		data, exists, err := storage.ReadRegularFile(path)
 		if err != nil {
 			return nil, nil, err
 		}
-		if !f.Exists {
+		if !exists {
 			continue
 		}
-		if site, ok := decodeContainerSite(f.Text); ok {
+		if site, ok := decodeContainerSite(string(data)); ok {
 			sites = append(sites, site)
 			sitePaths = append(sitePaths, path)
 		}
 	}
 	return sites, sitePaths, nil
-}
-
-func validateContainerCertData(name string, certPEM, keyPEM []byte) error {
-	pair, err := tls.X509KeyPair(certPEM, keyPEM)
-	if err != nil {
-		return err
-	}
-	leaf, err := x509.ParseCertificate(pair.Certificate[0])
-	if err != nil {
-		return err
-	}
-	return leaf.VerifyHostname(strings.Replace(name, "*.", "snail-check.", 1))
 }
 
 func ensureContainerCompose443() error {
@@ -168,7 +155,7 @@ func (c console) containerCertificates(container nginxContainer) error {
 				if site.Target != "" {
 					target = "代理 " + site.Target
 				}
-				fmt.Printf("  %s  %s  %s\n", site.Domain, target, expiry(filepath.Join(containerCertDir(site.Domain), "fullchain.pem")))
+				fmt.Printf("  %s  %s  %s\n", site.Domain, target, common.Expiry(filepath.Join(containerCertDir(site.Domain), "fullchain.pem")))
 			}
 		}
 		fmt.Println()
@@ -202,17 +189,17 @@ func (c console) configureContainerHTTPS(container nginxContainer) error {
 	if err := ensureContainerCompose443(); err != nil {
 		return err
 	}
-	f := &form{v: c.v}
-	name := strings.ToLower(strings.TrimSpace(f.ask("域名", "")))
-	if f.err != nil {
-		return f.err
+	f := common.Form{V: c.v}
+	name := strings.ToLower(strings.TrimSpace(f.Ask("域名", "")))
+	if f.Err != nil {
+		return f.Err
 	}
-	if !domain(strings.TrimPrefix(name, "*.")) {
+	if !common.Domain(strings.TrimPrefix(name, "*.")) {
 		return fmt.Errorf("域名无效")
 	}
-	target := strings.TrimSpace(f.ask("反向代理目标（端口 / URL / 输入 d 选择容器 / 留空使用静态首页）", ""))
-	if f.err != nil {
-		return f.err
+	target := strings.TrimSpace(f.Ask("反向代理目标（端口 / URL / 输入 d 选择容器 / 留空使用静态首页）", ""))
+	if f.Err != nil {
+		return f.Err
 	}
 	if target == "d" {
 		value, err := c.published()
@@ -222,7 +209,7 @@ func (c console) configureContainerHTTPS(container nginxContainer) error {
 		target = value
 	}
 	if target != "" {
-		if _, err := normalize(target); err != nil {
+		if _, err := common.Normalize(target); err != nil {
 			return err
 		}
 	}
@@ -240,10 +227,10 @@ func (c console) configureContainerHTTPS(container nginxContainer) error {
 	} else if exists {
 		defaultKey = destKey
 	}
-	certSource := strings.TrimSpace(f.ask("证书链文件路径（宿主机绝对路径）", defaultCert))
-	keySource := strings.TrimSpace(f.ask("私钥文件路径（宿主机绝对路径）", defaultKey))
-	if f.err != nil {
-		return f.err
+	certSource := strings.TrimSpace(f.Ask("证书链文件路径（宿主机绝对路径）", defaultCert))
+	keySource := strings.TrimSpace(f.Ask("私钥文件路径（宿主机绝对路径）", defaultKey))
+	if f.Err != nil {
+		return f.Err
 	}
 	if certSource == "" || keySource == "" {
 		return fmt.Errorf("请填写证书链和私钥路径")
@@ -262,7 +249,7 @@ func (c console) configureContainerHTTPS(container nginxContainer) error {
 	if !exists {
 		return fmt.Errorf("私钥文件不存在：%s", keySource)
 	}
-	if err := validateContainerCertData(name, certData, keyData); err != nil {
+	if err := common.ValidateCertData(name, certData, keyData); err != nil {
 		return fmt.Errorf("证书与私钥不匹配或域名不符：%w", err)
 	}
 	site := containerSite{Domain: name, Target: target}

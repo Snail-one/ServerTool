@@ -1,9 +1,7 @@
-package nginx
+package system
 
 import (
-	"crypto/x509"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
@@ -11,35 +9,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"time"
 
+	"snail_tool/internal/nginx/common"
 	"snail_tool/internal/storage"
 	"snail_tool/internal/ui"
 )
 
-func expiry(path string) string {
-	b, e := os.ReadFile(path)
-	if e != nil {
-		return e.Error()
-	}
-	p, _ := pem.Decode(b)
-	if p == nil {
-		return "PEM 无效"
-	}
-	cert, e := x509.ParseCertificate(p.Bytes)
-	if e != nil {
-		return e.Error()
-	}
-	days := int(time.Until(cert.NotAfter).Hours() / 24)
-	state := "正常"
-	if days < 30 {
-		state = "即将到期"
-	}
-	if time.Now().After(cert.NotAfter) {
-		state = "已过期"
-	}
-	return fmt.Sprintf("%s  %s  剩余 %d 天", state, cert.NotAfter.Format("2006-01-02"), days)
-}
 func (c console) certificates() error {
 	ui.StartPage("Nginx", "System Nginx", "SSL 证书管理")
 	files, e := c.list()
@@ -217,10 +192,10 @@ func (c console) schedule(action int) error {
 }
 
 func (c console) removeCert(files []file) error {
-	f := form{v: c.v}
-	name := f.ask("acme.sh 主域名（泛域名保留 *.）", "")
-	if f.err != nil {
-		return f.err
+	f := common.Form{V: c.v}
+	name := f.Ask("acme.sh 主域名（泛域名保留 *.）", "")
+	if f.Err != nil {
+		return f.Err
 	}
 	if !domain(strings.TrimPrefix(name, "*.")) {
 		return fmt.Errorf("域名无效")
@@ -276,7 +251,7 @@ func (c console) issue(x file, s site) error {
 	if _, e = acmeBinary(); e != nil {
 		return e
 	}
-	f := form{v: c.v}
+	f := common.Form{V: c.v}
 	if i != 2 {
 		base := strings.TrimPrefix(s.Name, "*.")
 		args := []string{"--issue", "--server", "letsencrypt", "--keylength", "ec-256", "-d", s.Name}
@@ -287,9 +262,9 @@ func (c console) issue(x file, s site) error {
 			}
 			args = append(args, "--webroot", challengeRoot)
 		} else {
-			zone := f.ask("Cloudflare Zone ID", "")
-			if f.err != nil {
-				return f.err
+			zone := f.Ask("Cloudflare Zone ID", "")
+			if f.Err != nil {
+				return f.Err
 			}
 			if !regexp.MustCompile(`^[a-fA-F0-9]{32}$`).MatchString(zone) {
 				return fmt.Errorf("Zone ID 应为 32 位十六进制字符")
@@ -310,9 +285,9 @@ func (c console) issue(x file, s site) error {
 				args = append(args, "-d", base)
 			}
 		}
-		email := f.ask("Let's Encrypt 账户邮箱", "")
-		if f.err != nil {
-			return f.err
+		email := f.Ask("Let's Encrypt 账户邮箱", "")
+		if f.Err != nil {
+			return f.Err
 		}
 		if !regexp.MustCompile(`^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$`).MatchString(email) {
 			return fmt.Errorf("邮箱无效")
@@ -341,10 +316,10 @@ func (c console) issue(x file, s site) error {
 		return e
 	}
 	s.Cert, s.Key = d.Cert, d.Key
-	s.TLS = f.number("HTTPS 端口", 443)
-	s.Redirect = f.yes("强制 HTTPS 跳转", true)
-	if f.err != nil {
-		return f.err
+	s.TLS = f.Number("HTTPS 端口", 443)
+	s.Redirect = f.Yes("强制 HTTPS 跳转", true)
+	if f.Err != nil {
+		return f.Err
 	}
 	text, e := s.render()
 	if e != nil {

@@ -1,4 +1,4 @@
-package nginx
+package system
 
 import (
 	"context"
@@ -13,8 +13,7 @@ import (
 	"time"
 
 	"snail_tool/internal/storage"
-	"snail_tool/internal/system"
-	"snail_tool/internal/ui"
+	platform "snail_tool/internal/system"
 )
 
 func output(cmd string, args ...string) (string, error) {
@@ -28,22 +27,9 @@ func output(cmd string, args ...string) (string, error) {
 	return out, nil
 }
 func active() bool { _, err := output("systemctl", "is-active", "--quiet", "nginx"); return err == nil }
-func Badge() string {
-	installed := system.CommandExists("nginx")
-	if installed && active() {
-		return ui.Badge("运行中", true)
-	}
-	if len(nginxContainers()) > 0 {
-		return ui.Badge("容器运行中", true)
-	}
-	if installed {
-		return ui.Badge("已安装", false)
-	}
-	return ui.InstallationBadge(false)
-}
 func detect() (manager, error) {
 	m := manager{cronPath: "/etc/cron.d/snail-nginx-acme", main: "/etc/nginx/nginx.conf", store: storage.BackupStore{Root: storage.DataDir, Module: "nginx"}}
-	if system.CommandExists("nginx") {
+	if platform.CommandExists("nginx") {
 		v, err := output("nginx", "-V")
 		if err != nil {
 			return m, err
@@ -217,7 +203,7 @@ func (m manager) list() ([]file, error) {
 }
 
 // Disconnect only intact tool-owned include blocks. Keep data and manual edits.
-func Cleanup(_ *system.Account) error {
+func Cleanup(_ *platform.Account) error {
 	m, e := detect()
 	if e != nil {
 		return e

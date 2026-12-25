@@ -1,4 +1,4 @@
-package nginx
+package system
 
 import (
 	"crypto/sha256"
@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"net/url"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -24,43 +22,8 @@ type site struct {
 	Routes, Headers, Allow, Auth          string
 }
 
-var (
-	domainRE = regexp.MustCompile(`^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
-	pathRE   = regexp.MustCompile(`^/[a-zA-Z0-9_./@+-]+$`)
-	headerRE = regexp.MustCompile(`^[A-Za-z0-9-]+=[a-zA-Z0-9_./:@+ -]+$`)
-)
+var headerRE = regexp.MustCompile(`^[A-Za-z0-9-]+=[a-zA-Z0-9_./:@+ -]+$`)
 
-func domain(s string) bool { return len(s) <= 200 && domainRE.MatchString(s) }
-func pathOK(s string) bool { return pathRE.MatchString(s) && filepath.Clean(s) == s && s != "/" }
-func port(n int) bool      { return n > 0 && n <= 65535 }
-func normalize(raw string) (string, error) {
-	if n, e := strconv.Atoi(raw); e == nil {
-		if !port(n) {
-			return "", fmt.Errorf("代理端口无效：%s", raw)
-		}
-		raw = fmt.Sprintf("127.0.0.1:%d", n)
-	}
-	if !strings.Contains(raw, "://") {
-		raw = "http://" + raw
-	}
-	u, e := url.Parse(raw)
-	if e != nil || (u.Scheme != "http" && u.Scheme != "https") || raw != u.Scheme+"://"+u.Host || (!domain(u.Hostname()) && net.ParseIP(u.Hostname()) == nil) || strings.HasSuffix(raw, ":") {
-		return "", fmt.Errorf("代理目标无效，请使用主机和端口：%q", raw)
-	}
-	if p := u.Port(); p != "" {
-		n, _ := strconv.Atoi(p)
-		if !port(n) {
-			return "", fmt.Errorf("端口无效：%s", p)
-		}
-	}
-	return raw, nil
-}
-func split(s string) []string {
-	if s == "" {
-		return nil
-	}
-	return strings.Split(s, ",")
-}
 func (s site) stream() bool { return s.Kind == "tcp" || s.Kind == "udp" }
 func (s site) render() (string, error) {
 	if !domain(strings.TrimPrefix(s.Name, "*.")) || !port(s.Port) || s.Timeout < 1 || s.Timeout > 86400 || s.Size < 0 || s.Rate < 0 || s.Cache < 0 {

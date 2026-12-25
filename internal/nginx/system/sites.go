@@ -1,4 +1,4 @@
-package nginx
+package system
 
 import (
 	"fmt"
@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	"snail_tool/internal/nginx/common"
+	nginxcontainer "snail_tool/internal/nginx/container"
 	"snail_tool/internal/ui"
 )
 
@@ -24,7 +26,7 @@ func (c console) configure(old file, s site) error {
 		}
 	}
 	ui.StartPage("Nginx", "System Nginx", title)
-	f := form{v: c.v}
+	f := common.Form{V: c.v}
 	fmt.Println("留空保留默认值，- 清空可选项，0/q 取消")
 	if !old.Exists {
 		s.Port = 80
@@ -37,36 +39,36 @@ func (c console) configure(old file, s site) error {
 	group := "http"
 	if s.stream() {
 		group = "stream"
-		s.Name = f.ask("规则名称", s.Name)
-		s.Kind = f.ask("协议 tcp / udp", s.Kind)
-		if f.err != nil {
-			return f.err
+		s.Name = f.Ask("规则名称", s.Name)
+		s.Kind = f.Ask("协议 tcp / udp", s.Kind)
+		if f.Err != nil {
+			return f.Err
 		}
 		if !s.stream() {
 			return fmt.Errorf("协议无效")
 		}
-		s.Port = f.number("监听端口", s.Port)
-		s.Target = f.ask("目标 host:port", s.Target)
-		s.Timeout = f.number("会话超时（秒）", s.Timeout)
+		s.Port = f.Number("监听端口", s.Port)
+		s.Target = f.Ask("目标 host:port", s.Target)
+		s.Timeout = f.Number("会话超时（秒）", s.Timeout)
 	} else {
-		s.Name = strings.ToLower(f.ask("域名", s.Name))
+		s.Name = strings.ToLower(f.Ask("域名", s.Name))
 		if s.Kind == "proxy" {
-			s.Target = f.ask("代理目标（端口 / URL / 多目标用 | 分隔 / 输入 d 选择容器）", s.Target)
-			if f.err != nil {
-				return f.err
+			s.Target = f.Ask("代理目标（端口 / URL / 多目标用 | 分隔 / 输入 d 选择容器）", s.Target)
+			if f.Err != nil {
+				return f.Err
 			}
 			if s.Target == "d" {
-				target, e := c.published()
+				target, e := nginxcontainer.Published(c.v)
 				if e != nil {
 					return e
 				}
 				s.Target = target
 			}
-			s.Socket = f.yes("启用 WebSocket", s.Socket)
+			s.Socket = f.Yes("启用 WebSocket", s.Socket)
 		} else {
-			s.Kind = f.ask("类型 static 普通 / spa 单页 / index 公开目录", s.Kind)
-			if f.err != nil {
-				return f.err
+			s.Kind = f.Ask("类型 static 普通 / spa 单页 / index 公开目录", s.Kind)
+			if f.Err != nil {
+				return f.Err
 			}
 			if s.Kind != "static" && s.Kind != "spa" && s.Kind != "index" {
 				return fmt.Errorf("静态类型无效")
@@ -74,9 +76,9 @@ func (c console) configure(old file, s site) error {
 			if s.Target == "" {
 				s.Target = "/var/www/" + s.Name
 			}
-			s.Target = f.ask("网站目录（需已存在）", s.Target)
-			if f.err != nil {
-				return f.err
+			s.Target = f.Ask("网站目录（需已存在）", s.Target)
+			if f.Err != nil {
+				return f.Err
 			}
 			if info, e := os.Stat(s.Target); e != nil || !info.IsDir() {
 				return fmt.Errorf("网站目录不存在")
@@ -87,8 +89,8 @@ func (c console) configure(old file, s site) error {
 				}
 			}
 		}
-		s.Port = f.number("HTTP 端口", s.Port)
-		if f.yes("使用已有 HTTPS 证书（新证书可在创建后申请）", s.Cert != "") {
+		s.Port = f.Number("HTTP 端口", s.Port)
+		if f.Yes("使用已有 HTTPS 证书（新证书可在创建后申请）", s.Cert != "") {
 			if s.Cert == "" {
 				d, err := c.deploymentFor(s.Name)
 				if err != nil {
@@ -96,38 +98,38 @@ func (c console) configure(old file, s site) error {
 				}
 				s.Cert, s.Key = d.Cert, d.Key
 			}
-			s.Cert = f.ask("证书链绝对路径", s.Cert)
-			s.Key = f.ask("私钥绝对路径", s.Key)
-			if f.err != nil {
-				return f.err
+			s.Cert = f.Ask("证书链绝对路径", s.Cert)
+			s.Key = f.Ask("私钥绝对路径", s.Key)
+			if f.Err != nil {
+				return f.Err
 			}
 			if s.Cert == "" || s.Key == "" {
 				return fmt.Errorf("请填写证书和私钥路径")
 			}
-			s.TLS = f.number("HTTPS 端口", s.TLS)
-			s.Redirect = f.yes("强制跳转 HTTPS", !old.Exists || s.Redirect)
+			s.TLS = f.Number("HTTPS 端口", s.TLS)
+			s.Redirect = f.Yes("强制跳转 HTTPS", !old.Exists || s.Redirect)
 		} else {
 			s.Cert = ""
 			s.Key = ""
 			s.Redirect = false
 		}
-		if f.yes("编辑高级参数", false) {
-			s.Size = f.number("请求体上限 MB", s.Size)
-			s.Rate = f.number("限流 次/秒（- 关闭）", s.Rate)
-			s.Allow = f.ask("允许的 IP / CIDR（逗号分隔，其他来源拒绝）", s.Allow)
-			s.Auth = f.ask("Basic Auth 的 htpasswd 文件路径", s.Auth)
+		if f.Yes("编辑高级参数", false) {
+			s.Size = f.Number("请求体上限 MB", s.Size)
+			s.Rate = f.Number("限流 次/秒（- 关闭）", s.Rate)
+			s.Allow = f.Ask("允许的 IP / CIDR（逗号分隔，其他来源拒绝）", s.Allow)
+			s.Auth = f.Ask("Basic Auth 的 htpasswd 文件路径", s.Auth)
 			if s.Kind == "proxy" {
-				s.Timeout = f.number("连接及读取超时（秒）", s.Timeout)
-				s.Host = f.yes("保留请求 Host", s.Host)
-				s.Buffer = f.yes("启用代理缓冲", s.Buffer)
-				s.Headers = f.ask("自定义请求头（X-Name=value，逗号分隔）", s.Headers)
-				s.Routes = f.ask("额外路径（/api/=8080,/img/=9000，保留原 URI）", s.Routes)
-				s.Cache = f.number("公开响应缓存分钟数（- 关闭，仅适合公开内容）", s.Cache)
+				s.Timeout = f.Number("连接及读取超时（秒）", s.Timeout)
+				s.Host = f.Yes("保留请求 Host", s.Host)
+				s.Buffer = f.Yes("启用代理缓冲", s.Buffer)
+				s.Headers = f.Ask("自定义请求头（X-Name=value，逗号分隔）", s.Headers)
+				s.Routes = f.Ask("额外路径（/api/=8080,/img/=9000，保留原 URI）", s.Routes)
+				s.Cache = f.Number("公开响应缓存分钟数（- 关闭，仅适合公开内容）", s.Cache)
 			}
 		}
 	}
-	if f.err != nil {
-		return f.err
+	if f.Err != nil {
+		return f.Err
 	}
 	text, e := s.render()
 	if e != nil {

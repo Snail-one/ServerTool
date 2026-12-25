@@ -1,4 +1,4 @@
-package nginx
+package container
 
 import (
 	"fmt"
@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	composeupdate "snail_tool/internal/container/compose/update"
+	"snail_tool/internal/nginx/common"
 	"snail_tool/internal/storage"
 	"snail_tool/internal/system"
 	"snail_tool/internal/ui"
@@ -18,6 +19,9 @@ import (
 var containerDataRoot = filepath.Join(storage.DataDir, "nginx")
 
 var containerImageName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._/:@-]*$`)
+var containerName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
+
+func domain(s string) bool { return common.Domain(s) }
 
 const (
 	containerDefaultConfig = `server {
@@ -300,13 +304,13 @@ func (c console) installContainer() error {
 		}
 		engine = engines[index]
 	}
-	f := &form{v: c.v}
-	name := strings.TrimSpace(f.ask("容器名称", "nginx"))
-	image := strings.TrimSpace(f.ask("Nginx 镜像", "nginx:latest"))
-	port := f.number("宿主机 HTTP 端口", 80)
-	httpsRaw := strings.TrimSpace(f.ask("宿主机 HTTPS 端口（- 不映射）", "443"))
-	if f.err != nil {
-		return f.err
+	f := common.Form{V: c.v}
+	name := strings.TrimSpace(f.Ask("容器名称", "nginx"))
+	image := strings.TrimSpace(f.Ask("Nginx 镜像", "nginx:latest"))
+	port := f.Number("宿主机 HTTP 端口", 80)
+	httpsRaw := strings.TrimSpace(f.Ask("宿主机 HTTPS 端口（- 不映射）", "443"))
+	if f.Err != nil {
+		return f.Err
 	}
 	httpsPort := 0
 	if httpsRaw != "" {
@@ -435,6 +439,51 @@ func (c console) uninstallContainer(container nginxContainer) error {
 		fmt.Println("已保留数据目录：" + containerDataRoot)
 	}
 	return nil
+}
+
+func containerModeBadge(containers []nginxContainer) string {
+	if len(containers) == 0 {
+		return ui.SoftwareBadge("未运行", false)
+	}
+	return ui.SoftwareBadge(fmt.Sprintf("运行中 %d", len(containers)), true)
+}
+
+func Summary() (ui.CardField, string, bool) {
+	containers := nginxContainers()
+	field := ui.CardField{Label: "Container Nginx", Value: "未运行", Detail: "未检测到运行中的 Nginx 容器"}
+	if len(containers) > 0 {
+		field = containerField(containers)
+		field.Label = "Container Nginx"
+	}
+	return field, containerModeBadge(containers), len(containers) > 0
+}
+
+func Any() bool {
+	return len(nginxContainers()) > 0
+}
+
+func Run(v *ui.UI) error {
+	return containerRun(v)
+}
+
+func Published(view *ui.UI) (string, error) {
+	return console{v: view}.published()
+}
+
+func Uninstall(v *ui.UI) error {
+	containers := nginxContainers()
+	if len(containers) == 0 {
+		return fmt.Errorf("未检测到运行中的 Container Nginx")
+	}
+	c := console{v: v}
+	if len(containers) == 1 {
+		return c.uninstallContainer(containers[0])
+	}
+	picked, err := c.pickContainer(v, containers)
+	if err != nil {
+		return err
+	}
+	return c.uninstallContainer(picked)
 }
 
 func containerRun(v *ui.UI) error {

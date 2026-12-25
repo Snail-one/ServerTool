@@ -1,4 +1,4 @@
-package nginx
+package system
 
 import (
 	"fmt"
@@ -8,7 +8,8 @@ import (
 	"sort"
 	"strings"
 
-	"snail_tool/internal/system"
+	"snail_tool/internal/nginx/common"
+	platform "snail_tool/internal/system"
 	"snail_tool/internal/ui"
 )
 
@@ -69,10 +70,10 @@ func (c console) global() error {
 			}
 			old = main.Text[matches[0][4]:matches[0][5]]
 		}
-		f := form{v: c.v}
-		val := f.ask("设置 "+key+"（整数、auto、on/off 或带单位数值）", old)
-		if f.err != nil {
-			return f.err
+		f := common.Form{V: c.v}
+		val := f.Ask("设置 "+key+"（整数、auto、on/off 或带单位数值）", old)
+		if f.Err != nil {
+			return f.Err
 		}
 		if !regexp.MustCompile(`^(auto|on|off|[0-9]+[kKmMgGsh]?)$`).MatchString(val) {
 			return fmt.Errorf("参数格式无效")
@@ -85,7 +86,7 @@ func (c console) global() error {
 		}
 		return c.save([]change{main.set(next)})
 	case 4:
-		return system.Run("nginx", "-T", "-c", c.main)
+		return platform.Run("nginx", "-T", "-c", c.main)
 	case 5:
 		return c.backups(c.main)
 	case 6:
@@ -111,7 +112,7 @@ func (c console) logs() error {
 		return e
 	}
 	if i == len(paths) {
-		return system.Run("journalctl", "-u", "nginx", "-n", "100", "--no-pager")
+		return platform.Run("journalctl", "-u", "nginx", "-n", "100", "--no-pager")
 	}
 	var path string
 	if i < len(paths) {
