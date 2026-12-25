@@ -129,7 +129,7 @@ func sslMoreSettings(v *ui.UI) error {
 		if _, err := ssl.AcmeBinary(); err == nil {
 			acmeLabel = "更新 acme.sh"
 		}
-		ui.MenuOptionHint("3", acmeLabel, "从官方仓库安装或更新 acme.sh")
+		ui.MenuOptionHint("3", acmeLabel, "优先使用 git，无 git 时可回退源码归档")
 		if !cronInstalled {
 			ui.MenuOptionHint("4", "安装 cron 自动续签依赖", "安装 cron / crond 作为自动续签依赖")
 		}
@@ -251,10 +251,20 @@ func installAcme(v *ui.UI) error {
 	if _, err := ssl.AcmeBinary(); err == nil {
 		action = "更新"
 	}
-	if err := common.Confirm(v, fmt.Sprintf("从 acme.sh 官方仓库下载并%s到 %s 并配置独立账户 snail-acme？", action, ssl.AcmeHome)); err != nil {
-		return err
+	method := "git 仓库"
+	install := ssl.InstallAcme
+	if ssl.GitAvailable() {
+		if err := common.Confirm(v, fmt.Sprintf("使用 git 从 acme.sh 官方仓库%s到 %s 并配置独立账户 snail-acme？", action, ssl.AcmeHome)); err != nil {
+			return err
+		}
+	} else {
+		if err := common.Confirm(v, fmt.Sprintf("未找到 git，是否回退为下载官方源码归档并%s到 %s 并配置独立账户 snail-acme？", action, ssl.AcmeHome)); err != nil {
+			return err
+		}
+		method = "源码归档"
+		install = ssl.InstallAcmeFromArchive
 	}
-	if err := ssl.InstallAcme(); err != nil {
+	if err := install(); err != nil {
 		return err
 	}
 	path, err := ssl.AcmeBinary()
@@ -262,6 +272,7 @@ func installAcme(v *ui.UI) error {
 		return fmt.Errorf("安装后仍未找到 acme.sh: %w", err)
 	}
 	ui.PrintSuccessCard("acme.sh "+action+"完成",
+		ui.CardField{Label: "方式", Value: method},
 		ui.CardField{Label: "程序", Value: path},
 		ui.CardField{Label: "工作目录", Value: ssl.AcmeHome},
 	)
@@ -367,12 +378,6 @@ func pickDNSProvider(v *ui.UI) (ssl.DNSProvider, error) {
 			return ssl.DNSProvider{}, err
 		}
 		provider := providers[index]
-		ui.PrintInfoCard("已选择 DNS 提供商",
-			ui.CardField{Label: "提供商", Value: provider.Label},
-			ui.CardField{Label: "acme.sh 插件", Value: provider.Script},
-			ui.CardField{Label: "配置文档", Value: provider.Docs},
-		)
-		fmt.Println()
 		return provider, nil
 	}
 	return ssl.DNSProvider{}, ui.ErrReturnToMenu
@@ -425,6 +430,21 @@ func issueCertificate(v *ui.UI) error {
 			}
 			return err
 		}
+		ui.StartPage("Nginx", "SSL 证书管理", "申请 acme.sh 证书", "填写证书信息")
+		fields := []ui.CardField{
+			{Label: "证书提供商", Value: provider.Label},
+		}
+		if method == 1 {
+			fields = append(fields,
+				ui.CardField{Label: "验证方式", Value: "DNS API"},
+				ui.CardField{Label: "DNS 提供商", Value: dnsProvider.Label},
+				ui.CardField{Label: "acme.sh 插件", Value: dnsProvider.Script},
+			)
+		} else {
+			fields = append(fields, ui.CardField{Label: "验证方式", Value: "HTTP-01"})
+		}
+		ui.PrintInfoCard("申请信息", fields...)
+		fmt.Println()
 		domainName, email := "", defaultEmail
 		dnsValues := map[string]string{}
 		var steps []ui.PromptStep

@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -31,6 +32,9 @@ const (
 )
 
 var (
+	acmeRepoURL    = "https://github.com/acmesh-official/acme.sh.git"
+	acmeRepoBranch = "master"
+	acmeGitTimeout = 5 * time.Minute
 	acmeArchiveURL = "https://github.com/acmesh-official/acme.sh/archive/refs/heads/master.tar.gz"
 	acmeHTTPClient = &http.Client{Timeout: 2 * time.Minute}
 )
@@ -93,14 +97,77 @@ func ProviderLabel(value string) string {
 func AcmeBinary() (string, error) {
 	bin, err := exec.LookPath(filepath.Join(AcmeHome, "acme.sh"))
 	if err != nil {
-		return "", fmt.Errorf("请先在 Nginx → SSL 证书管理 → 更多配置 中按 u 安装 acme.sh")
+		return "", fmt.Errorf("请先在 Nginx → SSL 证书管理 → 更多配置 中安装 acme.sh")
 	}
 	return bin, nil
 }
 
-// InstallAcme downloads the official acme.sh repository into AcmeHome.
-// Existing account files and certificates in AcmeHome are preserved.
+func GitAvailable() bool {
+	_, err := exec.LookPath("git")
+	return err == nil
+}
+
+// InstallAcme clones or updates the official acme.sh repository into AcmeHome
+// with git. Existing account files and certificates in AcmeHome are preserved.
 func InstallAcme() error {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		return fmt.Errorf("未找到 git，请先安装 git 后再安装或更新 acme.sh")
+	}
+	release, err := tempguard.Use()
+	if err != nil {
+		return err
+	}
+	defer release()
+	if _, err := prepareWorker(); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), acmeGitTimeout)
+	defer cancel()
+	if err := runAcmeGit(ctx, git, "init", "-q"); err != nil {
+		return err
+	}
+	_ = runAcmeGit(ctx, git, "remote", "remove", "origin")
+	if err := runAcmeGit(ctx, git, "remote", "add", "origin", acmeRepoURL); err != nil {
+		return err
+	}
+	if err := runAcmeGit(ctx, git, "fetch", "--depth", "1", "origin", acmeRepoBranch); err != nil {
+		return err
+	}
+	if err := runAcmeGit(ctx, git, "checkout", "-q", "-f", "-B", acmeRepoBranch, "FETCH_HEAD"); err != nil {
+		return err
+	}
+	script := filepath.Join(AcmeHome, "acme.sh")
+	info, err := os.Lstat(script)
+	if err != nil || !info.Mode().IsRegular() {
+		return fmt.Errorf("acme.sh 仓库中未找到 acme.sh 脚本")
+	}
+	if err := os.Chmod(script, 0755); err != nil {
+		return fmt.Errorf("设置 acme.sh 文件权限失败：%w", err)
+	}
+	return nil
+}
+
+func runAcmeGit(ctx context.Context, git string, args ...string) error {
+	full := append([]string{"-C", AcmeHome, "-c", "core.hooksPath=/dev/null"}, args...)
+	cmd := exec.CommandContext(ctx, git, full...)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		return nil
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return fmt.Errorf("git %s 超时", args[0])
+	}
+	if msg := strings.TrimSpace(string(out)); msg != "" {
+		return fmt.Errorf("git %s 失败：%w：%s", args[0], err, msg)
+	}
+	return fmt.Errorf("git %s 失败：%w", args[0], err)
+}
+
+// InstallAcmeFromArchive downloads the official acme.sh source archive into
+// AcmeHome when git is unavailable. Existing account files remain intact.
+func InstallAcmeFromArchive() error {
 	release, err := tempguard.Use()
 	if err != nil {
 		return err
@@ -283,7 +350,6 @@ func copyAcmeEntry(source, target string) error {
 	if info.Mode().Perm()&0111 != 0 || filepath.Base(target) == "acme.sh" {
 		mode = 0755
 	}
-
 	return storage.AtomicWriteFile(target, data, storage.AtomicWriteOptions{Mode: mode, ForceMode: true})
 }
 

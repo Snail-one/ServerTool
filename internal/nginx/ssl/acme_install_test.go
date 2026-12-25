@@ -7,9 +7,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func testAcmeArchive(t *testing.T) []byte {
@@ -63,7 +65,7 @@ func testAcmeArchive(t *testing.T) []byte {
 	return buffer.Bytes()
 }
 
-func TestInstallAcmeDownloadsOfficialArchiveAndPreservesConfig(t *testing.T) {
+func TestInstallAcmeFromArchiveDownloadsOfficialArchiveAndPreservesConfig(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(testAcmeArchive(t))
 	}))
@@ -81,7 +83,7 @@ func TestInstallAcmeDownloadsOfficialArchiveAndPreservesConfig(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(StateDir(), "account.conf"), []byte("ACCOUNT_EMAIL='keep'\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := InstallAcme(); err != nil {
+	if err := InstallAcmeFromArchive(); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := AcmeBinary(); err != nil || got != filepath.Join(AcmeHome, "acme.sh") {
@@ -93,6 +95,113 @@ func TestInstallAcmeDownloadsOfficialArchiveAndPreservesConfig(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(AcmeHome, "dnsapi", "dns_cf.sh")); err != nil {
 		t.Fatal(err)
+	}
+	if got := string(mustReadFile(t, filepath.Join(StateDir(), "account.conf"))); got != "ACCOUNT_EMAIL='keep'\n" {
+		t.Fatalf("account.conf changed: %q", got)
+	}
+}
+
+func gitCommand(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	if dir != "" {
+		cmd.Dir = dir
+	}
+	cmd.Env = append(os.Environ(),
+		"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.com",
+		"GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.com",
+	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v: %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func writeAcmeRepo(t *testing.T, dir, script string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, "acme.sh"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for path, content := range map[string]string{
+		"acme.sh.completion": "completion\n",
+		"dnsapi/dns_cf.sh":   "cf\n",
+		"deploy/example.sh":  "deploy\n",
+		"notify/example.sh":  "notify\n",
+	} {
+		full := filepath.Join(dir, path)
+		if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestInstallAcmeUsesGitAndPreservesConfig(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	repo := t.TempDir()
+	gitCommand(t, repo, "-c", "init.defaultBranch=master", "init", "-q")
+	writeAcmeRepo(t, repo, "#!/bin/sh\nexit 0\n")
+	gitCommand(t, repo, "add", ".")
+	gitCommand(t, repo, "commit", "-qm", "initial")
+
+	previousURL, previousBranch, previousTimeout, previousHome := acmeRepoURL, acmeRepoBranch, acmeGitTimeout, AcmeHome
+	acmeRepoURL = repo
+	acmeRepoBranch = "master"
+	acmeGitTimeout = time.Minute
+	AcmeHome = filepath.Join(t.TempDir(), "acme-home")
+	t.Cleanup(func() {
+		acmeRepoURL, acmeRepoBranch, acmeGitTimeout, AcmeHome = previousURL, previousBranch, previousTimeout, previousHome
+	})
+	if err := os.MkdirAll(AcmeHome, 0755); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate an installation previously extracted from the source archive.
+	if err := os.WriteFile(filepath.Join(AcmeHome, "acme.sh"), []byte("#!/bin/sh\nexit 2\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(StateDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(StateDir(), "account.conf"), []byte("ACCOUNT_EMAIL='keep'\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := InstallAcme(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := AcmeBinary(); err != nil || got != filepath.Join(AcmeHome, "acme.sh") {
+		t.Fatalf("AcmeBinary() = %q, %v", got, err)
+	}
+	info, err := os.Stat(filepath.Join(AcmeHome, "acme.sh"))
+	if err != nil || info.Mode().Perm() != 0755 {
+		t.Fatalf("acme.sh mode: %v %v", info, err)
+	}
+	if got := string(mustReadFile(t, filepath.Join(AcmeHome, "acme.sh"))); got != "#!/bin/sh\nexit 0\n" {
+		t.Fatalf("acme.sh content = %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(AcmeHome, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitCommand(t, AcmeHome, "remote", "get-url", "origin"); got != repo {
+		t.Fatalf("origin = %q, want %q", got, repo)
+	}
+
+	writeAcmeRepo(t, repo, "#!/bin/sh\nexit 1\n")
+	gitCommand(t, repo, "add", "acme.sh")
+	gitCommand(t, repo, "commit", "-qm", "update")
+	if err := InstallAcme(); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(mustReadFile(t, filepath.Join(AcmeHome, "acme.sh"))); got != "#!/bin/sh\nexit 1\n" {
+		t.Fatalf("updated acme.sh content = %q", got)
+	}
+	if got := gitCommand(t, AcmeHome, "rev-parse", "HEAD"); got != gitCommand(t, repo, "rev-parse", "HEAD") {
+		t.Fatalf("HEAD = %q", got)
 	}
 	if got := string(mustReadFile(t, filepath.Join(StateDir(), "account.conf"))); got != "ACCOUNT_EMAIL='keep'\n" {
 		t.Fatalf("account.conf changed: %q", got)
