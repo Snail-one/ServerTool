@@ -120,8 +120,6 @@ Go 迁移、PATH、软链接、工具安装状态及无色输出等细节见 [�
 | --- | --- |
 | [使用指南](docs/USAGE.md) | 功能细节、菜单交互、启动检测、Go 环境与下载行为 |
 | [CLI 参数说明](docs/CLI.md) | 命令、安装脚本参数、环境变量、权限和退出状态 |
-| [安装更新规范](docs/INSTALL_UPDATE_STANDARD.md) | 安装更新流程、命名、安全要求和验收清单 |
-| [CI/CD 规范](docs/CICD_STANDARD.md) | Job 依赖、版本注入、构建矩阵、发布权限和失败恢复 |
 
 ## 开发与构建
 
@@ -170,7 +168,7 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-也可在 GitHub Actions 页面手动触发，填写 `tag_name` 发布。发布说明将直接推送的提交整理为 Markdown 列表，并结合 GitHub 自动生成的 PR、贡献者与完整变更链接。完整流程见 [CI/CD 规范](docs/CICD_STANDARD.md)。
+也可在 GitHub Actions 页面手动触发，填写 `tag_name` 发布。发布说明将直接推送的提交整理为 Markdown 列表，并结合 GitHub 自动生成的 PR、贡献者与完整变更链接。
 
 ### 项目结构
 
@@ -220,13 +218,9 @@ internal/
   ui/、input/、log/        终端界面、输入校验和日志
   tempguard/、version/    临时资源锁和构建版本
 scripts/                  安装、卸载、构建与发布说明脚本
-docs/                     使用说明与开发规范
+docs/                     使用指南与 CLI 参数说明
 ```
 
 独立子菜单在父菜单目录下有对应的 Go 包。参数输入、确认和列表详情由所属页面处理。访问与转发规则共用草稿编辑器及防火墙配置存储，清理菜单调用各模块的清理入口。测试和模板位于其所验证的实现旁。
 
 `internal/firewall/` 根包提供防火墙菜单和供其他模块使用的入口。主菜单和服务组装位于 `internal/firewall/internal/manager/`。配置模板和文件存储位于 `internal/firewall/configuration/`，规则、转发和常用设置的实现及测试分别位于对应子包。
-
-### 开发计划
-
-[首页“常用”与服务器体检方案](docs/SERVER_HEALTH_DEVELOPMENT.md)为待开发设计，不代表当前已实现的功能。
