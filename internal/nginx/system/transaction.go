@@ -70,16 +70,21 @@ func (m manager) valid(path string) bool {
 	}
 	return filepath.IsAbs(path) && filepath.Clean(path) == path && strings.HasPrefix(path, m.root()+"/")
 }
-func (m manager) backup(batch []change) error {
-	data, err := json.Marshal(batch)
-	if err != nil {
-		return err
-	}
+func (m manager) backupSource(batch []change) string {
 	src := batch[0].Before.Path
 	// Keep the first site's snapshot under its own name.
 	if src == m.fallbackPath() && len(batch) > 1 && filepath.Dir(batch[1].Before.Path) == m.dir("http") {
 		src = batch[1].Before.Path
 	}
+	return src
+}
+
+func (m manager) backup(batch []change) error {
+	data, err := json.Marshal(batch)
+	if err != nil {
+		return err
+	}
+	src := m.backupSource(batch)
 	dir, err := m.store.Directory(src)
 	if err != nil {
 		return err
@@ -221,6 +226,10 @@ func (m manager) restore(path string) ([]change, error) {
 	if e != nil {
 		return nil, e
 	}
+	return m.restoreBatch(saved)
+}
+
+func (m manager) restoreBatch(saved []change) ([]change, error) {
 	var changes []change
 	for _, c := range saved {
 		if !m.valid(c.Before.Path) {
