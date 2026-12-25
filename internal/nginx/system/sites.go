@@ -58,6 +58,10 @@ func (c console) configure(old file, s site) error {
 		s.Buffer = true
 		if s.Kind == "proxy" {
 			s.Size, s.Timeout, s.Socket, s.Buffer = 1024, 300, true, false
+			if s.Independent {
+				d := common.NewInlineProxy()
+				s.Size, s.Timeout, s.Socket, s.Host, s.Buffer = d.SizeMB, d.Timeout, d.Socket, d.Host, d.Buffer
+			}
 		}
 	}
 	useHTTPS := s.Cert != ""
@@ -539,6 +543,7 @@ func (c console) sites() error {
 			ui.MenuShortcutHint("e", "启用默认兜底配置", "将停用的默认兜底恢复为启用")
 		}
 		ui.MenuShortcutHint("t", "批量切换启停", "反转启用 / 停用状态")
+		ui.MenuShortcutHint("r", common.RegenerateLabel, "使用最新内置反代模板")
 		ui.MenuShortcutHint("i", "已有配置 / 导入", "导入已有站点配置")
 		ui.MenuExit("0/q", "返回")
 		choice, err := c.v.Ask("请选择：")
@@ -604,6 +609,19 @@ func (c console) sites() error {
 					return c.child("站点与转发").handleFallback()
 				})
 			}
+		case "r":
+			ui.RunAction(c.v, common.RegenerateLabel+"失败", func() error {
+				c.page("站点与转发", common.RegenerateLabel)
+				ids, err := common.RegenerateSelection(c.v, list.rows)
+				if err != nil {
+					return err
+				}
+				var picked []file
+				for _, i := range ids {
+					picked = append(picked, list.files[i])
+				}
+				return c.regenerate(picked)
+			})
 		case "t":
 			ui.RunAction(c.v, "批量切换启停失败", func() error {
 				return c.child("站点与转发").batchToggle(list)
@@ -714,6 +732,9 @@ func (c console) siteDetail(x file) error {
 		ui.MenuShortcutHint("c", "查看访问日志", "实时跟踪该站点访问日志")
 		if layoutAction >= 0 {
 			ui.MenuShortcutHint("a", layoutLabel, "在公共配置和独立配置之间切换")
+			if s.Independent {
+				ui.MenuShortcutHint("r", common.RegenerateLabel, "使用最新内置反代模板")
+			}
 		}
 		ui.MenuExit("0/q", "返回")
 		var action int
@@ -727,6 +748,12 @@ func (c console) siteDetail(x file) error {
 			}
 			choice = strings.ToLower(strings.TrimSpace(choice))
 			switch choice {
+			case "r":
+				if layoutAction < 0 || !s.Independent {
+					ui.InvalidChoice()
+					continue
+				}
+				action = 8
 			case "d":
 				action = 5
 			case "c":
@@ -746,6 +773,19 @@ func (c console) siteDetail(x file) error {
 				action = number - 1
 			}
 			break
+		}
+		if action == 8 {
+			c.page(filepath.Base(x.Path), common.RegenerateLabel)
+			ui.RunAction(c.v, common.RegenerateLabel+"失败", func() error { return c.regenerate([]file{x}) })
+			updated, err := read(x.Path)
+			if err != nil {
+				return err
+			}
+			if !updated.Exists {
+				return ui.ErrReturnToMenu
+			}
+			x = updated
+			continue
 		}
 		if layoutAction >= 0 && action == layoutAction {
 			c.page(filepath.Base(x.Path), layoutLabel)
@@ -851,6 +891,22 @@ func (c console) toggleSiteLayout(x file, s site) error {
 		return c.save(nil)
 	}
 	batch, err := c.withUpgradeMap([]change{x.set(text)}, text)
+	if err != nil {
+		return err
+	}
+	return c.save(batch)
+}
+
+func (c console) regenerate(files []file) error {
+	var inputs []common.Edit
+	for _, f := range files {
+		inputs = append(inputs, common.Edit{Path: f.Path, Before: f.Text, Exists: f.Exists})
+	}
+	edits := common.RegenerateEdits(inputs)
+	if len(edits) == 0 {
+		return nil
+	}
+	batch, err := changesFor(edits)
 	if err != nil {
 		return err
 	}

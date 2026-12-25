@@ -13,16 +13,18 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"snail_tool/internal/nginx/common"
 )
 
-// Two virtual hosts share a private listener. Only the second pins its upload limit.
+// The first two hosts share settings. The third is regenerated independently.
 func TestLiveSharedProxy(t *testing.T) {
 	bin := os.Getenv("SNAIL_TEST_NGINX")
 	if bin == "" {
 		t.Skip("set SNAIL_TEST_NGINX to exercise shared includes")
 	}
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-Real-IP") == "" || r.Header.Get("X-Forwarded-Proto") != "http" || r.Header.Get("X-Custom") != "from-site" || r.Header.Get("Connection") != "close" || r.Host != r.Header.Get("X-Forwarded-Host") {
+		if r.Header.Get("X-Real-IP") == "" || r.Header.Get("X-Forwarded-Proto") != "http" || (r.Host != "independent.example.com" && r.Header.Get("X-Custom") != "from-site") || r.Header.Get("Connection") != "close" || r.Host != r.Header.Get("X-Forwarded-Host") {
 			http.Error(w, fmt.Sprint(r.Header), http.StatusBadGateway)
 			return
 		}
@@ -41,7 +43,7 @@ func TestLiveSharedProxy(t *testing.T) {
 	if err := os.WriteFile(m.main, []byte(conf), 0600); err != nil {
 		t.Fatal(err)
 	}
-	names := []string{"first.example.com", "second.example.com"}
+	names := []string{"first.example.com", "second.example.com", "independent.example.com"}
 	for i, name := range names {
 		s := example()
 		s.Headers = "X-Custom=from-site"
@@ -49,11 +51,22 @@ func TestLiveSharedProxy(t *testing.T) {
 		if i == 1 {
 			s.Size = 2
 		}
+		if i == 2 {
+			s.Independent = true
+			s.Timeout = 75
+			s.Headers = ""
+		}
 		text, err := s.render()
 		if err != nil {
 			t.Fatal(err)
 		}
 		text = strings.NewReplacer("listen 8080;", "listen unix:"+sock+";", "listen [::]:8080;", "", "/var/log/nginx/", dir+"/").Replace(text)
+		if s.Independent {
+			text, err = common.RegenerateProxy(text)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
 		f, err := read(filepath.Join(m.dir("http"), name+".conf"))
 		if err != nil {
 			t.Fatal(err)
@@ -113,4 +126,5 @@ func TestLiveSharedProxy(t *testing.T) {
 	}
 	expect(names[0], "X-Shared: active", 413)
 	expect(names[1], "X-Shared: active", 200)
+	expect(names[2], "X-Content-Type-Options: nosniff", 200)
 }

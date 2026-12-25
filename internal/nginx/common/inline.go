@@ -5,8 +5,11 @@ import (
 	"strings"
 )
 
-// Frozen rendering of the previous inline format. Migration only rewrites
-// files matching it byte for byte, including comments and local options.
+// NewInlineProxy supplies the same defaults for new sites and regeneration.
+func NewInlineProxy() Proxy {
+	return Proxy{Layout: Inline, SizeMB: 1024, Timeout: 300, Socket: true, Host: true}
+}
+
 // StartInlineServer leaves the business server open for per-site access rules and routes.
 func (p Proxy) StartInlineServer(b *strings.Builder) {
 	fmt.Fprintf(b, `server {
@@ -47,7 +50,14 @@ server {
 
     ssl_certificate %s;
     ssl_certificate_key %s;
+`, p.TLS, p.TLS, p.Cert, p.Key)
+	}
+	p.writeInlineSettings(b, p.Cert != "")
+}
 
+func (p Proxy) writeInlineSettings(b *strings.Builder, https bool) {
+	if https {
+		b.WriteString(`
     # TLS 安全配置
     ssl_protocols TLSv1.2 TLSv1.3;
     ssl_session_cache shared:SSL:10m;
@@ -58,7 +68,7 @@ server {
 
     # 安全响应头
     add_header Strict-Transport-Security "max-age=31536000" always;
-`, p.TLS, p.TLS, p.Cert, p.Key)
+`)
 	}
 	b.WriteString(`    server_tokens off;
     add_header X-Content-Type-Options "nosniff" always;
@@ -68,7 +78,7 @@ server {
     add_header X-XSS-Protection "0" always;
     add_header X-Frame-Options "SAMEORIGIN" always;
 `)
-	if p.Cert != "" {
+	if https {
 		b.WriteString(`    # 更严格的 CSP 可按应用需求替换下面的通用策略
     # add_header Content-Security-Policy "default-src 'self' https: data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self' https: wss:; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; upgrade-insecure-requests" always;
     add_header Content-Security-Policy "frame-ancestors 'self'; object-src 'none'; base-uri 'self'; upgrade-insecure-requests" always;

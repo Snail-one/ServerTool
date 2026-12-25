@@ -72,6 +72,10 @@ func (s containerSite) renderFor(layout common.Layout) (string, error) {
 		}
 		proxy := common.Proxy{Dir: common.ContainerDir, Layout: layout, Name: name, Cert: certPath, Key: keyPath, Webroot: "/var/lib/nginx/snail-acme",
 			Port: 80, TLS: 443, SizeMB: 1024, Timeout: 300, Redirect: true, Socket: true, Host: true}
+		if layout == common.Inline {
+			d := common.NewInlineProxy()
+			proxy.SizeMB, proxy.Timeout, proxy.Socket, proxy.Host, proxy.Buffer = d.SizeMB, d.Timeout, d.Socket, d.Host, d.Buffer
+		}
 		proxy.Local = s.Local
 		if s.Local.Size {
 			proxy.SizeMB = s.SizeMB
@@ -232,6 +236,7 @@ func (c console) containerSites(container nginxContainer) error {
 			ui.MenuShortcutHint("d", label, hint)
 		}
 		ui.MenuShortcutHint("a", "配置 HTTPS 站点", "从统一证书库选择证书")
+		ui.MenuShortcutHint("r", common.RegenerateLabel, "使用最新内置反代模板")
 		ui.MenuShortcutHint("c", "公共配置管理", "查看、编辑、恢复模板或接入已有反代")
 		ui.MenuExit("0/q", "返回")
 		choice, err := c.v.Ask("请选择：")
@@ -250,6 +255,23 @@ func (c console) containerSites(container nginxContainer) error {
 			continue
 		}
 		switch choice {
+		case "r":
+			ui.RunAction(c.v, common.RegenerateLabel+"失败", func() error {
+				c.page("站点管理", common.RegenerateLabel)
+				ids, err := common.RegenerateSelection(c.v, list.rows)
+				if err != nil {
+					return err
+				}
+				var files []common.Edit
+				for _, i := range ids {
+					f, err := common.LoadEdit(list.paths[i], "")
+					if err != nil {
+						return err
+					}
+					files = append(files, f)
+				}
+				return c.regenerate(container, files)
+			})
 		case "c":
 			ui.RunAction(c.v, "公共配置管理失败", func() error {
 				return c.child("站点管理", "公共配置管理").sharedMenu(container)
@@ -281,6 +303,17 @@ func (c console) containerSites(container nginxContainer) error {
 		}
 	}
 	return ui.ErrReturnToMenu
+}
+
+func (c console) regenerate(target nginxContainer, files []common.Edit) error {
+	if err := target.checkMount(); err != nil {
+		return err
+	}
+	edits := common.RegenerateEdits(files)
+	if len(edits) == 0 {
+		return nil
+	}
+	return c.confirmConfigs(target, containerChanges(edits))
 }
 
 func (c console) containerSiteDetail(container nginxContainer, confPath string) error {
@@ -327,6 +360,10 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 				layoutLabel = "改为共享配置"
 			}
 			ui.MenuOptionHint(strconv.Itoa(total), layoutLabel, "在公共配置和独立配置之间切换")
+			if site.Independent {
+				total++
+				ui.MenuOptionHint("5", common.RegenerateLabel, "使用最新内置反代模板")
+			}
 		}
 		ui.MenuExit("0/q", "返回")
 		choice, err := c.choose(total)
@@ -334,6 +371,11 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 			return err
 		}
 		switch choice {
+		case 4:
+			c.page(site.Domain, common.RegenerateLabel)
+			ui.RunAction(c.v, common.RegenerateLabel+"失败", func() error {
+				return c.regenerate(container, []common.Edit{{Path: confPath, Before: text, Exists: true}})
+			})
 		case 0, 2:
 			ui.RunAction(c.v, "编辑容器 HTTPS 配置失败", func() error {
 				if choice == 2 {
