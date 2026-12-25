@@ -21,6 +21,7 @@ type site struct {
 	Name, Kind, Target, Cert, Key         string
 	Port, TLS, Timeout, Size, Rate, Cache int
 	Redirect, Socket, Buffer, Host        bool
+	Independent                           bool `json:",omitempty"`
 	Routes, Headers, Allow, Auth          string
 	Local                                 common.Overrides `json:",omitzero"`
 }
@@ -28,8 +29,14 @@ type site struct {
 var headerRE = regexp.MustCompile(`^[A-Za-z0-9-]+=[a-zA-Z0-9_./:@+ -]+$`)
 
 func (s site) stream() bool { return s.Kind == "tcp" || s.Kind == "udp" }
+func (s site) layout() common.Layout {
+	if s.Independent {
+		return common.Inline
+	}
+	return common.Shared
+}
 func (s site) render() (string, error) {
-	return s.renderFor(common.Shared)
+	return s.renderFor(s.layout())
 }
 
 func (s site) renderFor(layout common.Layout) (string, error) {

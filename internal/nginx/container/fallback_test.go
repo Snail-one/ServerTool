@@ -287,6 +287,66 @@ func TestContainerProxyUsesOwnUpgradeMap(t *testing.T) {
 	}
 }
 
+func TestContainerToggleSiteLayout(t *testing.T) {
+	target := fallbackFixture(t, "docker")
+	site := containerSite{Domain: "app.example.com", Target: "8080"}
+	text, err := site.render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := containerConfPath(site.Domain)
+	if err := os.WriteFile(path, []byte(text), 0644); err != nil {
+		t.Fatal(err)
+	}
+	decoded, ok := decodeContainerSite(text)
+	if !ok {
+		t.Fatal("failed to decode initial site")
+	}
+	c := console{v: scripted(t, "y\n")}
+	if err := c.toggleContainerSiteLayout(target, decoded, path); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	independent, ok := decodeContainerSite(string(got))
+	if !ok || !independent.Independent || strings.Contains(string(got), "include /etc/nginx/conf.d/common/proxy.conf;") {
+		t.Fatalf("layout was not switched to independent:\n%s", got)
+	}
+	if source, _ := common.SiteSource(string(got)); source != "独立配置" {
+		t.Fatalf("source = %q", source)
+	}
+	c.v = scripted(t, "y\n")
+	if err := c.toggleContainerSiteLayout(target, independent, path); err != nil {
+		t.Fatal(err)
+	}
+	got, err = os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared, ok := decodeContainerSite(string(got))
+	if !ok || shared.Independent || !strings.Contains(string(got), "include /etc/nginx/conf.d/common/proxy.conf;") {
+		t.Fatalf("layout was not switched back to shared:\n%s", got)
+	}
+}
+
+func TestContainerPickSiteLayout(t *testing.T) {
+	for _, tc := range []struct {
+		answers string
+		want    bool
+	}{
+		{"1\n", false},
+		{"2\n", true},
+	} {
+		c := console{v: scripted(t, tc.answers)}
+		got, err := c.pickContainerSiteLayout()
+		if err != nil || got != tc.want {
+			t.Fatalf("%q -> %t, %v", tc.answers, got, err)
+		}
+	}
+}
+
 func TestContainerSharedMigrationAndOverride(t *testing.T) {
 	engine := fallbackFixture(t, "docker")
 	s := containerSite{Domain: "app.example.com", Target: "8080"}

@@ -24,13 +24,14 @@ var (
 )
 
 type containerSite struct {
-	Domain     string           `json:"domain"`
-	Target     string           `json:"target"`
-	CertDomain string           `json:"cert_domain,omitempty"`
-	Local      common.Overrides `json:",omitzero"`
-	SizeMB     int              `json:",omitempty"`
-	Timeout    int              `json:",omitempty"`
-	Buffer     bool             `json:",omitempty"`
+	Domain      string           `json:"domain"`
+	Target      string           `json:"target"`
+	CertDomain  string           `json:"cert_domain,omitempty"`
+	Local       common.Overrides `json:",omitzero"`
+	SizeMB      int              `json:",omitempty"`
+	Timeout     int              `json:",omitempty"`
+	Buffer      bool             `json:",omitempty"`
+	Independent bool             `json:"independent,omitempty"`
 }
 
 func (s containerSite) certificateName() string {
@@ -44,8 +45,15 @@ func containerConfPath(domainName string) string {
 	return filepath.Join(containerDataRoot, "conf.d", "snail-"+ssl.SafeName(domainName)+".conf")
 }
 
+func (s containerSite) layout() common.Layout {
+	if s.Independent {
+		return common.Inline
+	}
+	return common.Shared
+}
+
 func (s containerSite) render() (string, error) {
-	return s.renderFor(common.Shared)
+	return s.renderFor(s.layout())
 }
 
 func (s containerSite) renderFor(layout common.Layout) (string, error) {
@@ -226,8 +234,15 @@ func (c console) containerSites(container nginxContainer) error {
 				return c.child("站点管理").createContainerFallback(container)
 			})
 		case "a":
+			independent, err := c.child("站点管理").pickContainerSiteLayout()
+			if err != nil {
+				if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
+					continue
+				}
+				return err
+			}
 			ui.RunAction(c.v, "配置容器 HTTPS 站点失败", func() error {
-				return c.child("站点管理").configureContainerHTTPS(container)
+				return c.child("站点管理").configureContainerHTTPSFor(container, containerSite{Independent: independent})
 			})
 		default:
 			ui.InvalidChoice()
@@ -274,6 +289,12 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 		if site.Target != "" {
 			total++
 			ui.MenuOptionHint("3", "站点独立参数", "上传限制、代理超时、响应缓冲")
+			total++
+			layoutLabel := "改为独立配置"
+			if site.Independent {
+				layoutLabel = "改为共享配置"
+			}
+			ui.MenuOptionHint(strconv.Itoa(total), layoutLabel, "在公共配置和独立配置之间切换")
 		}
 		ui.MenuExit("0/q", "返回")
 		choice, err := c.choose(total)
@@ -287,6 +308,10 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 					return c.child(site.Domain).overrideProxy(container, site, confPath)
 				}
 				return c.child(site.Domain).configureContainerHTTPSFor(container, site)
+			})
+		case 3:
+			ui.RunAction(c.v, "切换配置方式失败", func() error {
+				return c.child(site.Domain).toggleContainerSiteLayout(container, site, confPath)
 			})
 		case 1:
 			if err := c.confirm("删除 " + site.Domain + " 的 HTTPS 配置文件？证书仍保留在统一证书库中"); err != nil {
@@ -320,6 +345,59 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 
 func (c console) configureContainerHTTPS(container nginxContainer) error {
 	return c.configureContainerHTTPSFor(container, containerSite{})
+}
+
+func (c console) toggleContainerSiteLayout(container nginxContainer, site containerSite, confPath string) error {
+	size, timeout, buffer := 1024, 300, false
+	if site.Local.Size {
+		size = site.SizeMB
+	}
+	if site.Local.Timeout {
+		timeout = site.Timeout
+	}
+	if site.Local.Buffer {
+		buffer = site.Buffer
+	}
+	next := site
+	next.Independent = !site.Independent
+	if next.Independent {
+		next.SizeMB, next.Timeout, next.Buffer = size, timeout, buffer
+		next.Local = common.Overrides{Size: true, Timeout: true, Buffer: true}
+	} else {
+		next.SizeMB, next.Timeout, next.Buffer = 0, 0, false
+		next.Local = common.Overrides{}
+		if size != 1024 {
+			next.SizeMB, next.Local.Size = size, true
+		}
+		if timeout != 300 {
+			next.Timeout, next.Local.Timeout = timeout, true
+		}
+		if buffer {
+			next.Buffer, next.Local.Buffer = true, true
+		}
+	}
+	text, err := next.render()
+	if err != nil {
+		return err
+	}
+	change, err := readChange(confPath, text)
+	if err != nil {
+		return err
+	}
+	return c.saveContainerConfigs(container, &change)
+}
+
+func (c console) pickContainerSiteLayout() (bool, error) {
+	c.page("配置 HTTPS 站点")
+	index, err := c.pickGroups([]menuGroup{{
+		title: "选择配置方式",
+		items: []string{"公共配置", "独立配置"},
+		hints: []string{"引用公共 ssl.conf / proxy.conf，统一修改所有站点", "配置直接写入站点文件，不引用公共反代配置；留空目标仍为静态首页"},
+	}})
+	if err != nil {
+		return false, err
+	}
+	return index == 1, nil
 }
 
 func (c console) configureContainerHTTPSFor(container nginxContainer, preset containerSite) error {
@@ -389,6 +467,9 @@ func (c console) configureContainerHTTPSFor(container nginxContainer, preset con
 	}
 	site := preset
 	site.Domain, site.Target = name, target
+	if target == "" {
+		site.Independent = false
+	}
 	if certName != "" && certName != name {
 		site.CertDomain = certName
 		cert, _, err := storage.ReadRegularFile(ssl.CertPath(certName))

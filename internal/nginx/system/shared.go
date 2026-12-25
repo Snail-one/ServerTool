@@ -96,6 +96,7 @@ func (m manager) migrateProxies() ([]change, error) {
 		merge = merge || common.UsesSplitFiles(f.Text)
 		found = true
 		ws = ws || s.Socket
+		s.Independent = false
 		text, err := s.render()
 		if err != nil {
 			return nil, err

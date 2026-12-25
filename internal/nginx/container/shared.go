@@ -67,6 +67,7 @@ func migrateContainerProxies() ([]configChange, error) {
 		}
 		merge = merge || common.UsesSplitFiles(f.before)
 		found = true
+		s.Independent = false
 		f.after, err = s.render()
 		if err != nil {
 			return nil, err
@@ -95,11 +96,25 @@ func (c console) overrideProxy(target nginxContainer, site containerSite, path s
 	if site.Local.Timeout {
 		timeout = site.Timeout
 	}
-	site.SizeMB, site.Local.Size = common.OverrideNumber(&f, "请求体上限 MB，=0 不限", size, 1024, 0, 1000000, site.Local.Size)
-	site.Timeout, site.Local.Timeout = common.OverrideNumber(&f, "代理读写超时（秒）", timeout, 300, 1, 86400, site.Local.Timeout)
-	site.Buffer, site.Local.Buffer = common.OverrideBuffer(&f, site.Buffer, site.Local.Buffer)
-	if f.Err != nil {
-		return f.Err
+	if site.Independent {
+		size = f.Number("请求体上限 MB，=0 不限", size)
+		timeout = f.Number("代理读写超时（秒）", timeout)
+		if f.Err == nil && (timeout < 1 || timeout > 86400) {
+			f.Err = fmt.Errorf("代理读写超时无效，请输入 1-86400")
+		}
+		buffer := f.Yes("响应缓冲", site.Buffer)
+		if f.Err != nil {
+			return f.Err
+		}
+		site.SizeMB, site.Timeout, site.Buffer = size, timeout, buffer
+		site.Local = common.Overrides{Size: true, Timeout: true, Buffer: true}
+	} else {
+		site.SizeMB, site.Local.Size = common.OverrideNumber(&f, "请求体上限 MB，=0 不限", size, 1024, 0, 1000000, site.Local.Size)
+		site.Timeout, site.Local.Timeout = common.OverrideNumber(&f, "代理读写超时（秒）", timeout, 300, 1, 86400, site.Local.Timeout)
+		site.Buffer, site.Local.Buffer = common.OverrideBuffer(&f, site.Buffer, site.Local.Buffer)
+		if f.Err != nil {
+			return f.Err
+		}
 	}
 	if !site.Local.Size {
 		site.SizeMB = 0

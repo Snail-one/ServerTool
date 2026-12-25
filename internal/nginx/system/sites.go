@@ -37,6 +37,13 @@ func (c console) configure(old file, s site) error {
 		{Label: "托管目录", Value: c.dir(group)},
 		{Label: "主配置", Value: c.main},
 	}
+	if s.Kind == "proxy" {
+		mode := "公共配置"
+		if s.Independent {
+			mode = "独立配置"
+		}
+		card = append(card, ui.CardField{Label: "配置方式", Value: mode})
+	}
 	if old.Exists {
 		card = append(card, ui.CardField{Label: "配置文件", Value: old.Path})
 	}
@@ -305,10 +312,15 @@ func (c console) configure(old file, s site) error {
 			}},
 			ui.PromptStep{Enabled: func() bool { return useAdvanced }, Run: func() error {
 				return askStep(func(f *common.Form) error {
-					if s.Kind == "proxy" {
+					if s.Kind == "proxy" && !s.Independent {
 						s.Size, s.Local.Size = common.OverrideNumber(f, "请求体上限 MB，=0 不限", s.Size, 1024, 0, 1000000, s.Local.Size)
 					} else {
-						s.Size = f.Number("请求体上限 MB", s.Size)
+						label := "请求体上限 MB"
+						if s.Kind == "proxy" {
+							label = "请求体上限 MB，=0 不限"
+							s.Local.Size = false
+						}
+						s.Size = f.Number(label, s.Size)
 					}
 					return nil
 				})
@@ -333,6 +345,14 @@ func (c console) configure(old file, s site) error {
 			}},
 			ui.PromptStep{Enabled: func() bool { return useAdvanced && s.Kind == "proxy" }, Run: func() error {
 				return askStep(func(f *common.Form) error {
+					if s.Independent {
+						s.Local.Timeout = false
+						s.Timeout = f.Number("代理读写超时（秒）", s.Timeout)
+						if f.Err == nil && (s.Timeout < 1 || s.Timeout > 86400) {
+							f.Err = fmt.Errorf("代理读写超时无效，请输入 1-86400")
+						}
+						return nil
+					}
 					s.Timeout, s.Local.Timeout = common.OverrideNumber(f, "代理读写超时（秒）", s.Timeout, 300, 1, 86400, s.Local.Timeout)
 					return nil
 				})
@@ -345,6 +365,11 @@ func (c console) configure(old file, s site) error {
 			}},
 			ui.PromptStep{Enabled: func() bool { return useAdvanced && s.Kind == "proxy" }, Run: func() error {
 				return askStep(func(f *common.Form) error {
+					if s.Independent {
+						s.Local.Buffer = false
+						s.Buffer = f.Yes("响应缓冲", s.Buffer)
+						return nil
+					}
 					s.Buffer, s.Local.Buffer = common.OverrideBuffer(f, s.Buffer, s.Local.Buffer)
 					return nil
 				})
@@ -503,9 +528,10 @@ func (c console) sites() error {
 				return err
 			}
 			switch kind {
-			case "proxy":
+			case "proxy", "proxy-independent":
+				independent := kind == "proxy-independent"
 				ui.RunAction(c.v, "添加反向代理失败", func() error {
-					return c.child("站点与转发").configure(file{}, site{Kind: "proxy"})
+					return c.child("站点与转发").configure(file{}, site{Kind: "proxy", Independent: independent})
 				})
 			case "static":
 				ui.RunAction(c.v, "添加静态网站失败", func() error {
@@ -561,7 +587,22 @@ func (c console) pickAddConfig(fallback fallbackState) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return kinds[index], nil
+	if kinds[index] != "proxy" {
+		return kinds[index], nil
+	}
+	c.page("反向代理配置方式")
+	layout, err := c.pickGroups([]menuGroup{{
+		title: "选择配置方式",
+		items: []string{"公共配置", "独立配置"},
+		hints: []string{"引用公共 ssl.conf / proxy.conf，统一修改所有站点", "配置直接写入站点文件，不引用公共反代配置"},
+	}})
+	if err != nil {
+		return "", err
+	}
+	if layout == 0 {
+		return "proxy", nil
+	}
+	return "proxy-independent", nil
 }
 
 func (c console) siteDetail(x file) error {
@@ -597,7 +638,16 @@ func (c console) siteDetail(x file) error {
 		}
 		fmt.Println()
 		options := []string{"查看完整配置", "表单修改 / HTTPS / 高级设置", "手动编辑", "切换启停", "查看历史并恢复", "删除配置（保留网站文件和证书）", "查看访问日志"}
-		action, e := c.pickGroups([]menuGroup{
+		layoutAction := -1
+		if ok && s.Kind == "proxy" {
+			label := "改为独立配置"
+			if s.Independent {
+				label = "改为共享配置"
+			}
+			layoutAction = len(options)
+			options = append(options, label)
+		}
+		groups := []menuGroup{
 			{
 				title: "查看与修改",
 				items: options[:3],
@@ -610,12 +660,27 @@ func (c console) siteDetail(x file) error {
 			},
 			{
 				title: "删除与日志",
-				items: options[5:],
+				items: options[5:7],
 				hints: []string{"删除站点配置，保留网站文件和证书", "实时跟踪该站点访问日志"},
 			},
-		})
+		}
+		if layoutAction >= 0 {
+			groups = append(groups, menuGroup{
+				title: "配置方式",
+				items: options[7:],
+				hints: []string{"在公共配置和独立配置之间切换"},
+			})
+		}
+		action, e := c.pickGroups(groups)
 		if e != nil {
 			return e
+		}
+		if layoutAction >= 0 && action == layoutAction {
+			ui.RunAction(c.v, "切换配置方式失败", func() error { return c.toggleSiteLayout(x, s) })
+			if updated, err := read(x.Path); err == nil {
+				x = updated
+			}
+			continue
 		}
 		switch action {
 		case 0:
@@ -685,6 +750,21 @@ func (c console) siteDetail(x file) error {
 		}
 	}
 	return ui.ErrReturnToMenu
+}
+
+func (c console) toggleSiteLayout(x file, s site) error {
+	next := s
+	next.Independent = !s.Independent
+	next.Local = common.Overrides{}
+	text, err := next.render()
+	if err != nil {
+		return err
+	}
+	batch, err := c.withUpgradeMap([]change{x.set(text)}, text)
+	if err != nil {
+		return err
+	}
+	return c.save(batch)
 }
 
 func (c console) batchToggle(list siteList) error {

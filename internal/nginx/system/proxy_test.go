@@ -87,6 +87,100 @@ func TestNewHTTPSProxyDefaults(t *testing.T) {
 	}
 }
 
+func TestCreateIndependentProxy(t *testing.T) {
+	m := fixture(t)
+	c := console{manager: m, v: scripted(t, "example.org\n3000\n\n\n\n\ny\n")}
+	if err := c.configure(file{}, site{Kind: "proxy", Independent: true}); err != nil {
+		t.Fatal(err)
+	}
+	f, err := read(filepath.Join(m.dir("http"), "example.org.conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"proxy_pass http://127.0.0.1:3000;", "client_max_body_size 1G;", "proxy_http_version 1.1;"} {
+		if !strings.Contains(f.Text, want) {
+			t.Fatalf("independent config missing %q:\n%s", want, f.Text)
+		}
+	}
+	if strings.Contains(f.Text, "include snailtool/common/proxy.conf;") {
+		t.Fatalf("independent config references shared proxy config:\n%s", f.Text)
+	}
+	decoded, ok := decode(f.Text)
+	if !ok || !decoded.Independent {
+		t.Fatal("independent layout not preserved in metadata")
+	}
+	if source, _ := common.SiteSource(f.Text); source != "独立配置" {
+		t.Fatalf("source = %q", source)
+	}
+}
+
+func TestPickAddConfigLayoutChoice(t *testing.T) {
+	for _, tc := range []struct {
+		answers string
+		want    string
+	}{
+		{"1\n1\n", "proxy"},
+		{"1\n2\n", "proxy-independent"},
+		{"2\n", "static"},
+		{"3\n", "stream"},
+		{"4\n", "fallback"},
+	} {
+		c := console{manager: fixture(t), v: scripted(t, tc.answers)}
+		got, err := c.pickAddConfig(fallbackState{})
+		if err != nil || got != tc.want {
+			t.Fatalf("%q -> %q, %v", tc.answers, got, err)
+		}
+	}
+}
+
+func TestToggleSiteLayout(t *testing.T) {
+	m := fixture(t)
+	if err := os.MkdirAll(m.dir("http"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	s := example()
+	s.Name = "example.org"
+	text, err := s.render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(m.dir("http"), "example.org.conf")
+	if err := os.WriteFile(path, []byte(text), 0644); err != nil {
+		t.Fatal(err)
+	}
+	x, err := read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := console{manager: m, v: scripted(t, "y\n")}
+	if err := c.toggleSiteLayout(x, s); err != nil {
+		t.Fatal(err)
+	}
+	x, err = read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	independent, ok := decode(x.Text)
+	if !ok || !independent.Independent || strings.Contains(x.Text, "include snailtool/common/proxy.conf;") {
+		t.Fatalf("layout was not switched to independent:\n%s", x.Text)
+	}
+	if source, _ := common.SiteSource(x.Text); source != "独立配置" {
+		t.Fatalf("source = %q", source)
+	}
+	c.v = scripted(t, "y\n")
+	if err := c.toggleSiteLayout(x, independent); err != nil {
+		t.Fatal(err)
+	}
+	x, err = read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared, ok := decode(x.Text)
+	if !ok || shared.Independent || !strings.Contains(x.Text, "include snailtool/common/proxy.conf;") {
+		t.Fatalf("layout was not switched back to shared:\n%s", x.Text)
+	}
+}
+
 func TestProxyWildcardAndCustomPorts(t *testing.T) {
 	s := example()
 	s.Name, s.Cert, s.Key, s.Redirect = "*.example.org", "/cert.pem", "/key.pem", true
