@@ -96,9 +96,7 @@ func (u *UI) editLine(secret bool, columns, prefix int) (value string, err error
 		u.redraw = ""
 		fmt.Println()
 		u.screen.Unlock()
-		if errors.Is(err, io.EOF) {
-			u.inputEnded = true
-		}
+		u.finishInput(err)
 	}()
 	if !secret && columns-prefix < 12 {
 		fmt.Println()
@@ -123,6 +121,9 @@ func (u *UI) editLine(secret bool, columns, prefix int) (value string, err error
 		key, err := u.readKey()
 		if err != nil {
 			return "", err
+		}
+		if key == "\x03" {
+			return "", ErrInterrupted
 		}
 		if key == "\x04" && len(e.text) == 0 {
 			return "", io.EOF

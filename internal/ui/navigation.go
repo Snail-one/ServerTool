@@ -11,6 +11,9 @@ var ErrReturnToMenu = errors.New("return to menu")
 // ErrCancelAction declines an entire action rather than stepping back a page.
 var ErrCancelAction = errors.New("cancel action")
 
+// ErrInterrupted requests a graceful exit after Ctrl+C.
+var ErrInterrupted = errors.New("interrupted")
+
 // PromptStep describes one input page before an operation is committed.
 // Enabled lets a choice omit pages (for example, IPv6 input for IPv4 rules).
 type PromptStep struct {

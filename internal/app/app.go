@@ -38,7 +38,9 @@ func NewWithStartupReport(report *startup.Report) *App {
 func (a *App) Run() error {
 	ui.ClearScreen()
 	ui.MenuTitle("状态检测")
+	stopInterrupts := a.ui.WatchInterrupt()
 	menuStatus := currentStatus(a.startup)
+	stopInterrupts()
 	invalidChoice := false
 	for !a.ui.InputEnded() {
 		ui.ClearScreen()
@@ -201,7 +203,7 @@ func showMenu(status status.Status) {
 	ui.MenuOptionStatus("7", "开发环境", ui.SoftwareBadge(goStatus, goInstalled))
 	fmt.Println()
 	ui.MenuShortcutHint("c", "清理配置", "")
-	ui.MenuExit("0/q", "退出")
+	ui.MenuExit("0/q", "退出（Ctrl+C）")
 }
 
 func defaultStatus(value, fallback string) string {

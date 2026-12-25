@@ -1,9 +1,7 @@
 package ui
 
 import (
-	"errors"
 	"fmt"
-	"io"
 	"strings"
 
 	"snail_tool/internal/input"
@@ -98,9 +96,7 @@ func (u *UI) drainBurst() (bool, error) {
 			return extra, err
 		}
 		if _, err := u.reader.Peek(1); err != nil {
-			if errors.Is(err, io.EOF) {
-				u.inputEnded = true
-			}
+			u.finishInput(err)
 			return extra, err
 		}
 	}

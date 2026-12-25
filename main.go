@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"os"
 
 	"snail_tool/internal/app"
@@ -45,6 +47,11 @@ const (
 
 func exitStatus(err error) int {
 	if err != nil {
+		if errors.Is(err, ui.ErrInterrupted) || system.IsInterrupted(err) {
+			fmt.Println()
+			fmt.Println("已退出")
+			return 0
+		}
 		log.Error(err)
 		return exitFailure
 	}

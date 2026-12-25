@@ -6,7 +6,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"snail_tool/internal/nginx/ssl"
 	"snail_tool/internal/ui"
@@ -484,4 +486,29 @@ func TestIncludeWarningsAreIndependent(t *testing.T) {
 	check(m.block("http"), "stream")
 	check(m.block("stream"), "http")
 	check(m.block("stream") + m.block("http"))
+}
+
+func TestSaveInterruptAllowsRollback(t *testing.T) {
+	c := console{manager: fixture(t), v: scripted(t, "y\n")}
+	before, err := read(c.main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failure := errors.New("check failed")
+	c.check = func() error {
+		if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(2 * time.Second)
+		for !c.v.InputEnded() && time.Now().Before(deadline) {
+			time.Sleep(time.Millisecond)
+		}
+		return failure
+	}
+	if err := c.save([]change{before.set("invalid;")}); !errors.Is(err, failure) || !c.v.InputEnded() {
+		t.Fatalf("save = %v, ended = %v", err, c.v.InputEnded())
+	}
+	if after, err := read(c.main); err != nil || after.Text != before.Text {
+		t.Fatalf("rollback = %q, %v", after.Text, err)
+	}
 }

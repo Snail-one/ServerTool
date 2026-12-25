@@ -8,9 +8,11 @@ import (
 )
 
 type terminal struct {
-	file   *os.File
-	active bool
-	resize func(int)
+	file        *os.File
+	interrupted bool
+	active      bool
+	tty         bool
+	resize      func(int)
 }
 
 func (t *terminal) Read(p []byte) (int, error) { return t.file.Read(p) }

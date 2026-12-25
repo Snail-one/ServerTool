@@ -12,10 +12,13 @@ import (
 // terminal owns stdin only during a prompt. External commands must inherit
 // normal terminal settings and retain their own interrupt handling.
 type terminal struct {
-	file    *os.File
-	signals chan os.Signal
-	active  bool
-	resize  func(int)
+	file          *os.File
+	signals       chan os.Signal
+	pendingSignal os.Signal
+	interrupted   bool
+	active        bool
+	tty           bool
+	resize        func(int)
 }
 
 func columns() int {
@@ -30,13 +33,22 @@ func columns() int {
 }
 
 func (t *terminal) prepare(secret bool) (int, func(), error) {
+	t.pendingSignal = nil
+	t.interrupted = false
 	if t.file == nil {
 		return 0, nil, nil
 	}
 	fd := int(t.file.Fd())
 	original, err := unix.IoctlGetTermios(fd, unix.TCGETS)
-	if errors.Is(err, unix.ENOTTY) {
-		return 0, nil, nil
+	if t.signals == nil {
+		t.signals = make(chan os.Signal, 4)
+	}
+	t.tty = !errors.Is(err, unix.ENOTTY)
+	if !t.tty {
+		// Poll pipes synchronously so no abandoned read can consume more input.
+		signal.Notify(t.signals, unix.SIGINT)
+		t.active = true
+		return 0, t.stopSignals, nil
 	}
 	if err != nil {
 		return 0, nil, err
@@ -45,18 +57,14 @@ func (t *terminal) prepare(secret bool) (int, func(), error) {
 	if os.Getenv("TERM") == "dumb" || original.Lflag&unix.ICANON == 0 || (!secret && original.Lflag&unix.ECHO == 0) {
 		width = 0
 	}
-	if width == 0 && !secret {
-		return 0, nil, nil
-	}
-
+	changeMode := width > 0 || secret
 	mode := *original
-	mode.Lflag &^= unix.ECHO | unix.ECHONL
-	if width > 0 {
-		mode.Lflag &^= unix.ICANON | unix.IEXTEN
-		mode.Cc[unix.VMIN], mode.Cc[unix.VTIME], mode.Cc[unix.VSUSP] = 1, 0, 0
-	}
-	if t.signals == nil {
-		t.signals = make(chan os.Signal, 4)
+	if changeMode {
+		mode.Lflag &^= unix.ECHO | unix.ECHONL
+		if width > 0 {
+			mode.Lflag &^= unix.ICANON | unix.IEXTEN
+			mode.Cc[unix.VMIN], mode.Cc[unix.VTIME], mode.Cc[unix.VSUSP] = 1, 0, 0
+		}
 	}
 	signal.Notify(t.signals, unix.SIGHUP, unix.SIGINT, unix.SIGQUIT, unix.SIGTERM)
 	set := func(attrs *unix.Termios) error {
@@ -67,46 +75,87 @@ func (t *terminal) prepare(secret bool) (int, func(), error) {
 			}
 		}
 	}
-	if err := set(&mode); err != nil {
-		signal.Stop(t.signals)
-		return 0, nil, err
+	if changeMode {
+		if err := set(&mode); err != nil {
+			signal.Stop(t.signals)
+			return 0, nil, err
+		}
 	}
 	t.active = true
 	if width > 0 {
 		fmt.Print("\x1b[?2004h")
 	}
 	return width, func() {
-		t.active = false
 		t.resize = nil
 		if width > 0 {
 			fmt.Print("\x1b[?2004l")
 		}
-		if err := set(original); err != nil {
-			fmt.Fprintln(os.Stderr, "无法恢复终端设置", err)
+		if changeMode {
+			if err := set(original); err != nil {
+				fmt.Fprintln(os.Stderr, "无法恢复终端设置", err)
+			}
 		}
-		signal.Stop(t.signals)
+		t.stopSignals()
+	}, nil
+}
+
+func (t *terminal) stopSignals() {
+	t.active = false
+	signal.Stop(t.signals)
+	handle := func(sig os.Signal) bool {
+		s, ok := sig.(unix.Signal)
+		if !ok {
+			return true
+		}
+		if s == unix.SIGINT {
+			t.interrupted = true
+			return true
+		}
+		_ = unix.Kill(os.Getpid(), s)
+		return false
+	}
+	if t.pendingSignal != nil {
+		sig := t.pendingSignal
+		t.pendingSignal = nil
+		if !handle(sig) {
+			return
+		}
+	}
+	for {
 		select {
 		case sig := <-t.signals:
-			_ = unix.Kill(os.Getpid(), sig.(unix.Signal))
+			if !handle(sig) {
+				return
+			}
 		default:
+			return
 		}
-	}, nil
+	}
 }
 
 func (t *terminal) ready(ms int) (bool, error) {
 	if !t.active {
 		return true, nil
 	}
+	if t.pendingSignal != nil {
+		return false, unix.EINTR
+	}
 	fds := []unix.PollFd{{Fd: int32(t.file.Fd()), Events: unix.POLLIN}}
 	for {
-		if len(t.signals) > 0 {
+		select {
+		case sig := <-t.signals:
+			if sig == unix.SIGINT {
+				t.interrupted = true
+				return false, ErrInterrupted
+			}
+			t.pendingSignal = sig
 			return false, unix.EINTR
+		default:
 		}
 		n, err := unix.Poll(fds, ms)
-		if errors.Is(err, unix.EINTR) {
-			continue
+		if !errors.Is(err, unix.EINTR) {
+			return n > 0, err
 		}
-		return n > 0, err
 	}
 }
 

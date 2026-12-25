@@ -18,8 +18,30 @@ func New() *UI {
 	return u
 }
 
-// InputEnded reports whether standard input reached EOF.
-func (u *UI) InputEnded() bool { return u.inputEnded }
+// InputEnded reports whether standard input reached EOF or the session ended
+// after Ctrl+C.
+func (u *UI) InputEnded() bool { return u.inputEnded.Load() }
+
+func (u *UI) exitChannel() chan struct{} {
+	u.exitInit.Do(func() { u.exitCh = make(chan struct{}) })
+	return u.exitCh
+}
+
+func (u *UI) requestExit() {
+	ch := u.exitChannel()
+	u.exitRequested.Store(true)
+	u.inputEnded.Store(true)
+	u.exitClose.Do(func() { close(ch) })
+}
+
+func (u *UI) finishInput(err error) {
+	if errors.Is(err, io.EOF) {
+		u.inputEnded.Store(true)
+	}
+	if errors.Is(err, ErrInterrupted) {
+		u.requestExit()
+	}
+}
 
 func (u *UI) Ask(prompt string) (string, error) {
 	return u.ask(prompt, false)
@@ -45,13 +67,29 @@ func (u *UI) ReadLine() (string, error) {
 	return u.readInput("", false)
 }
 
-func (u *UI) readInput(prompt string, secret bool) (string, error) {
+func (u *UI) readInput(prompt string, secret bool) (value string, err error) {
+	if u.exitRequested.Load() {
+		return "", ErrInterrupted
+	}
 	columns, restore, err := u.terminal.prepare(secret)
 	if err != nil {
 		return "", fmt.Errorf("无法设置终端输入: %w", err)
 	}
 	if restore != nil {
-		defer restore()
+		defer func() {
+			restore()
+			if u.terminal.interrupted {
+				value, err = "", ErrInterrupted
+				u.finishInput(err)
+			}
+		}()
+	}
+	if u.exitRequested.Load() {
+		return "", ErrInterrupted
+	}
+	if restore == nil && u.terminal.file != nil {
+		stopInterrupts := u.WatchInterrupt()
+		defer stopInterrupts()
 	}
 	prefix := ""
 	if prompt != "" {
@@ -61,13 +99,38 @@ func (u *UI) readInput(prompt string, secret bool) (string, error) {
 	if columns > 0 {
 		return u.editLine(secret, columns, displayWidth(prefix))
 	}
-	if secret && restore != nil {
+	if secret && u.terminal.tty {
 		defer fmt.Println()
 	}
 	var line []byte
 	tooLong := false
+	readLine := func() ([]byte, error) {
+		if u.terminal.active {
+			return u.reader.ReadSlice('\n')
+		}
+		select {
+		case <-u.exitChannel():
+			return nil, ErrInterrupted
+		default:
+		}
+		type result struct {
+			part []byte
+			err  error
+		}
+		done := make(chan result, 1)
+		go func() {
+			part, err := u.reader.ReadSlice('\n')
+			done <- result{part, err}
+		}()
+		select {
+		case result := <-done:
+			return result.part, result.err
+		case <-u.exitChannel():
+			return nil, ErrInterrupted
+		}
+	}
 	for {
-		part, err := u.reader.ReadSlice('\n')
+		part, readErr := readLine()
 		if !tooLong {
 			if len(line)+len(part) > input.MaxLength+2 {
 				tooLong = true
@@ -76,21 +139,27 @@ func (u *UI) readInput(prompt string, secret bool) (string, error) {
 				line = append(line, part...)
 			}
 		}
-		if errors.Is(err, bufio.ErrBufferFull) {
+		if errors.Is(readErr, bufio.ErrBufferFull) {
 			continue
 		}
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				u.inputEnded = true
-			}
-			return "", err
+		if readErr != nil {
+			u.finishInput(readErr)
+			return "", readErr
 		}
 		break
+	}
+	if u.exitRequested.Load() {
+		u.finishInput(ErrInterrupted)
+		return "", ErrInterrupted
 	}
 	if tooLong {
 		return "", fmt.Errorf("%w：单行内容不能超过 64 KiB", input.ErrInvalid)
 	}
-	value := strings.TrimSuffix(strings.TrimSuffix(string(line), "\n"), "\r")
+	value = strings.TrimSuffix(strings.TrimSuffix(string(line), "\n"), "\r")
+	if strings.ContainsRune(value, '\x03') {
+		u.finishInput(ErrInterrupted)
+		return "", ErrInterrupted
+	}
 	if err := input.Text(value); err != nil {
 		return "", err
 	}

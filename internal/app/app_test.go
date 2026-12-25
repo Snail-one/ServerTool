@@ -3,10 +3,13 @@ package app
 import (
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"snail_tool/internal/app/startup"
 	"snail_tool/internal/app/status"
+	"snail_tool/internal/ui"
 	"snail_tool/internal/version"
 )
 
@@ -89,6 +92,34 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 		} else if column != badgeColumn {
 			t.Fatalf("主菜单状态徽标未对齐：\n%s", output)
 		}
+	}
+}
+
+func TestRunExitsGracefullyOnCtrlC(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	t.Setenv("PATH", t.TempDir())
+	answer := filepath.Join(t.TempDir(), "answers")
+	if err := os.WriteFile(answer, []byte("\x03\nnext\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Open(answer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := os.Stdin
+	os.Stdin = file
+	view := ui.New()
+	os.Stdin = previous
+	defer file.Close()
+
+	app := &App{ui: view, startup: startup.New("test")}
+	var runErr error
+	output := captureStdout(t, func() { runErr = app.Run() })
+	if runErr != nil || !view.InputEnded() {
+		t.Fatalf("Run() = %v, ended=%v", runErr, view.InputEnded())
+	}
+	if !strings.Contains(output, "已退出") || strings.Contains(output, "错误") {
+		t.Fatalf("Ctrl+C should exit gracefully:\n%s", output)
 	}
 }
 

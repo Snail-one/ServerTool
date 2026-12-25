@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 )
 
@@ -105,11 +106,15 @@ var cardStatusWords = []struct {
 }
 
 type UI struct {
-	reader     *bufio.Reader
-	terminal   terminal
-	screen     sync.Mutex
-	redraw     string
-	inputEnded bool
+	reader        *bufio.Reader
+	terminal      terminal
+	screen        sync.Mutex
+	redraw        string
+	inputEnded    atomic.Bool
+	exitRequested atomic.Bool
+	exitInit      sync.Once
+	exitClose     sync.Once
+	exitCh        chan struct{}
 }
 
 // CardField is one labeled value in a terminal information card. Detail is

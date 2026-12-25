@@ -32,6 +32,41 @@ func TestReadLineRejectsEntireInvalidLineAndPreservesNext(t *testing.T) {
 	}
 }
 
+func TestReadLineCtrlCGracefullyEndsInput(t *testing.T) {
+	view := &UI{reader: bufio.NewReader(strings.NewReader("\x03\nnext\n"))}
+	value, err := view.ReadLine()
+	if value != "" || !errors.Is(err, ErrInterrupted) {
+		t.Fatalf("ReadLine() = %q, %v", value, err)
+	}
+	if !view.InputEnded() {
+		t.Fatal("Ctrl+C must end the interactive session")
+	}
+	if _, err := view.Ask("下一项："); !errors.Is(err, ErrInterrupted) {
+		t.Fatalf("session should remain ended without consuming input: %v", err)
+	}
+}
+
+func TestConfirmCtrlCReturnsInterrupted(t *testing.T) {
+	view := &UI{reader: bufio.NewReader(strings.NewReader("\x03\n"))}
+	confirmed, err := view.Confirm("确认：")
+	if confirmed || !errors.Is(err, ErrInterrupted) || !view.InputEnded() {
+		t.Fatalf("Confirm() = %v, %v, ended=%v", confirmed, err, view.InputEnded())
+	}
+}
+
+func TestRunActionSuppressesInterruptedError(t *testing.T) {
+	view := &UI{reader: bufio.NewReader(strings.NewReader("\x03\n"))}
+	if _, err := view.ReadLine(); !errors.Is(err, ErrInterrupted) {
+		t.Fatal(err)
+	}
+	output := captureStdout(t, func() {
+		RunAction(view, "操作失败", func() error { return ErrInterrupted })
+	})
+	if strings.Contains(output, "错误") || strings.Contains(output, "按回车") {
+		t.Fatalf("interrupted action should exit quietly: %q", output)
+	}
+}
+
 func TestReadLineAllowsMaximumLengthAndDoesNotActOnEOF(t *testing.T) {
 	value := strings.Repeat("a", input.MaxLength)
 	view := &UI{reader: bufio.NewReader(strings.NewReader(value + "\r\ny"))}

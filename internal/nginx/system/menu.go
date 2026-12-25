@@ -394,7 +394,15 @@ func (c console) save(batch []change) error {
 	if err := c.confirm("备份、保存并检查配置，运行中的 nginx.service 将重载，确认？"); err != nil {
 		return err
 	}
-	if err := c.apply(batch); err != nil {
+	// After confirmation let the transaction finish, including any rollback.
+	stop := c.v.WatchInterrupt()
+	err := c.apply(batch)
+	stop()
+	if err != nil {
+		if c.v.InputEnded() {
+			// RunAction suppresses ordinary errors while unwinding the menus.
+			fmt.Fprintln(os.Stderr, err)
+		}
 		return err
 	}
 	fmt.Println("已保存配置")

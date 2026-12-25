@@ -3,6 +3,7 @@ package ui
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -20,6 +21,9 @@ func TestInteractiveTerminal(t *testing.T) {
 			StartPage("定时器", fmt.Sprintf("步骤 %d", i+1))
 			v, err := view.Ask("触发时间：")
 			if err != nil {
+				if errors.Is(err, ErrInterrupted) && view.InputEnded() {
+					return
+				}
 				t.Fatal(err)
 			}
 
@@ -115,8 +119,8 @@ func TestInteractiveTerminal(t *testing.T) {
 				if err := cmd.Process.Signal(os.Interrupt); err != nil {
 					t.Fatal(err)
 				}
-				if err := cmd.Wait(); err == nil || ctx.Err() != nil {
-					t.Fatalf("interrupt: %v", err)
+				if err := cmd.Wait(); err != nil || ctx.Err() != nil {
+					t.Fatalf("interrupt should exit gracefully: %v", err)
 				}
 			} else {
 				for _, burst := range []string{pasteBegin + "first\nsecond\n" + pasteEnd, "first\rsecond\r"} {
