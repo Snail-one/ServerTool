@@ -3,7 +3,6 @@ package nginx
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -275,8 +274,42 @@ func pickCertificateProvider(v *ui.UI) (ssl.Provider, error) {
 	return ssl.Provider{}, ui.ErrReturnToMenu
 }
 
+func pickDNSProvider(v *ui.UI) (ssl.DNSProvider, error) {
+	providers := ssl.DNSProviders()
+	for !v.InputEnded() {
+		ui.StartPage("Nginx", "SSL 证书管理", "申请 acme.sh 证书", "选择 DNS 提供商")
+		ui.PrintInfoCard("DNS 提供商文档",
+			ui.CardField{Label: "acme.sh DNS API", Value: ssl.DNSWikiURL, Detail: "查看各 DNS API 的环境变量、权限和配置说明"},
+		)
+		fmt.Println()
+		items := make([]string, 0, len(providers))
+		hints := make([]string, 0, len(providers))
+		for _, provider := range providers {
+			items = append(items, provider.Label)
+			hints = append(hints, provider.Hint)
+		}
+		index, err := common.PickGroups(v, []common.MenuGroup{{
+			Title: "DNS 提供商",
+			Items: items,
+			Hints: hints,
+		}})
+		if err != nil {
+			return ssl.DNSProvider{}, err
+		}
+		provider := providers[index]
+		ui.PrintInfoCard("已选择 DNS 提供商",
+			ui.CardField{Label: "提供商", Value: provider.Label},
+			ui.CardField{Label: "acme.sh 插件", Value: provider.Script},
+			ui.CardField{Label: "配置文档", Value: provider.Docs},
+		)
+		fmt.Println()
+		return provider, nil
+	}
+	return ssl.DNSProvider{}, ui.ErrReturnToMenu
+}
+
 func issueCertificate(v *ui.UI) error {
-	methods := []string{"HTTP 验证（公网 80 端口）", "Cloudflare DNS 验证（支持泛域名）"}
+	methods := []string{"HTTP 验证（公网 80 端口）", "DNS API 验证（支持泛域名）"}
 	defaultEmail, err := ssl.DefaultEmail()
 	if err != nil {
 		return err
@@ -290,16 +323,23 @@ func issueCertificate(v *ui.UI) error {
 		method, err := common.PickGroups(v, []common.MenuGroup{{
 			Title: "验证方式",
 			Items: methods,
-			Hints: []string{"需要公网 80 端口可用", "使用 Cloudflare API 验证，支持泛域名"},
+			Hints: []string{"需要公网 80 端口可用", "通过域名的 DNS 提供商 API 自动添加验证记录"},
 		}})
 		if err != nil {
 			return err
 		}
+		var dnsProvider ssl.DNSProvider
+		if method == 1 {
+			dnsProvider, err = pickDNSProvider(v)
+			if err != nil {
+				return err
+			}
+		}
 		if _, err := ssl.AcmeBinary(); err != nil {
 			return err
 		}
-		domainName, zone, token := "", "", ""
-		email := defaultEmail
+		domainName, email := "", defaultEmail
+		dnsValues := map[string]string{}
 		var steps []ui.PromptStep
 		steps = append(steps, ui.PromptStep{Run: func() error {
 			f := common.Form{V: v}
@@ -313,37 +353,46 @@ func issueCertificate(v *ui.UI) error {
 			return nil
 		}})
 		if method == 1 {
-			steps = append(steps,
-				ui.PromptStep{Run: func() error {
+			for _, field := range dnsProvider.Fields {
+				field := field
+				steps = append(steps, ui.PromptStep{Run: func() error {
+					label := field.Label
+					if field.Hint != "" {
+						label += "（" + field.Hint + "）"
+					}
+					if field.Secret {
+						value, err := v.AskSecret(label + "：")
+						if err != nil {
+							return err
+						}
+						value = strings.TrimSpace(value)
+						if value == "0" {
+							return ui.ErrReturnToMenu
+						}
+						if ui.IsReturnChoice(value) {
+							return ui.ErrCancelAction
+						}
+						if err := field.Validate(value); err != nil {
+							return err
+						}
+						dnsValues[field.Env] = value
+						return nil
+					}
+					if field.Optional {
+						label += "（可留空）"
+					}
 					f := common.Form{V: v}
-					zone = strings.TrimSpace(f.Ask("Cloudflare Zone ID", zone))
+					value := strings.TrimSpace(f.Ask(label, dnsValues[field.Env]))
 					if f.Err != nil {
 						return f.Err
 					}
-					if !regexp.MustCompile(`^[a-fA-F0-9]{32}$`).MatchString(zone) {
-						return fmt.Errorf("Zone ID 应为 32 位十六进制字符")
-					}
-					return nil
-				}},
-				ui.PromptStep{Run: func() error {
-					value, err := v.AskSecret("Cloudflare API Token（acme.sh 将保存用于续签）：")
-					if err != nil {
+					if err := field.Validate(value); err != nil {
 						return err
 					}
-					value = strings.TrimSpace(value)
-					if value == "0" {
-						return ui.ErrReturnToMenu
-					}
-					if ui.IsReturnChoice(value) {
-						return ui.ErrCancelAction
-					}
-					if !regexp.MustCompile(`^[A-Za-z0-9_-]+$`).MatchString(value) {
-						return fmt.Errorf("Token 格式无效")
-					}
-					token = value
+					dnsValues[field.Env] = value
 					return nil
-				}},
-			)
+				}})
+			}
 		}
 		steps = append(steps,
 			ui.PromptStep{Run: func() error {
@@ -379,15 +428,31 @@ func issueCertificate(v *ui.UI) error {
 		if method == 1 {
 			verify = "dns"
 		}
-		if err := ssl.IssueWithProvider(domainName, verify, zone, token, email, provider.Name); err != nil {
+		options := ssl.IssueOptions{
+			Domain:   domainName,
+			Method:   verify,
+			Email:    email,
+			Provider: provider.Name,
+		}
+		if method == 1 {
+			options.DNSProvider = dnsProvider.Script
+			options.DNSValues = dnsValues
+		}
+		if err := ssl.IssueWithOptions(options); err != nil {
 			return err
 		}
-		ui.PrintSuccessCard("证书申请完成",
-			ui.CardField{Label: "域名", Value: domainName},
-			ui.CardField{Label: "证书提供商", Value: provider.Label},
+		successFields := []ui.CardField{
+			{Label: "域名", Value: domainName},
+			{Label: "证书提供商", Value: provider.Label},
+		}
+		if method == 1 {
+			successFields = append(successFields, ui.CardField{Label: "DNS 提供商", Value: dnsProvider.Label})
+		}
+		successFields = append(successFields,
 			ui.CardField{Label: "证书", Value: ssl.CertPath(domainName)},
 			ui.CardField{Label: "私钥", Value: ssl.KeyPath(domainName)},
 		)
+		ui.PrintSuccessCard("证书申请完成", successFields...)
 		return nil
 	}
 	return ui.ErrReturnToMenu

@@ -337,21 +337,30 @@ func Issue(domainName, method, zone, token, email string) error {
 	return IssueWithProvider(domainName, method, zone, token, email, DefaultProvider)
 }
 
-// IssueWithProvider requests a certificate from the selected ACME provider.
-// provider may be a built-in short name or an ACME directory URL.
-func IssueWithProvider(domainName, method, zone, token, email, provider string) error {
-	selected, err := ResolveProvider(provider)
+// IssueOptions contains all parameters for issuing a certificate.
+type IssueOptions struct {
+	Domain      string
+	Method      string // "http" or "dns"
+	Email       string
+	Provider    string // ACME CA short name or directory URL
+	DNSProvider string // acme.sh DNS plugin script, e.g. dns_cf
+	DNSValues   map[string]string
+}
+
+// IssueWithOptions requests a certificate using the given CA and DNS plugin.
+func IssueWithOptions(options IssueOptions) error {
+	selected, err := ResolveProvider(options.Provider)
 	if err != nil {
 		return err
 	}
-	domainName = strings.ToLower(strings.TrimSpace(domainName))
+	domainName := strings.ToLower(strings.TrimSpace(options.Domain))
 	if !common.Domain(strings.TrimPrefix(domainName, "*.")) {
 		return fmt.Errorf("域名无效")
 	}
 	base := strings.TrimPrefix(domainName, "*.")
 	args := []string{"--issue", "--server", selected.Name, "--keylength", "ec-256", "-d", domainName}
 	var env []string
-	switch method {
+	switch options.Method {
 	case "http":
 		if domainName != base {
 			return fmt.Errorf("HTTP 验证不支持泛域名")
@@ -361,18 +370,48 @@ func IssueWithProvider(domainName, method, zone, token, email, provider string) 
 		}
 		args = append(args, "--webroot", AcmeWebroot)
 	case "dns":
-		if zone == "" || token == "" {
-			return fmt.Errorf("Cloudflare 验证需要 Zone ID 和 API Token")
+		dnsProvider, err := ResolveDNSProvider(options.DNSProvider)
+		if err != nil {
+			return err
 		}
-		env = []string{"CF_Token=" + token, "CF_Zone_ID=" + zone}
-		args = append(args, "--dns", "dns_cf")
+		env, err = dnsProvider.Env(options.DNSValues)
+		if err != nil {
+			return err
+		}
+		args = append(args, "--dns", dnsProvider.Script)
+		if dnsProvider.DNSSleep > 0 {
+			args = append(args, "--dnssleep", fmt.Sprintf("%d", dnsProvider.DNSSleep))
+		}
 		if domainName != base {
 			args = append(args, "-d", base)
 		}
 	default:
 		return fmt.Errorf("不支持的验证方式")
 	}
-	args = append(args, "--accountemail", email)
+	args = append(args, "--accountemail", options.Email)
+	return issuePrepared(domainName, selected.Name, env, args)
+}
+
+// IssueWithProvider requests a certificate from the selected ACME provider
+// using Cloudflare DNS verification when method is "dns".
+func IssueWithProvider(domainName, method, zone, token, email, provider string) error {
+	options := IssueOptions{
+		Domain:   domainName,
+		Method:   method,
+		Email:    email,
+		Provider: provider,
+	}
+	if method == "dns" {
+		options.DNSProvider = "dns_cf"
+		options.DNSValues = map[string]string{
+			"CF_Zone_ID": zone,
+			"CF_Token":   token,
+		}
+	}
+	return IssueWithOptions(options)
+}
+
+func issuePrepared(domainName, provider string, env, args []string) error {
 	if err := RunAcme(env, args...); err != nil {
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) || exit.ExitCode() != 2 {
@@ -415,7 +454,7 @@ func IssueWithProvider(domainName, method, zone, token, email, provider string) 
 	if err := common.ValidateCertData(domainName, certData, keyData); err != nil {
 		return fmt.Errorf("已签发证书校验失败：%w", err)
 	}
-	if err := WriteMeta(Certificate{Domain: domainName, Source: "acme", Provider: selected.Name, Cert: CertPath(domainName), Key: KeyPath(domainName)}); err != nil {
+	if err := WriteMeta(Certificate{Domain: domainName, Source: "acme", Provider: provider, Cert: CertPath(domainName), Key: KeyPath(domainName)}); err != nil {
 		return err
 	}
 	if err := EnableRenewal(); err != nil {

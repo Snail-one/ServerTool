@@ -83,6 +83,24 @@ func TestPickCertificateProvider(t *testing.T) {
 	}
 }
 
+func TestPickDNSProvider(t *testing.T) {
+	provider, err := pickDNSProvider(scriptedUI(t, "2\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if provider.Script != "dns_namesilo" || provider.Label != "NameSilo" || !strings.HasSuffix(provider.Docs, "#dns_namesilo") || !strings.HasPrefix(provider.Docs, ssl.DNSWikiURL) {
+		t.Fatalf("unexpected DNS provider: %+v", provider)
+	}
+	provider, err = pickDNSProvider(scriptedUI(t, "3\n"))
+	if err != nil || provider.Script != "dns_ali" {
+		t.Fatalf("aliyun provider = %+v, %v", provider, err)
+	}
+	provider, err = pickDNSProvider(scriptedUI(t, "1\n"))
+	if err != nil || provider.Script != "dns_cf" {
+		t.Fatalf("cloudflare provider = %+v, %v", provider, err)
+	}
+}
+
 func TestSetDefaultEmailMenu(t *testing.T) {
 	previous := ssl.AcmeHome
 	ssl.AcmeHome = t.TempDir()
