@@ -113,9 +113,8 @@ func systemMenuGroups(installed bool) []menuGroup {
 		return []menuGroup{{items: []string{"安装"}}}
 	}
 	return []menuGroup{
-		{title: "站点与服务", items: []string{"站点管理", "服务管理"}},
+		{title: "站点与服务", items: []string{"站点与转发", "服务管理"}},
 		{title: "配置与维护", items: []string{"全局配置", "检查配置", "查看日志", "备份与恢复"}},
-		{title: "网络转发", items: []string{"TCP / UDP 转发"}},
 	}
 }
 
@@ -198,8 +197,6 @@ func systemRun(v *ui.UI, m manager) error {
 				return c.logs()
 			case 5:
 				return c.backups("")
-			case 6:
-				return c.configure(file{}, site{Kind: "tcp"})
 			}
 			return nil
 		})

@@ -23,7 +23,7 @@ func (c console) configure(old file, s site) error {
 		case "static":
 			title = "添加静态网站"
 		case "tcp", "udp":
-			title = "TCP / UDP 转发"
+			title = "stream 转发"
 		}
 	}
 	group := "http"
@@ -352,7 +352,7 @@ func toggle(files []file) ([]change, error) {
 }
 func (c console) sites() error {
 	for !c.v.InputEnded() {
-		c.page("站点管理")
+		c.page("站点与转发")
 		files, e := c.list()
 		if e != nil {
 			return e
@@ -389,17 +389,17 @@ func (c console) sites() error {
 			}
 			labels[index] = state + "  " + label
 		}
-		ui.PrintInfoCard("站点概览",
+		ui.PrintInfoCard("站点与转发概览",
 			ui.CardField{Label: "托管文件", Value: fmt.Sprintf("%d 个", len(files))},
 			ui.CardField{Label: "启用", Value: strconv.Itoa(enabled)},
 			ui.CardField{Label: "停用", Value: strconv.Itoa(disabled)},
 			ui.CardField{Label: "未接入", Value: strconv.Itoa(detached)},
-			ui.CardField{Label: "配置目录", Value: c.dir("http")},
+			ui.CardField{Label: "配置目录", Value: c.dir("")},
 		)
 		fmt.Println()
-		ui.MenuSection("站点列表")
+		ui.MenuSection("站点与转发列表")
 		if len(files) == 0 {
-			fmt.Println("  暂无站点")
+			fmt.Println("  暂无站点或 stream 转发")
 		} else {
 			for index, label := range labels {
 				ui.MenuOption(strconv.Itoa(index+1), label)
@@ -409,6 +409,7 @@ func (c console) sites() error {
 		ui.MenuSection("站点操作")
 		ui.MenuShortcutHint("a", "添加反向代理", "输入域名和代理目标")
 		ui.MenuShortcutHint("s", "添加静态网站", "填写已有网站目录")
+		ui.MenuShortcutHint("f", "添加 stream 转发", "配置本机端口到目标 host:port 的转发")
 		ui.MenuShortcutHint("t", "批量切换启停", "反转启用 / 停用状态")
 		ui.MenuShortcutHint("e", "批量原文编辑", "用编辑器逐个编辑")
 		ui.MenuShortcutHint("i", "已有配置 / 导入", "导入已有站点配置")
@@ -424,30 +425,34 @@ func (c console) sites() error {
 		choice = strings.ToLower(strings.TrimSpace(choice))
 		if index, convErr := strconv.Atoi(choice); convErr == nil && index >= 1 && index <= len(files) {
 			ui.RunAction(c.v, "站点操作失败", func() error {
-				return c.child("站点管理").siteDetail(files[index-1])
+				return c.child("站点与转发").siteDetail(files[index-1])
 			})
 			continue
 		}
 		switch choice {
 		case "a":
 			ui.RunAction(c.v, "添加反向代理失败", func() error {
-				return c.child("站点管理").configure(file{}, site{Kind: "proxy"})
+				return c.child("站点与转发").configure(file{}, site{Kind: "proxy"})
 			})
 		case "s":
 			ui.RunAction(c.v, "添加静态网站失败", func() error {
-				return c.child("站点管理").configure(file{}, site{Kind: "static"})
+				return c.child("站点与转发").configure(file{}, site{Kind: "static"})
+			})
+		case "f":
+			ui.RunAction(c.v, "添加 stream 转发失败", func() error {
+				return c.child("站点与转发").configure(file{}, site{Kind: "tcp"})
 			})
 		case "t":
 			ui.RunAction(c.v, "批量切换启停失败", func() error {
-				return c.child("站点管理").batchToggle(files)
+				return c.child("站点与转发").batchToggle(files)
 			})
 		case "e":
 			ui.RunAction(c.v, "批量原文编辑失败", func() error {
-				return c.child("站点管理").batchEdit(files)
+				return c.child("站点与转发").batchEdit(files)
 			})
 		case "i":
 			ui.RunAction(c.v, "导入已有配置失败", func() error {
-				return c.child("站点管理").existing()
+				return c.child("站点与转发").existing()
 			})
 		default:
 			ui.InvalidChoice()

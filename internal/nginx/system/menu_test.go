@@ -32,7 +32,7 @@ func scripted(t *testing.T, answers string) *ui.UI {
 }
 func TestSystemMenuRendersCategoriesAndKeepsOptionOrder(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
-	c := console{manager: fixture(t), v: scripted(t, "7\n")}
+	c := console{manager: fixture(t), v: scripted(t, "6\n")}
 	output, err := os.CreateTemp(t.TempDir(), "nginx-menu-output")
 	if err != nil {
 		t.Fatal(err)
@@ -45,8 +45,8 @@ func TestSystemMenuRendersCategoriesAndKeepsOptionOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if index != 6 {
-		t.Fatalf("option 7 mapped to index %d", index)
+	if index != 5 {
+		t.Fatalf("option 6 mapped to index %d", index)
 	}
 	data, err := os.ReadFile(output.Name())
 	if err != nil {
@@ -54,24 +54,52 @@ func TestSystemMenuRendersCategoriesAndKeepsOptionOrder(t *testing.T) {
 	}
 	text := string(data)
 	for _, want := range []string{
-		"站点与服务\n\n  1   站点管理\n  2   服务管理",
+		"站点与服务\n\n  1   站点与转发\n  2   服务管理",
 		"配置与维护\n\n  3   全局配置\n  4   检查配置\n  5   查看日志\n  6   备份与恢复",
-		"网络转发\n\n  7   TCP / UDP 转发",
 		"快捷操作\n\n  u   更新",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("menu missing %q in:\n%s", want, text)
 		}
 	}
-	if strings.Contains(text, "容器内 Nginx") {
-		t.Fatalf("system menu should not mix container actions:\n%s", text)
+	for _, removed := range []string{"网络转发", "TCP / UDP 转发", "容器内 Nginx"} {
+		if strings.Contains(text, removed) {
+			t.Fatalf("system menu should not contain %q:\n%s", removed, text)
+		}
 	}
-	if got := systemMenuGroups(true)[0].items[0]; got != "站点管理" {
-		t.Fatalf("installed option 1 = %q, want 站点管理", got)
+	if got := systemMenuGroups(true)[0].items[0]; got != "站点与转发" {
+		t.Fatalf("installed option 1 = %q, want 站点与转发", got)
 	}
 	missing := systemMenuGroups(false)
 	if len(missing) != 1 || len(missing[0].items) != 1 || missing[0].items[0] != "安装" {
 		t.Fatalf("uninstalled system menu = %+v", missing)
+	}
+}
+
+func TestSiteMenuIncludesStreamForwardAction(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	c := console{manager: fixture(t), v: scripted(t, "q\n")}
+	output, err := os.CreateTemp(t.TempDir(), "nginx-site-menu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer output.Close()
+	previous := os.Stdout
+	os.Stdout = output
+	err = c.sites()
+	os.Stdout = previous
+	if !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatalf("sites() error = %v", err)
+	}
+	data, err := os.ReadFile(output.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{"站点与转发", "f   添加 stream 转发", "暂无站点或 stream 转发"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("site menu missing %q:\n%s", want, text)
+		}
 	}
 }
 
