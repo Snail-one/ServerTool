@@ -42,7 +42,7 @@ func AcmeBinary() (string, error) {
 		}
 		return filepath.EvalSymlinks(bin)
 	}
-	return "", fmt.Errorf("请先安装 acme.sh（可在 Nginx 安装菜单中安装，或使用 PATH / /root/.acme.sh/acme.sh）")
+	return "", fmt.Errorf("请先安装 acme.sh（可在 Nginx → SSL 证书管理 中按 i 安装，或使用 PATH / /root/.acme.sh/acme.sh）")
 }
 
 // InstallAcme downloads the official acme.sh repository into AcmeHome.

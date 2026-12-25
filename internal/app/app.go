@@ -72,24 +72,22 @@ func (a *App) Run() error {
 				return ssh.Run(a.ui)
 			})
 		case "3":
+			ui.RunAction(a.ui, "应用服务管理失败，已返回菜单", func() error {
+				return a.runApplicationServices(&menuStatus)
+			})
+		case "4":
 			ui.RunAction(a.ui, "配置管理失败，已返回菜单", func() error {
 				return configuration.Run(a.ui)
 			})
-		case "4":
+		case "5":
 			ui.RunAction(a.ui, "系统工具菜单执行失败，已返回菜单", func() error {
 				return tools.Run(a.ui, a.startup)
 			})
-		case "5":
+		case "6":
 			ui.RunAction(a.ui, "网络管理失败，已返回菜单", func() error {
 				return network.Run(a.ui)
 			})
-		case "6":
-			ui.RunAction(a.ui, "容器管理失败，已返回菜单", func() error {
-				return container.Manage(a.ui)
-			})
 		case "7":
-			ui.RunAction(a.ui, "Nginx 管理失败，已返回菜单", func() error { return nginx.Run(a.ui) })
-		case "8":
 			ui.RunAction(a.ui, "开发环境管理失败，已返回菜单", func() error { return development.Run(a.ui) })
 		case "c":
 			ui.RunAction(a.ui, "清理配置失败，已返回菜单", func() error {
@@ -103,10 +101,10 @@ func (a *App) Run() error {
 				account, _ := system.CurrentTargetUser()
 				menuStatus.RefreshSSH(account)
 			}
-			if choice == "6" || choice == "c" {
+			if choice == "3" || choice == "c" {
 				menuStatus.Runtime = container.RuntimeSummary(container.DetectAllWithProgress(nil))
 			}
-			if choice == "8" {
+			if choice == "7" {
 				menuStatus.GoVersion = golang.CurrentVersion()
 			}
 		}
@@ -116,6 +114,47 @@ func (a *App) Run() error {
 	}
 	fmt.Println("已退出")
 	return nil
+}
+
+func (a *App) runApplicationServices(menuStatus *status.Status) error {
+	invalidChoice := false
+	for !a.ui.InputEnded() {
+		ui.StartPage("容器与 Nginx")
+		runtimeConfigured := strings.TrimSpace(menuStatus.Runtime) != "" && menuStatus.Runtime != "未安装"
+		ui.MenuSection("选择管理对象")
+		ui.MenuOptionStatus("1", "容器管理", ui.SoftwareBadge(defaultStatus(menuStatus.Runtime, "未安装"), runtimeConfigured))
+		ui.MenuOptionStatus("2", "Nginx", nginx.Badge())
+		ui.MenuExit("0/q", "返回")
+		if invalidChoice {
+			ui.InvalidChoice()
+			invalidChoice = false
+		}
+		choice, err := a.ui.Ask("请选择：")
+		if a.ui.InputEnded() {
+			return ui.ErrReturnToMenu
+		}
+		if err != nil {
+			return err
+		}
+		fmt.Println()
+		if ui.IsReturnChoice(choice) {
+			return ui.ErrReturnToMenu
+		}
+		switch strings.ToLower(strings.TrimSpace(choice)) {
+		case "1":
+			ui.RunAction(a.ui, "容器管理失败，已返回容器与 Nginx", func() error {
+				return container.Manage(a.ui)
+			})
+			menuStatus.Runtime = container.RuntimeSummary(container.DetectAllWithProgress(nil))
+		case "2":
+			ui.RunAction(a.ui, "Nginx 管理失败，已返回容器与 Nginx", func() error {
+				return nginx.Run(a.ui)
+			})
+		default:
+			invalidChoice = true
+		}
+	}
+	return ui.ErrReturnToMenu
 }
 
 func currentStatus(report *startup.Report) status.Status {
@@ -145,14 +184,14 @@ func showMenu(status status.Status) {
 	ui.MenuOption("1", "防火墙管理")
 	ui.MenuOptionStatus("2", "SSH 管理", ui.ConfiguredBadge(status.SSH))
 	fmt.Println()
-	ui.MenuSection("系统管理")
-	ui.MenuOption("3", "配置管理")
-	ui.MenuOption("4", "系统工具")
-	ui.MenuOption("5", "网络管理")
-	fmt.Println()
 	ui.MenuSection("应用服务")
-	ui.MenuOptionStatus("6", "容器管理", ui.SoftwareBadge(defaultStatus(status.Runtime, "未安装"), runtimeConfigured))
-	ui.MenuOptionStatus("7", "Nginx", nginx.Badge())
+	ui.MenuOptionStatus("3", "容器与 Nginx",
+		ui.SoftwareBadge(defaultStatus(status.Runtime, "未安装"), runtimeConfigured)+" "+nginx.Badge())
+	fmt.Println()
+	ui.MenuSection("系统管理")
+	ui.MenuOption("4", "配置管理")
+	ui.MenuOption("5", "系统工具")
+	ui.MenuOption("6", "网络管理")
 	fmt.Println()
 	ui.MenuSection("开发工具")
 	goVersion := strings.TrimSpace(status.GoVersion)
@@ -161,7 +200,7 @@ func showMenu(status status.Status) {
 	if goInstalled {
 		goStatus = "已安装 " + goVersion
 	}
-	ui.MenuOptionStatus("8", "开发环境", ui.SoftwareBadge(goStatus, goInstalled))
+	ui.MenuOptionStatus("7", "开发环境", ui.SoftwareBadge(goStatus, goInstalled))
 	fmt.Println()
 	ui.MenuShortcutHint("c", "清理配置", "")
 	ui.MenuExit("0/q", "退出")

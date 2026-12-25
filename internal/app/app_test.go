@@ -30,20 +30,19 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 		"ServerTool",
 		"[版本 v9.8.7]",
 		"安全防护",
-		"系统管理",
 		"应用服务",
+		"系统管理",
 		"开发工具",
-		"容器管理",
+		"容器与 Nginx",
 		"[未安装]",
 		"1   防火墙管理",
 		"2   SSH 管理",
-		"3   配置管理",
-		"4   系统工具",
-		"5   网络管理",
-		"6   容器管理",
-		"7   Nginx",
+		"3   容器与 Nginx",
+		"4   配置管理",
+		"5   系统工具",
+		"6   网络管理",
 		"[已安装 go1.25.1]",
-		"8   开发环境",
+		"7   开发环境",
 		"c   清理配置",
 		"0/q 退出",
 	} {
@@ -55,14 +54,14 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 		t.Fatalf("NO_COLOR 模式不应包含 ANSI 转义序列：%q", output)
 	}
 	if !strings.Contains(output, "安全防护\n\n  1   防火墙管理\n  2   SSH 管理") ||
-		!strings.Contains(output, "系统管理\n\n  3   配置管理\n  4   系统工具\n  5   网络管理") ||
-		!strings.Contains(output, "应用服务\n\n  6   容器管理") ||
-		!strings.Contains(output, "开发工具\n\n  8   开发环境") ||
+		!strings.Contains(output, "应用服务\n\n  3   容器与 Nginx") ||
+		!strings.Contains(output, "系统管理\n\n  4   配置管理\n  5   系统工具\n  6   网络管理") ||
+		!strings.Contains(output, "开发工具\n\n  7   开发环境") ||
 		!strings.Contains(output, "]\n\n  c   清理配置") {
 		t.Fatalf("主菜单分类标题与分组显示异常：\n%s", output)
 	}
-	if toolbox := strings.Index(output, "4   系统工具"); toolbox < 0 {
-		t.Fatalf("系统工具应在第 4 项：\n%s", output)
+	if toolbox := strings.Index(output, "5   系统工具"); toolbox < 0 {
+		t.Fatalf("系统工具应在第 5 项：\n%s", output)
 	} else if cleanup := strings.Index(output, "c   清理配置"); cleanup < 0 || cleanup < toolbox {
 		t.Fatalf("清理配置应在系统工具之后：\n%s", output)
 	}
@@ -73,7 +72,7 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 	}
 	badgeColumn := -1
 	for _, line := range strings.Split(output, "\n") {
-		for _, label := range []string{"1   防火墙管理", "3   配置管理", "4   系统工具", "5   网络管理"} {
+		for _, label := range []string{"1   防火墙管理", "4   配置管理", "5   系统工具", "6   网络管理"} {
 			if strings.Contains(line, label) && strings.Contains(line, "[") {
 				t.Fatalf("主菜单 %s 不应显示状态徽标：%q", label, line)
 			}
@@ -95,7 +94,7 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 }
 
 func isMainStatusRow(line string) bool {
-	for _, label := range []string{"2   SSH 管理", "6   容器管理", "7   Nginx", "8   开发环境"} {
+	for _, label := range []string{"2   SSH 管理", "3   容器与 Nginx", "7   开发环境"} {
 		if strings.Contains(line, label) {
 			return true
 		}

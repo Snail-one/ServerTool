@@ -18,13 +18,13 @@ func TestSSLInfoFieldsShowAcmeAndRenewalStatus(t *testing.T) {
 	if len(fields) < 6 || fields[0].Label != "证书数量" || fields[0].Value != "0 张" {
 		t.Fatalf("unexpected fields: %+v", fields)
 	}
-	if fields[1].Label != "acme.sh" || fields[1].Value != "未安装" {
+	if fields[1].Label != "acme.sh" || fields[1].Value != "未安装" || fields[1].Detail != "按 i 从官方仓库安装" {
 		t.Fatalf("unexpected acme field: %+v", fields[1])
 	}
 	if fields[2].Label != "自动续签" || fields[2].Value != "未启用" {
 		t.Fatalf("unexpected renewal field: %+v", fields[2])
 	}
-	if fields[3].Label != "cron" || fields[3].Value != "未安装" {
+	if fields[3].Label != "cron" || fields[3].Value != "未安装" || fields[3].Detail != "按 c 安装 cron 自动续签依赖" {
 		t.Fatalf("unexpected cron field: %+v", fields[3])
 	}
 

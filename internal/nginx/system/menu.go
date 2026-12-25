@@ -82,7 +82,7 @@ func systemFields(m manager, installed bool) []ui.CardField {
 	check := ui.CardField{Label: "配置检查", Value: "正常"}
 	if _, err := output("nginx", "-t", "-c", m.main); err != nil {
 		check.Value = "检查失败"
-		check.Detail = "选择 8 检查配置查看详情"
+		check.Detail = "选择 5 检查配置查看详情"
 	}
 	fields := []ui.CardField{
 		{Label: "运行状态", Value: state},

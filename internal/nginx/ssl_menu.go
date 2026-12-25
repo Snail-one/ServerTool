@@ -66,54 +66,79 @@ func sslManagement(v *ui.UI) error {
 		cronInstalled := cronAvailable()
 		ui.PrintInfoCard("SSL 证书管理", sslInfoFields(certs, enabled, cronExists, cronInstalled)...)
 		fmt.Println()
+		ui.MenuSection("证书操作")
 		ui.MenuOption("1", "申请 acme.sh 证书")
 		ui.MenuOption("2", "导入已有证书")
 		ui.MenuOption("3", "应用到系统 Nginx 站点")
 		ui.MenuOption("4", "应用到容器 Nginx 站点")
-		ui.MenuOption("5", "删除证书")
+		fmt.Println()
+		ui.MenuSection("自动续签")
 		if enabled {
-			ui.MenuOption("6", "关闭自动续签")
+			ui.MenuOption("5", "关闭自动续签")
 		} else {
-			ui.MenuOption("6", "启用自动续签")
+			ui.MenuOption("5", "启用自动续签")
 		}
-		ui.MenuOption("7", "证书续签后动作")
+		ui.MenuOption("6", "证书续签后动作")
+		fmt.Println()
+		ui.MenuSection("快捷操作")
+		if !cronInstalled {
+			ui.MenuShortcutHint("c", "安装 cron 自动续签依赖", "")
+		}
+		ui.MenuShortcutHint("d", "删除证书", "")
 		acmeLabel := "安装 acme.sh"
 		if _, err := ssl.AcmeBinary(); err == nil {
 			acmeLabel = "更新 acme.sh"
 		}
-		ui.MenuOption("8", acmeLabel)
-		total := 8
-		if !cronInstalled {
-			total = 9
-			ui.MenuOption("9", "安装 cron 自动续签依赖")
-		}
+		ui.MenuShortcutHint("i", acmeLabel, "")
 		ui.MenuExit("0/q", "返回")
-		choice, err := common.Choose(v, total)
+		choice, err := sslMenuChoice(v, cronInstalled)
 		if err != nil {
 			return err
 		}
 		switch choice {
-		case 0:
+		case "1":
 			ui.RunAction(v, "申请证书失败", func() error { return issueCertificate(v) })
-		case 1:
+		case "2":
 			ui.RunAction(v, "导入证书失败", func() error { return importCertificate(v) })
-		case 2:
+		case "3":
 			ui.RunAction(v, "应用证书到系统 Nginx 失败", func() error { return applyCertificate(v, false) })
-		case 3:
+		case "4":
 			ui.RunAction(v, "应用证书到容器 Nginx 失败", func() error { return applyCertificate(v, true) })
-		case 4:
-			ui.RunAction(v, "删除证书失败", func() error { return deleteCertificate(v) })
-		case 5:
+		case "5":
 			ui.RunAction(v, "切换自动续签失败", func() error { return toggleRenewal(v) })
-		case 6:
+		case "6":
 			ui.RunAction(v, "证书动作配置失败", func() error { return nginxsystem.CertificateActions(v) })
-		case 7:
-			ui.RunAction(v, "安装 acme.sh 失败", func() error { return installAcme(v) })
-		case 8:
+		case "c":
 			ui.RunAction(v, "安装 cron 失败", func() error { return ensureCronForRenewal(v) })
+		case "d":
+			ui.RunAction(v, "删除证书失败", func() error { return deleteCertificate(v) })
+		case "i":
+			ui.RunAction(v, "安装 acme.sh 失败", func() error { return installAcme(v) })
 		}
 	}
 	return ui.ErrReturnToMenu
+}
+
+func sslMenuChoice(v *ui.UI, cronInstalled bool) (string, error) {
+	for {
+		raw, err := v.Ask("请选择：")
+		if err != nil {
+			return "", err
+		}
+		if ui.IsReturnChoice(raw) {
+			return "", ui.ErrReturnToMenu
+		}
+		choice := strings.ToLower(strings.TrimSpace(raw))
+		switch choice {
+		case "1", "2", "3", "4", "5", "6", "d", "i":
+			return choice, nil
+		case "c":
+			if !cronInstalled {
+				return choice, nil
+			}
+		}
+		ui.InvalidChoice()
+	}
 }
 
 func sslInfoFields(certs []ssl.Certificate, renewalEnabled, cronExists, cronInstalled bool) []ui.CardField {
@@ -127,7 +152,7 @@ func sslInfoFields(certs []ssl.Certificate, renewalEnabled, cronExists, cronInst
 		renewalDetail = ssl.CronPath + " · 已手动关闭"
 	}
 	acmeStatus := "未安装"
-	acmeDetail := "选择 8 从官方仓库安装"
+	acmeDetail := "按 i 从官方仓库安装"
 	if path, err := ssl.AcmeBinary(); err == nil {
 		acmeStatus = "已安装"
 		acmeDetail = path + " · 工作目录 " + ssl.AcmeHome
@@ -136,7 +161,7 @@ func sslInfoFields(certs []ssl.Certificate, renewalEnabled, cronExists, cronInst
 	cronDetail := "自动续签任务依赖"
 	if !cronInstalled {
 		cronStatus = "未安装"
-		cronDetail = "选择 9 安装 cron 自动续签依赖"
+		cronDetail = "按 c 安装 cron 自动续签依赖"
 	}
 	fields := []ui.CardField{
 		{Label: "证书数量", Value: fmt.Sprintf("%d 张", len(certs))},
