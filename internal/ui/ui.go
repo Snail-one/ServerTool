@@ -395,6 +395,10 @@ func PrintSectionCard(title string, fields ...CardField) {
 	PrintInfoCard(title, fields...)
 }
 
+func PrintUpdateCard(title string, fields ...CardField) {
+	printCard(title, blue, fields)
+}
+
 func PrintSuccessCard(title string, fields ...CardField) {
 	printCard(title, green, fields)
 }

@@ -440,7 +440,15 @@ func (c console) save(batch []change) error {
 			action = "新增配置"
 		}
 		fmt.Println()
-		ui.PrintInfoCard(action, ui.CardField{Label: "文件", Value: x.Before.Path})
+		field := ui.CardField{Label: "文件", Value: x.Before.Path}
+		switch action {
+		case "新增配置":
+			ui.PrintSuccessCard(action, field)
+		case "删除配置":
+			ui.PrintDangerCard(action, field)
+		default:
+			ui.PrintUpdateCard(action, field)
+		}
 		fmt.Println()
 		if !x.After.Exists {
 			continue

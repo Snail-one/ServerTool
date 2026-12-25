@@ -277,6 +277,7 @@ func TestSemanticCardsUseSharedLayoutAndColors(t *testing.T) {
 	output := captureStdout(t, func() {
 		PrintInfoCard("运行状态", CardField{Label: "nftables", Value: InstallationBadge(true) + " v1.1.3"})
 		PrintSectionCard("当前配置")
+		PrintUpdateCard("修改配置")
 		PrintSuccessCard("配置完成",
 			CardField{Label: "端口", Value: "30948"},
 			CardField{Label: "SSH 配置", Value: "/usr/sbin/sshd -T", Detail: "实际生效配置"},
@@ -287,6 +288,7 @@ func TestSemanticCardsUseSharedLayoutAndColors(t *testing.T) {
 	for _, header := range []string{
 		bold + orange + "╭─ 运行状态" + reset,
 		bold + orange + "╭─ 当前配置" + reset,
+		bold + blue + "╭─ 修改配置" + reset,
 		bold + green + "╭─ 配置完成" + reset,
 		bold + yellow + "╭─ 确认变更" + reset,
 		bold + red + "╭─ 永久删除" + reset,
