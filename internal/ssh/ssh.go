@@ -18,11 +18,15 @@ func Run(view *ui.UI) error {
 		status := currentStatus()
 		ui.MenuTitle("SSH 管理")
 		ui.PrintInfoCard("SSH 常用信息", status.fields...)
+		fmt.Println()
+		ui.MenuSection("访问与认证")
 		ui.MenuOptionStatus("1", "SSH 公钥", ui.ConfiguredBadge(status.keys))
-		ui.MenuOptionStatus("2", "SSH 安全策略", ui.ConfiguredBadge(status.security))
-		ui.MenuOption("3", "查看生效配置")
 		rootLoginEnabled := status.rootLogin == "允许登录" || status.rootLogin == "仅允许密钥登录" || status.rootLogin == "仅允许强制命令"
-		ui.MenuOptionStatus("4", "Root SSH 登录策略", ui.SoftwareBadge(status.rootLogin, rootLoginEnabled))
+		ui.MenuOptionStatus("2", "Root SSH 登录策略", ui.SoftwareBadge(status.rootLogin, rootLoginEnabled))
+		fmt.Println()
+		ui.MenuSection("策略与诊断")
+		ui.MenuOptionStatus("3", "SSH 安全策略", ui.ConfiguredBadge(status.security))
+		ui.MenuOption("4", "查看生效配置")
 		ui.MenuExit("0/q", "返回")
 
 		choice, err := view.Ask("请选择：")
@@ -40,16 +44,16 @@ func Run(view *ui.UI) error {
 				return keys.Run(view)
 			})
 		case "2":
+			ui.RunAction(view, "Root SSH 登录策略配置失败，已返回 SSH 管理", func() error {
+				return rootlogin.Run(view, security.CurrentRootLogin, security.UpdateRootLoginPolicy)
+			})
+		case "3":
 			ui.RunAction(view, "SSH 安全策略配置失败，已返回 SSH 管理", func() error {
 				return security.Run(view)
 			})
-		case "3":
+		case "4":
 			ui.RunAction(view, "查看 SSH 生效配置失败，已返回 SSH 管理", func() error {
 				return sshstatus.Run(view, security.ReadStatus)
-			})
-		case "4":
-			ui.RunAction(view, "Root SSH 登录策略配置失败，已返回 SSH 管理", func() error {
-				return rootlogin.Run(view, security.CurrentRootLogin, security.UpdateRootLoginPolicy)
 			})
 		default:
 			ui.InvalidChoice()

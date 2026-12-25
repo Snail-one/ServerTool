@@ -17,7 +17,7 @@ func TestSSHPagesReturnToManagementWithoutExtraPause(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer input.Close()
-	if _, err := input.WriteString("2\nq\n3\nr\nq\n4\nq\nq\nparent-next\n"); err != nil {
+	if _, err := input.WriteString("3\nq\n4\nr\nq\n2\nq\nq\nparent-next\n"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := input.Seek(0, 0); err != nil {
@@ -55,6 +55,8 @@ func TestSSHPagesReturnToManagementWithoutExtraPause(t *testing.T) {
 		"SSH 管理  ›  SSH 安全策略":      1,
 		"SSH 管理  ›  查看生效配置":        2,
 		"SSH 管理  ›  Root SSH 登录策略": 1,
+		"访问与认证":                    4,
+		"策略与诊断":                    4,
 	} {
 		if got := strings.Count(string(text), title); got != want {
 			t.Errorf("page %q displayed %d times, want %d", title, got, want)

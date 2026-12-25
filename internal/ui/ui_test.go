@@ -180,8 +180,8 @@ func TestMenuSectionUsesPrimaryColor(t *testing.T) {
 	output := captureStdout(t, func() {
 		MenuSection("终端环境")
 	})
-	if !strings.Contains(output, bold+orange+"终端环境"+reset) {
-		t.Fatalf("菜单分组标题未使用橙色主题色：%q", output)
+	if output != bold+orange+"终端环境"+reset+"\n\n" {
+		t.Fatalf("菜单分组标题未使用橙色主题色并与内容隔开：%q", output)
 	}
 }
 
