@@ -89,6 +89,9 @@ func (c console) configure(old file, s site) error {
 			{Run: func() error {
 				return askStep(func(f *common.Form) error {
 					s.Port = f.Number("监听端口", s.Port)
+					if f.Err == nil && !port(s.Port) {
+						f.Err = fmt.Errorf("监听端口无效，请输入 1-65535")
+					}
 					return nil
 				})
 			}},
@@ -216,6 +219,9 @@ func (c console) configure(old file, s site) error {
 			ui.PromptStep{Run: func() error {
 				return askStep(func(f *common.Form) error {
 					s.Port = f.Number("HTTP 端口", s.Port)
+					if f.Err == nil && !port(s.Port) {
+						f.Err = fmt.Errorf("HTTP 端口无效，请输入 1-65535")
+					}
 					return nil
 				})
 			}},
@@ -248,6 +254,9 @@ func (c console) configure(old file, s site) error {
 			ui.PromptStep{Enabled: func() bool { return useHTTPS }, Run: func() error {
 				return askStep(func(f *common.Form) error {
 					s.TLS = f.Number("HTTPS 端口", s.TLS)
+					if f.Err == nil && !port(s.TLS) {
+						f.Err = fmt.Errorf("HTTPS 端口无效，请输入 1-65535")
+					}
 					return nil
 				})
 			}},

@@ -338,6 +338,18 @@ func TestCreateProxyValidatesDomain(t *testing.T) {
 	}
 }
 
+func TestCreateConfigValidatesPorts(t *testing.T) {
+	m := fixture(t)
+	c := console{manager: m, v: scripted(t, "example.org\n3000\n\n80000\n")}
+	if err := c.configure(file{}, site{Kind: "proxy"}); err == nil || !strings.Contains(err.Error(), "HTTP 端口无效") {
+		t.Fatalf("HTTP port error = %v", err)
+	}
+	c = console{manager: m, v: scripted(t, "rule\ntcp\n70000\n")}
+	if err := c.configure(file{}, site{Kind: "tcp"}); err == nil || !strings.Contains(err.Error(), "监听端口无效") {
+		t.Fatalf("stream port error = %v", err)
+	}
+}
+
 func TestConfigureFormBackPreservesValues(t *testing.T) {
 	m := fixture(t)
 	c := console{manager: m, v: scripted(t, "example.org\n3000\n\n0\ny\n8080\n\n\ny\n")}
