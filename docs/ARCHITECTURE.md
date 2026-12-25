@@ -100,7 +100,6 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 │       ├── .vscode-server-insiders/         可被彻底删除
 │       └── .vscode-remote/                  旧版目录，可被彻底删除
 ├── root/
-│   ├── .acme.sh/                            acme.sh 回退查找目录
 │   └── .config/containers/                  Podman rootful 配置
 ├── opt/
 │   └── go/                                  Go 版本管理根目录
@@ -126,6 +125,8 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 │   └── nut/                                 usbhid-ups 检测
 ├── var/
 │   ├── lib/
+│   │   ├── snailtool-acme/                  acme.sh 和独立账户的 state/ 目录
+│   │   ├── snailtool-acme-webroot/          HTTP-01 验证目录
 │   │   ├── snailtool/                       工具持久数据根目录
 │   │   │   ├── backups/
 │   │   │   │   ├── firewall/
@@ -138,8 +139,6 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 │   │   │   │   └── wireguard/etc/wireguard/ WireGuard 配置历史备份
 │   │   │   ├── certs/
 │   │   │   │   └── <域名>/                  fullchain.pem、privkey.pem、meta.json、deployment.json、after-install.sh
-│   │   │   ├── acme/                        acme.sh 脚本、dnsapi/deploy/notify 和工作目录
-│   │   │   ├── acme-webroot/                ACME HTTP 验证目录
 │   │   │   ├── nginx/                       容器 Nginx 数据
 │   │   │   │   ├── docker-compose.yml       Compose 配置
 │   │   │   │   ├── conf.d/                  容器站点配置
@@ -187,9 +186,8 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 | `/var/lib/snailtool/backups/wireguard/` | WireGuard 备份目录；按来源路径创建 `etc/wireguard/`，保存接口配置历史备份 |
 | `/var/lib/snailtool/certs/` | 统一证书库根目录 |
 | `/var/lib/snailtool/certs/<域名>/` | 单个域名的 `fullchain.pem`、`privkey.pem`、`meta.json`、`deployment.json`、`after-install.sh`；泛域名目录名把 `*.` 转为 `_wildcard.` |
-| `/var/lib/snailtool/acme/` | 在 `Nginx → SSL 证书管理 → i 安装/更新 acme.sh` 中从官方仓库安装的脚本、`dnsapi/`、`deploy/`、`notify/` 及配置和工作目录，通过 `acme.sh --home` 使用；保留已有 `account.conf` 和证书数据 |
-| `/var/lib/snailtool-acme-webroot/` | 新接入的系统 Nginx HTTP-01 验证目录，独立于私有数据目录，保留供续签使用 |
-| `/var/lib/snailtool/acme-webroot/` | 容器 HTTP-01 验证目录，容器内挂载为 `/var/lib/nginx/snail-acme`。已有系统内联验证块继续使用原路径 |
+| `/var/lib/snailtool-acme/` | root 安装的 acme.sh 与插件。独立系统账户 `snail-acme` 管理 `state/` 下的账户、DNS 凭据及待部署文件 |
+| `/var/lib/snailtool-acme-webroot/` | 系统和容器 Nginx 的 HTTP-01 验证目录，容器内只读挂载为 `/var/lib/nginx/snail-acme` |
 | `/var/lib/snailtool/nginx/` | 容器 Nginx 数据目录，包含 `docker-compose.yml`、站点配置和网站文件 |
 | `/var/lib/snailtool/nginx/conf.d/` | 容器 Nginx 站点配置，挂载到容器 `/etc/nginx/conf.d`；`default.conf` 为默认兜底（首行带模板内容摘要），业务站点配置命名为 `snail-*.conf` |
 | `/var/lib/snailtool/nginx/conf.d/common/` | 容器独立的反代公共配置，随配置目录挂载到 `/etc/nginx/conf.d/common/` |
@@ -207,7 +205,6 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 | `<用户主目录>/.docker/` | 保存 Docker 客户端 `config.json`；设置 `DOCKER_CONFIG` 时改用该环境变量目录，不再使用此目录 |
 | `<用户主目录>/.config/containers/` | Podman rootless 用户配置；Podman 完全卸载时删除，rootful 对应 `/root/.config/containers/` |
 | `<用户主目录>/.vscode-server/`、`<用户主目录>/.vscode-server-insiders/`、`<用户主目录>/.vscode-remote/` | VS Code Server 安装目录；仅在“彻底删除 VS Code Server”时删除 |
-| `/root/.acme.sh/` | 未找到 `/var/lib/snailtool/acme/acme.sh` 或 PATH 中的 `acme.sh` 时的回退查找目录（实际读取 `/root/.acme.sh/acme.sh`） |
 
 该目录下直接读写的配置文件还包括 `~/.bashrc`、`~/.vimrc`、`~/.tmux.conf`，均只修改带 `SNAIL` 标记的托管区块（`~/.vimrc` 兼容旧版整份模板）。
 
@@ -227,7 +224,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 | `/etc/apt/sources.list.d/`、`/etc/apt/keyrings/` | Docker 安装写入 `docker.sources`、`docker.asc`；卸载删除对应文件；中断临时文件清理扫描这些目录 |
 | `/etc/yum.repos.d/`、`/etc/pki/rpm-gpg/` | RPM 系发行版安装 Docker 时写入 `docker-ce.repo`、`docker-ce.asc`；卸载删除；临时文件清理扫描 |
 | `/etc/nut/` | 管理 `nut.conf`、`ups.conf`、`upsd.conf`、`upsd.users`、`upsmon.conf`、`upssched.conf` 的 UPS 配置和首次备份/恢复；临时文件清理扫描 |
-| `/etc/cron.d/` | 写入、禁用 `snailtool-nginx-acme`，配置 acme.sh 每日续签任务 |
+| `/etc/cron.d/` | 写入、禁用 `snailtool-nginx-acme`，每天 03:23 由 root 调用已安装的 ServerTool 执行 `renew-certificates` |
 | `/etc/nginx/` | 系统 Nginx 配置根目录；主配置实际路径以 `nginx -V` 的 `--conf-path` 为准（默认 `/etc/nginx/nginx.conf`）；读取 `conf.d/`、`sites-enabled/`、`sites-available/`、`http.d/` 中的已有配置 |
 | `<Nginx 主配置目录>/snailtool/http/`、`<Nginx 主配置目录>/snailtool/stream/` | 系统 Nginx 托管站点和 TCP/UDP 转发配置目录；停用文件以 `.conf.off` 结尾 |
 | `/etc/wireguard/` | 读取/创建/编辑/删除接口配置 `<接口名>.conf`，修改前备份到数据目录；卸载工具时保留 |
@@ -288,7 +285,7 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 | Swap | `fallocate`、`mkswap`、`swapon`、`swapoff`、`blkid`、`chattr` | 分配、格式化、启用/停用、识别 Swap；btrfs 上设置 `+C` |
 | UPS（NUT） | 包管理器、`dpkg-query`、`rpm`、`pacman`、`systemctl`、`lsusb`、`upsc` | 安装 NUT、管理 `nut-driver@ups`/`nut-server`/`nut-monitor`、列出 USB 设备、验证 UPS 通信 |
 | 容器管理 | `docker`、`dockerd`、`podman`、`docker compose`/`docker-compose`、`podman compose`/`podman-compose`、`systemctl`、`journalctl`、`gpg`、`dpkg`、`uname`、`runuser`、`groupdel`、`sh` | 容器、镜像、网络、卷、Compose 项目、日志和资源清理；Docker 官方脚本安装通过 `sh` 执行下载脚本；Podman 完全卸载通过 `runuser` 清理用户数据 |
-| Nginx（系统与证书） | `nginx`、`systemctl`、`journalctl`、`tail`、`diff`、`vim`/`vi`/`nano`、`acme.sh`（`/var/lib/snailtool/acme/acme.sh`、PATH 或 `/root/.acme.sh/acme.sh`）、`/bin/sh` | 检测配置路径、测试/加载/查看配置、管理服务、查看日志、生成差异预览、编辑配置、申请/续签证书和执行证书动作 |
+| Nginx（系统与证书） | `nginx`、`systemctl`、`journalctl`、`tail`、`diff`、`vim`/`vi`/`nano`、`acme.sh`（`/var/lib/snailtool-acme/acme.sh`）、`/bin/sh` | 检测配置路径、测试/加载/查看配置、管理服务、查看日志、生成差异预览、编辑配置、申请/续签证书和执行证书动作 |
 | Nginx（容器） | `docker`、`podman`、对应 Compose 命令、`systemctl`（证书动作）、`diff` | 查询/管理 Nginx 容器、执行容器内 `nginx -t`/`nginx -s reload`、生成配置差异预览、Compose 拉取和启动、重启/删除容器 |
 | WireGuard | `wg`、`wg-quick`、`systemctl`、`ip`、包管理器、`vim`/`vi`/`nano` | 生成密钥、查看接口/对端/握手流量、启停接口、设置自启、编辑配置、安装/卸载 `wireguard-tools` |
 | 清理与卸载 | `systemctl`、`nft`、包管理器、`groupdel`、`runuser`、`snail` | 清理防火墙/NUT/Docker/Podman/Nginx/WireGuard/Go；卸载时调用已安装程序自身的 `clean-data --yes` |
@@ -335,7 +332,7 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 | 容器资源清理 | Docker 选项 1–10：构建缓存、悬空/未使用镜像、未使用网络、停止容器、未使用数据卷（7 含命名卷，10 深度清理保留命名卷但包含匿名卷）、系统清理；Podman 选项 3–10：镜像、网络、停止容器、系统清理（7/8，保留卷）、未使用数据卷（10）。均通过运行时 `prune` 命令永久删除 |
 | Docker 配置中的移除操作 | 移除服务代理（备份后删除代理行/空 drop-in，daemon-reload，必要时 try-restart）、移除构建与容器代理（备份后移除三个默认代理键，不重启服务）、移除日志轮转（备份后移除 `log-driver`/`log-opts`，必要时 try-restart） |
 | Nginx 删除站点/容器站点 | 删除托管站点配置或容器 `snail-*.conf`；不删除网站目录、统一证书库中的证书和手动内容 |
-| Nginx 删除证书 | 无系统/容器引用时删除统一证书库中的证书、私钥、`meta.json`、`deployment.json`、`after-install.sh`，并在目录为空时移除域名目录；acme.sh 证书移除另调用 `acme.sh --remove` |
+| Nginx 删除证书 | 无系统/容器引用时删除统一证书库中的证书、私钥、`meta.json`、`deployment.json`、`after-install.sh`，并在目录为空时移除域名目录。移除库内副本不会停止 acme.sh 的续签记录 |
 | 系统 Nginx 卸载 | 停止 `nginx.service` 并由包管理器移除 `nginx` 包；保留 `/etc/nginx` 配置、统一证书库、acme.sh、stream 模块和容器数据 |
 | 容器 Nginx 卸载 | 执行运行时 `rm -f` 删除选中的 Nginx 容器；可选择删除 `/var/lib/snailtool/nginx/`（Compose、站点配置、网站目录），统一证书库和 acme 数据不在此目录 |
 | Docker 卸载（保留数据） | 删除 `snail-docker-forward.service` 辅助服务，停止并禁用 `docker.service`/`docker.socket`，包管理器卸载 Docker 包，删除 Docker 软件源和密钥文件；保留 `/var/lib/docker`、`/etc/docker`、systemd 配置和 `docker` 组 |
@@ -361,3 +358,11 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 - 根目录 Swap：`.servertool-swap-<数字>`（普通文件、权限 `0600`、非活动 Swap）、`.servertool-swap-backup-<数字>` 目录（权限 `0700`，仅含 0 或 1 个 `swapfile` 且满足恢复条件时清理）。
 
 清理前会读取 `/proc` 中进程的当前目录和已打开文件；仍被使用、被用作工作目录或可能用于活动 Swap 恢复的项会单独列出并保留。扫描或删除期间持有 `/tmp/.servertool-temps-<UID>.lock` 独占锁，安装、更新和其他写入临时文件的操作持有共享锁。只有确认后才删除；删除前再次核对身份、类型、软链接和挂载点，任何一项变化都会停止。
+
+### 证书部署和续签后动作
+
+- 在 SSL 证书管理中安装 acme.sh 时，ServerTool 使用 `useradd` 创建禁止登录的系统账户 `snail-acme`。签发和续签子进程清空附加组，不需要 sudo 或 Docker 权限。程序目录与账户状态目录分别通过 `--home` 和 `--config-home` 指定。
+- `sudo snail renew-certificates` 运行一次正常续签检查。定时任务使用启用时的 ServerTool 绝对路径，移动程序后需重新启用。服务器需运行 cron 或 crond。手动调用外部 acme.sh 不会触发 ServerTool 的部署流程。
+- root 只从工作目录读取已登记域名的暂存证书和私钥。先校验域名和密钥，再更新统一证书库和一组可选的宿主机部署路径。证书详情按 `p` 配置路径，切换路径会保留旧文件。导入证书仅在手动更新时部署。
+- 每轮部署完成后，按启用的配置中直接引用的证书路径识别系统 Nginx 和挂载托管配置及证书库的运行中容器。默认先检查配置，再平滑重载。外部服务可在证书续签后动作菜单中添加。自定义脚本和命令以 root 执行，只应填写管理员控制的内容。
+- 以服务名或容器引擎和名称去重，显式重启优先。自定义脚本与命令按各证书分别执行。发生写入错误时尝试回滚该证书的文件。动作失败时保留已部署证书和 `pending.json`，下一轮跳过已经成功的动作。无变化且无待处理动作时跳过重载。

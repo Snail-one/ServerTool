@@ -75,7 +75,10 @@ func TestInstallAcmeDownloadsOfficialArchiveAndPreservesConfig(t *testing.T) {
 	t.Cleanup(func() {
 		acmeArchiveURL, acmeHTTPClient, AcmeHome = previousURL, previousClient, previousHome
 	})
-	if err := os.WriteFile(filepath.Join(AcmeHome, "account.conf"), []byte("ACCOUNT_EMAIL='keep'\n"), 0600); err != nil {
+	if err := os.MkdirAll(StateDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(StateDir(), "account.conf"), []byte("ACCOUNT_EMAIL='keep'\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := InstallAcme(); err != nil {
@@ -91,7 +94,7 @@ func TestInstallAcmeDownloadsOfficialArchiveAndPreservesConfig(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(AcmeHome, "dnsapi", "dns_cf.sh")); err != nil {
 		t.Fatal(err)
 	}
-	if got := string(mustReadFile(t, filepath.Join(AcmeHome, "account.conf"))); got != "ACCOUNT_EMAIL='keep'\n" {
+	if got := string(mustReadFile(t, filepath.Join(StateDir(), "account.conf"))); got != "ACCOUNT_EMAIL='keep'\n" {
 		t.Fatalf("account.conf changed: %q", got)
 	}
 }

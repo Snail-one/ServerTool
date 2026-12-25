@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"snail_tool/internal/nginx/common"
@@ -90,15 +91,11 @@ func ProviderLabel(value string) string {
 }
 
 func AcmeBinary() (string, error) {
-	candidates := []string{filepath.Join(AcmeHome, "acme.sh"), "acme.sh", "/root/.acme.sh/acme.sh"}
-	for _, candidate := range candidates {
-		bin, err := exec.LookPath(candidate)
-		if err != nil {
-			continue
-		}
-		return filepath.EvalSymlinks(bin)
+	bin, err := exec.LookPath(filepath.Join(AcmeHome, "acme.sh"))
+	if err != nil {
+		return "", fmt.Errorf("请先在 Nginx → SSL 证书管理 中按 i 安装 acme.sh")
 	}
-	return "", fmt.Errorf("请先安装 acme.sh（可在 Nginx → SSL 证书管理 中按 i 安装，或使用 PATH / /root/.acme.sh/acme.sh）")
+	return bin, nil
 }
 
 // InstallAcme downloads the official acme.sh repository into AcmeHome.
@@ -221,7 +218,7 @@ func extractAcmeArchive(archive []byte, staging string) (string, error) {
 }
 
 func publishAcme(root string) error {
-	if err := storage.EnsurePrivateDir(AcmeHome); err != nil {
+	if _, err := prepareWorker(); err != nil {
 		return err
 	}
 	entries := []string{"acme.sh", "acme.sh.completion"}
@@ -256,6 +253,9 @@ func copyAcmeEntry(source, target string) error {
 		if err := storage.EnsurePrivateDir(target); err != nil {
 			return err
 		}
+		if err := os.Chmod(target, 0755); err != nil {
+			return err
+		}
 		entries, err := os.ReadDir(source)
 		if err != nil {
 			return fmt.Errorf("读取 acme.sh 目录失败: %w", err)
@@ -278,58 +278,8 @@ func copyAcmeEntry(source, target string) error {
 	if info.Mode().Perm()&0111 != 0 || filepath.Base(target) == "acme.sh" {
 		mode = 0755
 	}
-	if err := storage.EnsurePrivateDir(filepath.Dir(target)); err != nil {
-		return err
-	}
+
 	return storage.AtomicWriteFile(target, data, storage.AtomicWriteOptions{Mode: mode, ForceMode: true})
-}
-
-func RunAcme(env []string, args ...string) error {
-	bin, err := AcmeBinary()
-	if err != nil {
-		return err
-	}
-	if err := storage.EnsurePrivateDir(AcmeHome); err != nil {
-		return err
-	}
-	cmd := exec.Command(bin, append([]string{"--home", AcmeHome}, args...)...)
-	cmd.Env = append(os.Environ(), env...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
-}
-
-func reloadHookPath() string {
-	return filepath.Join(Root, ".reload-hook.sh")
-}
-
-func writeReloadHook() (string, error) {
-	if err := storage.EnsurePrivateDir(Root); err != nil {
-		return "", err
-	}
-	hook := reloadHookPath()
-	script := `#!/bin/sh
-if command -v nginx >/dev/null 2>&1; then
-  if nginx -t >/dev/null 2>&1; then
-    systemctl reload nginx >/dev/null 2>&1 || true
-  fi
-fi
-for engine in docker podman; do
-  command -v "$engine" >/dev/null 2>&1 || continue
-  "$engine" ps --format '{{.ID}}|{{.Image}}|{{.Names}}' 2>/dev/null | while IFS='|' read -r id image name; do
-    case "$image $name" in
-      *nginx*|*Nginx*)
-        "$engine" exec "$id" nginx -t >/dev/null 2>&1 && "$engine" exec "$id" nginx -s reload >/dev/null 2>&1 || true
-        ;;
-    esac
-  done
-done
-exit 0
-`
-	if err := storage.AtomicWriteFile(hook, []byte(script), storage.AtomicWriteOptions{Mode: 0755, ForceMode: true}); err != nil {
-		return "", err
-	}
-	return hook, nil
 }
 
 // Issue requests a certificate from the default provider (Let's Encrypt).
@@ -373,7 +323,7 @@ func IssueWithOptions(options IssueOptions) error {
 		if !common.PathOK(root) {
 			return fmt.Errorf("HTTP-01 验证目录无效")
 		}
-		if err := os.MkdirAll(root, 0755); err != nil {
+		if err := prepareWebroot(root); err != nil {
 			return err
 		}
 		args = append(args, "--webroot", root)
@@ -397,7 +347,7 @@ func IssueWithOptions(options IssueOptions) error {
 		return fmt.Errorf("不支持的验证方式")
 	}
 	args = append(args, "--accountemail", options.Email)
-	return issuePrepared(domainName, selected.Name, env, args)
+	return issuePrepared(domainName, env, args)
 }
 
 // IssueWithProvider requests a certificate from the selected ACME provider
@@ -419,7 +369,7 @@ func IssueWithProvider(domainName, method, zone, token, email, provider string) 
 	return IssueWithOptions(options)
 }
 
-func issuePrepared(domainName, provider string, env, args []string) error {
+func issuePrepared(domainName string, env, args []string) error {
 	if err := RunAcme(env, args...); err != nil {
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) || exit.ExitCode() != 2 {
@@ -427,48 +377,7 @@ func issuePrepared(domainName, provider string, env, args []string) error {
 		}
 		fmt.Println("acme.sh 跳过重复签发，将使用已有证书")
 	}
-	hook, err := writeReloadHook()
-	if err != nil {
-		return err
-	}
-	actionHook := filepath.Join(Dir(domainName), "after-install.sh")
-	if info, statErr := os.Lstat(actionHook); statErr == nil && info.Mode().IsRegular() {
-		hook = actionHook
-	}
-	dir := Dir(domainName)
-	if err := storage.EnsurePrivateDir(dir); err != nil {
-		return err
-	}
-	if err := os.Chmod(dir, 0755); err != nil {
-		return err
-	}
-	if err := RunAcme(nil, "--install-cert", "-d", domainName, "--ecc",
-		"--fullchain-file", CertPath(domainName), "--key-file", KeyPath(domainName),
-		"--reloadcmd", "/bin/sh "+hook); err != nil {
-		return fmt.Errorf("证书安装失败：%w", err)
-	}
-	_ = os.Chmod(CertPath(domainName), 0644)
-	if err := os.Chmod(KeyPath(domainName), 0600); err != nil {
-		return err
-	}
-	certData, _, err := storage.ReadRegularFile(CertPath(domainName))
-	if err != nil {
-		return err
-	}
-	keyData, _, err := storage.ReadRegularFile(KeyPath(domainName))
-	if err != nil {
-		return err
-	}
-	if err := common.ValidateCertData(domainName, certData, keyData); err != nil {
-		return fmt.Errorf("已签发证书校验失败：%w", err)
-	}
-	if err := WriteMeta(Certificate{Domain: domainName, Source: "acme", Provider: provider, Cert: CertPath(domainName), Key: KeyPath(domainName)}); err != nil {
-		return err
-	}
-	if err := EnableRenewal(); err != nil {
-		fmt.Printf("证书已签发，但自动续签配置失败：%v，请在 SSL 证书管理菜单中启用自动续签。\n", err)
-	}
-	return nil
+	return RunAcme(nil, "--install-cert", "-d", domainName, "--ecc", "--fullchain-file", stagePath(domainName, ".cer"), "--key-file", stagePath(domainName, ".key"), "--reloadcmd", ":")
 }
 
 func RenewalStatus() (enabled bool, exists bool, err error) {
@@ -486,15 +395,33 @@ func RenewalStatus() (enabled bool, exists bool, err error) {
 }
 
 func EnableRenewal() error {
-	bin, err := AcmeBinary()
+	_, err := AcmeBinary()
 	if err != nil {
 		return err
 	}
-	if err := storage.EnsurePrivateDir(AcmeHome); err != nil {
+	if _, err := prepareWorker(); err != nil {
 		return err
 	}
+	bin, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if !common.PathOK(bin) {
+		return fmt.Errorf("无效的 ServerTool 路径 %q", bin)
+	}
+	if os.Geteuid() == 0 {
+		for p := bin; p != "/"; p = filepath.Dir(p) {
+			info, e := os.Lstat(p)
+			if e != nil {
+				return e
+			}
+			if info.Sys().(*syscall.Stat_t).Uid != 0 || info.Mode().Perm()&0022 != 0 || info.Mode()&os.ModeSymlink != 0 {
+				return fmt.Errorf("自动续签要求 ServerTool 安装在 root 控制的路径：%s", p)
+			}
+		}
+	}
 	job := cronMarker + "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n" +
-		fmt.Sprintf("23 3 * * * root %s --cron --home %s\n", bin, AcmeHome)
+		fmt.Sprintf("23 3 * * * root %s renew-certificates\n", bin)
 	return storage.AtomicWriteFile(CronPath, []byte(job), storage.AtomicWriteOptions{Mode: 0644, ForceMode: true})
 }
 

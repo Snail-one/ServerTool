@@ -159,7 +159,7 @@ func sslInfoFields(certs []ssl.Certificate, renewalEnabled, cronExists, cronInst
 	acmeDetail := "按 i 从官方仓库安装"
 	if path, err := ssl.AcmeBinary(); err == nil {
 		acmeStatus = "已安装"
-		acmeDetail = path + " · 工作目录 " + ssl.AcmeHome
+		acmeDetail = path + " · 运行用户 snail-acme · 工作目录 " + ssl.AcmeHome
 	}
 	cronStatus := "已安装"
 	cronDetail := "自动续签任务依赖"
@@ -181,7 +181,7 @@ func installAcme(v *ui.UI) error {
 	if _, err := ssl.AcmeBinary(); err == nil {
 		action = "更新"
 	}
-	if err := common.Confirm(v, fmt.Sprintf("从 acme.sh 官方仓库下载并%s到 %s？", action, ssl.AcmeHome)); err != nil {
+	if err := common.Confirm(v, fmt.Sprintf("从 acme.sh 官方仓库下载并%s到 %s 并配置独立账户 snail-acme？", action, ssl.AcmeHome)); err != nil {
 		return err
 	}
 	if err := ssl.InstallAcme(); err != nil {
@@ -454,7 +454,7 @@ func issueCertificate(v *ui.UI) error {
 				return err
 			}
 		}
-		if err := ssl.IssueWithOptions(options); err != nil {
+		if err := nginxsystem.IssueCertificate(options); err != nil {
 			return err
 		}
 		successFields := []ui.CardField{
@@ -532,7 +532,7 @@ func importCertificate(v *ui.UI) error {
 		}
 		return err
 	}
-	cert, err := ssl.Import(domainName, certSource, keySource)
+	cert, err := nginxsystem.ImportCertificate(domainName, certSource, keySource)
 	if err != nil {
 		return err
 	}
@@ -638,9 +638,13 @@ func certificateDetail(v *ui.UI, cert ssl.Certificate) error {
 			ui.CardField{Label: "证书", Value: cert.Cert},
 			ui.CardField{Label: "私钥", Value: cert.Key},
 		)
+		if chain, key, e := nginxsystem.DeploymentPaths(cert.Domain); e == nil && chain != cert.Cert {
+			fields = append(fields, ui.CardField{Label: "部署证书", Value: chain}, ui.CardField{Label: "部署私钥", Value: key})
+		}
 		ui.PrintInfoCard("证书详情", fields...)
 		fmt.Println()
 		ui.MenuSection("操作")
+		ui.MenuShortcutHint("p", "部署路径", "同步到自定义证书链和私钥文件")
 		ui.MenuShortcutHint("r", "替换证书", "重新导入证书链和私钥")
 		ui.MenuShortcutHint("d", "删除证书", "仍被 Nginx 配置引用时拒绝删除")
 		ui.MenuExit("0/q", "返回")
@@ -654,6 +658,9 @@ func certificateDetail(v *ui.UI, cert ssl.Certificate) error {
 			}
 			choice := strings.ToLower(strings.TrimSpace(raw))
 			switch choice {
+			case "p":
+				ui.RunAction(v, "部署失败", func() error { return nginxsystem.ConfigureDeployment(v, cert) })
+				break
 			case "r":
 				replaced := false
 				ui.RunAction(v, "替换证书失败", func() error {
@@ -733,7 +740,7 @@ func replaceCertificate(v *ui.UI, cert ssl.Certificate) error {
 		}
 		return err
 	}
-	updated, err := ssl.Import(cert.Domain, certSource, keySource)
+	updated, err := nginxsystem.ImportCertificate(cert.Domain, certSource, keySource)
 	if err != nil {
 		return err
 	}

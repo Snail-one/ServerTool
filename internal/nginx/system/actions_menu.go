@@ -10,15 +10,15 @@ import (
 
 	"snail_tool/internal/nginx/common"
 	"snail_tool/internal/nginx/ssl"
-	"snail_tool/internal/storage"
+
 	"snail_tool/internal/ui"
 )
 
 func showActions(name string, actions []certAction) {
 	fmt.Println("证书部署后执行动作 ·", name)
-	ui.MenuSection("当前动作")
+	ui.MenuSection("自定义动作")
 	if len(actions) == 0 {
-		fmt.Println("  不执行任何动作")
+		fmt.Println("  暂无自定义动作")
 	}
 	for i, a := range actions {
 		ui.MenuOption(strconv.Itoa(i+1), a.label())
@@ -29,6 +29,13 @@ func (c console) actionMenu(sites []file) error {
 	for !c.v.InputEnded() {
 		c.page("证书动作")
 		var names []string
+		certs, err := ssl.List()
+		if err != nil {
+			return err
+		}
+		for _, cert := range certs {
+			names = append(names, cert.Domain)
+		}
 		for _, x := range sites {
 			s, ok := decode(x.Text)
 			if ok && !s.stream() {
@@ -93,12 +100,22 @@ func (c console) editActions(name string) error {
 	draft := slices.Clone(initial)
 	for {
 		c.page(name)
+		auto, e := c.automaticActions(name)
+		if e != nil {
+			fmt.Println("自动关联检查失败", e)
+		} else if len(auto) > 0 {
+			ui.MenuSection("自动关联 · 按启用的站点配置识别")
+			for _, a := range auto {
+				fmt.Println("  ", a.label())
+			}
+		}
 		showActions(name, draft)
 		fmt.Println()
 		ui.MenuSection("动作操作")
 		ui.MenuOptionHint("a", "添加动作", "选择重载服务、重启容器或执行命令")
 		ui.MenuOptionHint("d", "删除动作（可多选）", "从列表中选择要移除的动作")
-		ui.MenuOptionHint("t", "实际测试当前列表", "立即以 root 执行当前动作列表")
+		ui.MenuOptionHint("m", "调整顺序", "输入原序号和新序号，例如 3,1")
+		ui.MenuOptionHint("t", "实际测试当前列表", "立即以 root 执行自定义动作列表")
 		ui.MenuOptionHint("s", "保存", "保存动作并在部署或续签后执行")
 		ui.MenuExit("0/q", "放弃修改并返回")
 		choice, err := c.v.Ask("请选择：")
@@ -135,6 +152,15 @@ func (c console) editActions(name string) error {
 			for _, n := range slices.Backward(indices) {
 				draft = slices.Delete(draft, n, n+1)
 			}
+		case "m":
+			idx, e := c.actionIndices(len(draft))
+			if e != nil || len(idx) != 2 {
+				fmt.Println("请输入两个不同的动作序号")
+				continue
+			}
+			a := draft[idx[0]]
+			draft = slices.Delete(draft, idx[0], idx[0]+1)
+			draft = slices.Insert(draft, idx[1], a)
 		case "t":
 			if len(draft) == 0 {
 				fmt.Println("没有可测试的动作")
@@ -151,13 +177,6 @@ func (c console) editActions(name string) error {
 			}
 			c.v.PauseWithPrompt("按回车返回证书动作编辑…")
 		case "s":
-			_, deployed, e := storage.ReadRegularFile(c.deploymentFile(name))
-			if e != nil {
-				return e
-			}
-			if !exists && deployed {
-				fmt.Println("首次绑定需用 acme.sh 重新部署当前证书，不会执行动作")
-			}
 			if e = c.confirm("保存以上动作，之后每次部署和续签均以 root 按顺序执行？"); e != nil {
 				if errors.Is(e, ui.ErrReturnToMenu) || errors.Is(e, ui.ErrCancelAction) {
 					continue
@@ -170,15 +189,6 @@ func (c console) editActions(name string) error {
 			}
 			if exists != present || !slices.Equal(initial, current) {
 				return fmt.Errorf("动作已变更，请重新打开")
-			}
-			if !exists && deployed {
-				d, e := c.deploymentFor(name)
-				if e != nil {
-					return e
-				}
-				if e = c.installPair(site{Name: name, Cert: d.Cert, Key: d.Key}, true); e != nil {
-					return e
-				}
 			}
 			if e = c.writeActions(name, draft); e != nil {
 				return e

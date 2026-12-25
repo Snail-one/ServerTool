@@ -14,8 +14,8 @@ import (
 
 var (
 	Root        = filepath.Join(storage.DataDir, "certs")
-	AcmeHome    = filepath.Join(storage.DataDir, "acme")
-	AcmeWebroot = filepath.Join(storage.DataDir, "acme-webroot")
+	AcmeHome    = storage.DataDir + "-acme"
+	AcmeWebroot = storage.DataDir + "-acme-webroot"
 	CronPath    = "/etc/cron.d/snailtool-nginx-acme"
 )
 
@@ -177,6 +177,7 @@ func Delete(domainName string) error {
 		metaPath(domainName),
 		filepath.Join(Dir(domainName), "after-install.sh"),
 		filepath.Join(Dir(domainName), "deployment.json"),
+		filepath.Join(Dir(domainName), "pending.json"),
 	} {
 		if _, exists, err := storage.ReadRegularFile(path); err != nil {
 			return err

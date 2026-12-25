@@ -39,7 +39,7 @@ func TestActionMenu(t *testing.T) {
 	m := fixture(t)
 	bin := fakeActions(t)
 	name := "*.example.org"
-	answers := "a\n2\n2,1,2\na\n4\n1,2\nd\n1,3\na\n6\n" + bin + "/custom\nt\nn\ns\ny\n"
+	answers := "a\n2\n2,1,2\na\n4\n1,2\nd\n2\na\n6\n" + bin + "/custom\nt\nn\ns\ny\n"
 	c := console{manager: m, v: scripted(t, answers)}
 	if err := c.editActions(name); err != nil {
 		t.Fatal(err)
@@ -53,7 +53,7 @@ func TestActionMenu(t *testing.T) {
 		t.Fatal(got, err)
 	}
 	other, ok, err := m.readActions("example.org")
-	if err != nil || ok || !slices.Equal(other, []certAction{{"nginx", ""}}) {
+	if err != nil || ok || len(other) != 0 {
 		t.Fatal(other, err)
 	}
 	c.v = scripted(t, "t\ny\nd\n1\nq\n")

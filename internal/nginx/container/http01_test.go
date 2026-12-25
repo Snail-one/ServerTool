@@ -59,3 +59,40 @@ esac
 		})
 	}
 }
+
+func TestCertificateConsumersRequireBothMounts(t *testing.T) {
+	for _, engine := range []string{"docker", "podman"} {
+		t.Run(engine, func(t *testing.T) {
+			fallbackFixture(t, engine)
+			t.Setenv("CERTROOT", ssl.Root)
+			script := `#!/bin/sh
+case "$1" in
+ ps) printf 'one|front|nginx|nginx|running\ntwo|other|nginx|nginx|running\nthree|third|nginx|nginx|running\n';;
+ inspect)
+ case "$3:$4" in
+  *conf.d*:two|*certs*:three) echo /other;;
+  *conf.d*) echo "$MOUNT";;
+  *certs*) echo "$CERTROOT";;
+ esac;;
+esac
+`
+			if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), engine), []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			name := "*.example.org"
+			path := containerConfPath("app.example.org")
+			for _, prefix := range []string{"# ", ""} {
+				if err := os.WriteFile(path, []byte(prefix+"server {ssl_certificate "+ssl.ContainerCertPath(name)+";}"), 0644); err != nil {
+					t.Fatal(err)
+				}
+				matches, err := CertificateConsumers(name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if prefix != "" && len(matches) != 0 || prefix == "" && strings.Join(matches[engine], ",") != "front" {
+					t.Fatal(matches)
+				}
+			}
+		})
+	}
+}

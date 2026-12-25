@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"snail_tool/internal/nginx/common"
+	"snail_tool/internal/nginx/config"
 	"snail_tool/internal/nginx/ssl"
 	"snail_tool/internal/storage"
 	"snail_tool/internal/system"
@@ -636,4 +637,50 @@ func CertificateReferences(domainName string) ([]string, error) {
 		}
 	}
 	return refs, nil
+}
+
+// CertificateConsumers limits automatic reloads to running instances sharing
+// both the active configuration and the managed certificate store.
+func CertificateConsumers(name string) (map[string][]string, error) {
+	targetsRunning := nginxContainers()
+	if len(targetsRunning) == 0 {
+		return nil, nil
+	}
+	refs, err := CertificateReferences(name)
+	if err != nil {
+		return nil, err
+	}
+	used := false
+	for _, path := range refs {
+		data, _, e := storage.ReadRegularFile(path)
+		if e != nil {
+			return nil, e
+		}
+		cfg, e := config.Parse(string(data))
+		if e != nil {
+			return nil, e
+		}
+		for _, d := range cfg.FindDirectives("ssl_certificate") {
+			if d.Arg(0) == ssl.ContainerCertPath(name) {
+				used = true
+			}
+		}
+	}
+	if !used {
+		return nil, nil
+	}
+	targets := map[string][]string{}
+	for _, c := range targetsRunning {
+		if c.checkMount() != nil {
+			continue
+		}
+		mount, e := output(c.engine, "inspect", "--format", `{{range .Mounts}}{{if eq .Destination "/etc/nginx/certs"}}{{println .Source}}{{end}}{{end}}`, c.id)
+		if e != nil {
+			return nil, e
+		}
+		if mount == ssl.Root {
+			targets[c.engine] = append(targets[c.engine], c.name)
+		}
+	}
+	return targets, nil
 }

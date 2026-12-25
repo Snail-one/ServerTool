@@ -7,7 +7,6 @@ import (
 
 	"snail_tool/internal/nginx/common"
 	"snail_tool/internal/nginx/ssl"
-	"snail_tool/internal/storage"
 	"snail_tool/internal/ui"
 )
 
@@ -36,10 +35,6 @@ func (c console) http01Targets(domain string, remove bool) ([]common.HTTP01Targe
 		return nil, err
 	}
 	root := ssl.AcmeWebroot
-	// Do not loosen the permissions of the private ServerTool state directory.
-	if filepath.Dir(root) == storage.DataDir {
-		root = storage.DataDir + "-acme-webroot"
-	}
 	in := common.HTTP01Instance{Label: "系统 Nginx", LegacyRoot: ssl.AcmeWebroot, Dir: c.dir("common"), IncludeDir: common.SystemDir, Root: root, HostRoot: root, Port: 80,
 		Save: func(edits []common.Edit) error {
 			batch, err := changesFor(edits)

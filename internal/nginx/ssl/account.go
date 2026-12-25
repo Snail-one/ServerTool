@@ -18,7 +18,7 @@ func ValidEmail(email string) bool {
 }
 
 func accountConfPath() string {
-	return filepath.Join(AcmeHome, "account.conf")
+	return filepath.Join(StateDir(), "account.conf")
 }
 
 func shellValue(raw string) string {
@@ -53,13 +53,14 @@ func accountKeyLine(line string) (string, string, bool) {
 // DefaultEmail reads the default account email from acme.sh's account.conf.
 // An empty result means no default has been configured.
 func DefaultEmail() (string, error) {
-	data, exists, err := storage.ReadRegularFile(accountConfPath())
+	data, err := readWorkerFile(accountConfPath())
+	if os.IsNotExist(err) {
+		return "", nil
+	}
 	if err != nil {
 		return "", err
 	}
-	if !exists {
-		return "", nil
-	}
+
 	for _, line := range strings.Split(string(data), "\n") {
 		if key, value, ok := accountKeyLine(line); ok && key == "ACCOUNT_EMAIL" {
 			return shellValue(value), nil
@@ -76,12 +77,14 @@ func SetDefaultEmail(email string) error {
 	if email != "" && !ValidEmail(email) {
 		return fmt.Errorf("邮箱无效")
 	}
-	if err := storage.EnsurePrivateDir(AcmeHome); err != nil {
+	owner, err := prepareWorker()
+	if err != nil {
 		return err
 	}
 	path := accountConfPath()
-	data, exists, err := storage.ReadRegularFile(path)
-	if err != nil {
+	data, err := readWorkerFile(path)
+	exists := err == nil
+	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	var lines []string
@@ -105,13 +108,13 @@ func SetDefaultEmail(email string) error {
 	if content != "" {
 		content += "\n"
 	}
-	return storage.AtomicWriteFile(path, []byte(content), storage.AtomicWriteOptions{Mode: 0600, ForceMode: true})
+	return storage.AtomicWriteFile(path, []byte(content), storage.AtomicWriteOptions{Mode: 0600, ForceMode: true, Owner: owner})
 }
 
 // HasRenewalRecord reads acme.sh's local domain records without executing
 // their shell contents. Include SANs and both RSA and ECC directories.
 func HasRenewalRecord(domain string) (bool, error) {
-	dirs, err := os.ReadDir(AcmeHome)
+	dirs, err := os.ReadDir(StateDir())
 	if os.IsNotExist(err) {
 		return false, nil
 	}
@@ -126,7 +129,7 @@ func HasRenewalRecord(domain string) (bool, error) {
 			continue
 		}
 		base := strings.TrimSuffix(dir.Name(), "_ecc")
-		data, exists, err := storage.ReadRegularFile(filepath.Join(AcmeHome, dir.Name(), base+".conf"))
+		data, exists, err := storage.ReadRegularFile(filepath.Join(StateDir(), dir.Name(), base+".conf"))
 		if err != nil {
 			return false, err
 		}

@@ -72,7 +72,7 @@ func (a certAction) label() string {
 }
 
 // Keep the editable list and executable hook in one atomic file. The hook
-// continues to work even when the ServerTool binary is updated or removed.
+// is never passed to the unprivileged ACME worker.
 const actionHeader = "#!/bin/sh\n# ServerTool certificate actions "
 const reloadHook = "nginx -t && ( ! systemctl is-active --quiet nginx || systemctl reload nginx )"
 
@@ -83,7 +83,7 @@ func renderActions(actions []certAction) ([]byte, error) {
 	}
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "%s%s\n", actionHeader, raw)
-	b.WriteString("if [ \"$SNAIL_ACME_BIND_ONLY\" = 1 ]; then exit 0; fi\ncd / || exit 1\nstatus=0\n")
+	b.WriteString("cd / || exit 1\nstatus=0\n")
 	for i, a := range actions {
 		cmd, err := a.command()
 		if err != nil {
@@ -110,7 +110,7 @@ func (m manager) readActions(name string) ([]certAction, bool, error) {
 		return nil, false, err
 	}
 	if !exists {
-		return []certAction{{Kind: "nginx"}}, false, nil
+		return nil, false, nil
 	}
 	var actions []certAction
 	meta, _, _ := strings.Cut(strings.TrimPrefix(string(data), actionHeader), "\n")
@@ -173,7 +173,6 @@ func runActions(actions []certAction) error {
 		return err
 	}
 	cmd := exec.Command("/bin/sh", "-c", string(data))
-	cmd.Env = append(os.Environ(), "SNAIL_ACME_BIND_ONLY=0")
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	return cmd.Run()

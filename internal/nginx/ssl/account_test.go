@@ -23,7 +23,7 @@ func TestDefaultEmailReadWritePreserveAccountConf(t *testing.T) {
 		t.Fatalf("email = %q, %v", email, err)
 	}
 
-	path := filepath.Join(AcmeHome, "account.conf")
+	path := filepath.Join(StateDir(), "account.conf")
 	info, err := os.Stat(path)
 	if err != nil || info.Mode().Perm() != 0600 {
 		t.Fatalf("account.conf permissions = %v, %v", info, err)
@@ -65,8 +65,8 @@ func TestHasRenewalRecord(t *testing.T) {
 	original := AcmeHome
 	AcmeHome = t.TempDir()
 	t.Cleanup(func() { AcmeHome = original })
-	dir := filepath.Join(AcmeHome, "example.org_ecc")
-	if err := os.Mkdir(dir, 0700); err != nil {
+	dir := filepath.Join(StateDir(), "example.org_ecc")
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "example.org.conf"), []byte("Le_Domain='example.org'\nLe_Alt='app.example.org,api.example.org'\n"), 0600); err != nil {

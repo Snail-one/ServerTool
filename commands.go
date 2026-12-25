@@ -9,6 +9,7 @@ import (
 	"snail_tool/internal/firewall"
 	"snail_tool/internal/input"
 	"snail_tool/internal/log"
+	nginxsystem "snail_tool/internal/nginx/system"
 	"snail_tool/internal/selfupdate"
 	"snail_tool/internal/system"
 	"snail_tool/internal/ui"
@@ -45,6 +46,12 @@ func runCommand(args []string) int {
 		}
 		permissionError = "删除软件数据目录需要 root 权限，请使用 sudo snail clean-data --yes"
 		operation = softwaredata.DeleteDefault
+	case "renew-certificates":
+		if len(args) != 1 {
+			return exitUsage
+		}
+		permissionError = "证书部署需要 root 权限"
+		operation = nginxsystem.RenewCertificates
 	case "sync-docker-forward":
 		permissionError = "补上 Docker 转发兼容规则需要 root 权限"
 		operation = firewall.SyncDockerForward
@@ -79,5 +86,5 @@ func uninstall() error {
 }
 
 func printUsage() {
-	fmt.Println("用法：snail [update|uninstall|clean-backups [--yes]|clean-data --yes|sync-docker-forward|--version|-v|version]")
+	fmt.Println("用法：snail [update|uninstall|clean-backups [--yes]|clean-data --yes|renew-certificates|sync-docker-forward|--version|-v|version]")
 }

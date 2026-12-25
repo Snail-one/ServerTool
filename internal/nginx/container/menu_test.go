@@ -81,7 +81,7 @@ func TestInstallNginxContainerRunsPullAndRun(t *testing.T) {
 		"./conf.d:/etc/nginx/conf.d",
 		"./html:/usr/share/nginx/html",
 		"/var/lib/snailtool/certs:/etc/nginx/certs:ro",
-		"/var/lib/snailtool/acme-webroot:/var/lib/nginx/snail-acme:ro",
+		"/var/lib/snailtool-acme-webroot:/var/lib/nginx/snail-acme:ro",
 	} {
 		if !strings.Contains(compose, want) {
 			t.Fatalf("compose file missing %q:\n%s", want, compose)
