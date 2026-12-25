@@ -2,6 +2,7 @@ package ssl
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -105,4 +106,47 @@ func SetDefaultEmail(email string) error {
 		content += "\n"
 	}
 	return storage.AtomicWriteFile(path, []byte(content), storage.AtomicWriteOptions{Mode: 0600, ForceMode: true})
+}
+
+// HasRenewalRecord reads acme.sh's local domain records without executing
+// their shell contents. Include SANs and both RSA and ECC directories.
+func HasRenewalRecord(domain string) (bool, error) {
+	dirs, err := os.ReadDir(AcmeHome)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	for _, dir := range dirs {
+		if dir.Type()&os.ModeSymlink != 0 {
+			return false, fmt.Errorf("无法核对软链接续签目录")
+		}
+		if !dir.IsDir() {
+			continue
+		}
+		base := strings.TrimSuffix(dir.Name(), "_ecc")
+		data, exists, err := storage.ReadRegularFile(filepath.Join(AcmeHome, dir.Name(), base+".conf"))
+		if err != nil {
+			return false, err
+		}
+		if !exists {
+			continue
+		}
+		if strings.EqualFold(domain, base) {
+			return true, nil
+		}
+		for _, line := range strings.Split(string(data), "\n") {
+			key, value, ok := accountKeyLine(line)
+			if !ok || key != "Le_Domain" && key != "Le_Alt" {
+				continue
+			}
+			for _, name := range strings.Split(shellValue(value), ",") {
+				if strings.EqualFold(strings.TrimSpace(name), domain) {
+					return true, nil
+				}
+			}
+		}
+	}
+	return false, nil
 }

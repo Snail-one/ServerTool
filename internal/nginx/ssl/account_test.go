@@ -60,3 +60,21 @@ func TestDefaultEmailReadWritePreserveAccountConf(t *testing.T) {
 		t.Fatal("invalid email accepted")
 	}
 }
+
+func TestHasRenewalRecord(t *testing.T) {
+	original := AcmeHome
+	AcmeHome = t.TempDir()
+	t.Cleanup(func() { AcmeHome = original })
+	dir := filepath.Join(AcmeHome, "example.org_ecc")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "example.org.conf"), []byte("Le_Domain='example.org'\nLe_Alt='app.example.org,api.example.org'\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{"example.org": true, "api.example.org": true, "other.example.org": false} {
+		if got, err := HasRenewalRecord(name); err != nil || got != want {
+			t.Fatal(name, got, err)
+		}
+	}
+}

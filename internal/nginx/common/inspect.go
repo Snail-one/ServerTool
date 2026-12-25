@@ -67,7 +67,7 @@ func inspectConfig(cfg *config.Config, path, group string) (*Site, error) {
 		// Treat top-level directives as a synthetic server body.
 		collectIncludes(cfg.Directives, &site.Includes)
 		for _, inc := range site.Includes {
-			if !isKnownCommonInclude(inc) {
+			if !isKnownCommonInclude(inc) && !isACMEPath(inc) {
 				site.CustomIncludes = append(site.CustomIncludes, inc)
 			}
 		}
@@ -241,7 +241,7 @@ func collectIncludesForSite(site *Site) {
 	}
 	site.Includes = all
 	for _, inc := range all {
-		if !isKnownCommonInclude(inc) {
+		if !isKnownCommonInclude(inc) && !isACMEPath(inc) {
 			site.CustomIncludes = append(site.CustomIncludes, inc)
 		}
 	}

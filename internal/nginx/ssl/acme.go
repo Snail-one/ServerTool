@@ -340,6 +340,7 @@ func Issue(domainName, method, zone, token, email string) error {
 // IssueOptions contains all parameters for issuing a certificate.
 type IssueOptions struct {
 	Domain      string
+	Webroot     string // HTTP-01 directory selected for this instance
 	Method      string // "http" or "dns"
 	Email       string
 	Provider    string // ACME CA short name or directory URL
@@ -365,10 +366,17 @@ func IssueWithOptions(options IssueOptions) error {
 		if domainName != base {
 			return fmt.Errorf("HTTP 验证不支持泛域名")
 		}
-		if err := os.MkdirAll(AcmeWebroot, 0755); err != nil {
+		root := options.Webroot
+		if root == "" {
+			root = AcmeWebroot
+		}
+		if !common.PathOK(root) {
+			return fmt.Errorf("HTTP-01 验证目录无效")
+		}
+		if err := os.MkdirAll(root, 0755); err != nil {
 			return err
 		}
-		args = append(args, "--webroot", AcmeWebroot)
+		args = append(args, "--webroot", root)
 	case "dns":
 		dnsProvider, err := ResolveDNSProvider(options.DNSProvider)
 		if err != nil {

@@ -523,7 +523,7 @@ func RemoveInlinedCommon(source string, server *config.Directive, commonDir, inc
 // EnableHTTPS converts an existing HTTP server to serve HTTPS. When redirect
 // is true, the HTTP listens are moved into a small redirect server block and
 // the original server keeps all of its custom content for HTTPS.
-func EnableHTTPS(source string, cfg *config.Config, server *config.Directive, tlsPort int, cert, key, name, webroot string, redirect bool) (string, error) {
+func EnableHTTPS(source string, cfg *config.Config, server *config.Directive, tlsPort int, cert, key, name string, redirect bool) (string, error) {
 	if server == nil {
 		return "", fmt.Errorf("缺少 server 块")
 	}
@@ -570,9 +570,13 @@ func EnableHTTPS(source string, cfg *config.Config, server *config.Directive, tl
 			b.WriteString("\n")
 		}
 		b.WriteString("    server_name " + strings.Join(names, " ") + ";\n\n")
-		b.WriteString("    location ^~ /.well-known/acme-challenge/ {\n")
-		b.WriteString("        root " + webroot + ";\n")
-		b.WriteString("        auth_basic off;\n        allow all;\n    }\n\n")
+		var edits []config.Edit
+		for _, d := range server.Children {
+			if IsACMEInclude(d) || isChallengeLocation(d) {
+				b.WriteString("    " + out[d.Start:d.End] + "\n\n")
+				edits = append(edits, config.RemoveDirective(out, d))
+			}
+		}
 		host := "$server_name"
 		for _, n := range names {
 			if strings.HasPrefix(n, "*.") {
@@ -585,7 +589,6 @@ func EnableHTTPS(source string, cfg *config.Config, server *config.Directive, tl
 			portSuffix = ":" + strconv.Itoa(tlsPort)
 		}
 		b.WriteString("    location / {\n        return 308 https://" + host + portSuffix + "$request_uri;\n    }\n}\n")
-		var edits []config.Edit
 		for _, d := range httpListens {
 			edits = append(edits, config.RemoveDirective(out, d))
 		}
@@ -786,31 +789,27 @@ func DisableHTTPS(source string, cfg *config.Config, server *config.Directive) (
 		if found == nil {
 			return "", fmt.Errorf("找不到要移除的 HTTP 跳转配置块")
 		}
-		// Preserve the ACME verification location on the remaining HTTP server.
-		if loc := config.FindLocation(server, "^~ /.well-known/acme-challenge/"); loc == nil {
-			if acme := config.FindLocation(found, "^~ /.well-known/acme-challenge/"); acme != nil {
-				raw := strings.TrimSpace(out[acme.Start:acme.End])
-				if edit, err := config.InsertDirectiveText(out, server, raw); err == nil {
-					if next, err := config.ApplyEdits(out, []config.Edit{edit}); err == nil {
-						out = next
-						if cfg, err = config.Parse(out); err == nil {
-							server = findEquivalentServer(cfg, server)
-						}
-					}
+		// Move the HTTP-01 handler back in the same edit as the redirect removal.
+		edits := []config.Edit{config.RemoveBlock(out, found)}
+		var handlers []string
+		for _, d := range found.Children {
+			if IsACMEInclude(d) || isChallengeLocation(d) {
+				handlers = append(handlers, out[d.Start:d.End])
+			}
+		}
+		if len(handlers) > 0 {
+			for _, d := range server.Children {
+				if IsACMEInclude(d) || isChallengeLocation(d) {
+					return "", fmt.Errorf("多个 HTTP-01 验证入口，请手动核对")
 				}
 			}
-		}
-		found = nil
-		for _, s := range cfg.Servers() {
-			if s != server && isRedirectOnlyServer(s) {
-				found = s
-				break
+			insert, e := config.InsertDirectiveText(out, server, handlers...)
+			if e != nil {
+				return "", e
 			}
+			edits = append(edits, insert)
 		}
-		if found == nil {
-			return "", fmt.Errorf("找不到要移除的 HTTP 跳转配置块")
-		}
-		out, err = config.ApplyEdits(out, []config.Edit{config.RemoveBlock(out, found)})
+		out, err = config.ApplyEdits(out, edits)
 		if err != nil {
 			return "", err
 		}
@@ -847,6 +846,9 @@ func isRedirectOnlyServer(s *config.Directive) bool {
 			}
 			return false
 		case "include":
+			if !IsACMEInclude(child) {
+				return false
+			}
 			continue
 		default:
 			return false

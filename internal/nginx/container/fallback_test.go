@@ -260,7 +260,10 @@ func TestContainerProxyUsesOwnUpgradeMap(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"server_name " + name + ";", "root /var/lib/nginx/snail-acme;", "ssl_certificate /etc/nginx/certs/example.com/fullchain.pem;", "return 308 https://$server_name$request_uri;", "proxy_pass http://backend:8080;", "include /etc/nginx/conf.d/common/proxy.conf;", "proxy_set_header Connection $connection_upgrade;"} {
+		if strings.Contains(text, "acme-challenge") || strings.Contains(text, "acme.conf") {
+			t.Fatal("unexpected HTTP-01 handler")
+		}
+		for _, want := range []string{"server_name " + name + ";", "ssl_certificate /etc/nginx/certs/example.com/fullchain.pem;", "return 308 https://$server_name$request_uri;", "proxy_pass http://backend:8080;", "include /etc/nginx/conf.d/common/proxy.conf;", "proxy_set_header Connection $connection_upgrade;"} {
 			if !strings.Contains(text, want) {
 				t.Fatal("missing", want)
 			}

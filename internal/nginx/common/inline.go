@@ -16,14 +16,7 @@ func (p Proxy) StartInlineServer(b *strings.Builder) {
     listen %d;
     listen [::]:%d;
     server_name %s;
-
-    # 保留 HTTP-01 证书验证
-    location ^~ /.well-known/acme-challenge/ {
-        root %s;
-        auth_basic off;
-        allow all;
-    }
-`, p.Port, p.Port, p.Name, p.Webroot)
+`, p.Port, p.Port, p.Name)
 	if p.Cert != "" {
 		if p.Redirect {
 			host := "$server_name"

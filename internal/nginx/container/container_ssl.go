@@ -70,7 +70,7 @@ func (s containerSite) renderFor(layout common.Layout) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		proxy := common.Proxy{Dir: common.ContainerDir, Layout: layout, Name: name, Cert: certPath, Key: keyPath, Webroot: "/var/lib/nginx/snail-acme",
+		proxy := common.Proxy{Dir: common.ContainerDir, Layout: layout, Name: name, Cert: certPath, Key: keyPath,
 			Port: 80, TLS: 443, SizeMB: 1024, Timeout: 300, Redirect: true, Socket: true, Host: true}
 		if layout == common.Inline {
 			d := common.NewInlineProxy()
@@ -105,11 +105,6 @@ func (s containerSite) renderFor(layout common.Layout) (string, error) {
 	return fmt.Sprintf(`server {
     listen 80;
     server_name %s;
-
-    location ^~ /.well-known/acme-challenge/ {
-        root /var/lib/nginx/snail-acme;
-        allow all;
-    }
 
     location / {
         return 301 https://$host$request_uri;

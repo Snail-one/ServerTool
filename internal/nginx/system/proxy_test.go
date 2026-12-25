@@ -30,6 +30,9 @@ func TestNewHTTPSProxyDefaults(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if strings.Contains(f.Text, "acme-challenge") || strings.Contains(f.Text, "acme.conf") {
+			t.Fatal("unexpected HTTP-01 handler")
+		}
 		expanded := f.Text
 		for _, spec := range common.SharedFiles {
 			if spec.Name == "websocket.conf" {
@@ -47,7 +50,7 @@ func TestNewHTTPSProxyDefaults(t *testing.T) {
 		}
 		for _, want := range []string{
 			"listen [::]:80;", "listen [::]:443 ssl;", "http2 on;", "return 308 https://$server_name$request_uri;",
-			"location ^~ /.well-known/acme-challenge/", "ssl_certificate " + ssl.CertPath(name) + ";",
+			"ssl_certificate " + ssl.CertPath(name) + ";",
 			"ssl_certificate_key " + ssl.KeyPath(name) + ";", "ssl_protocols TLSv1.2 TLSv1.3;",
 			"ssl_session_cache shared:SSL:10m;", "ssl_session_timeout 1d;", "ssl_session_tickets off;",
 			"ssl_ciphers HIGH:!aNULL:!MD5:!3DES;", "ssl_prefer_server_ciphers off;", "server_tokens off;",

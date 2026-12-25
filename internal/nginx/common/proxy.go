@@ -39,7 +39,7 @@ type Proxy struct {
 	Layout                         Layout
 	Dir                            string
 	Local                          Overrides
-	Name, Cert, Key, Webroot       string
+	Name, Cert, Key                string
 	Port, TLS, SizeMB, Timeout     int
 	Redirect, Socket, Host, Buffer bool
 }

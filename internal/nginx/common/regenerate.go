@@ -97,6 +97,10 @@ func RegenerateProxy(source string) (string, error) {
 			continue
 		}
 		switch d.Name {
+		case "include":
+			if !IsACMEInclude(d) {
+				return "", fmt.Errorf("未识别的 include")
+			}
 		case "access_log":
 			logs.WriteString("    " + raw(d) + "\n")
 			continue

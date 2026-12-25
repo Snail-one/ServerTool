@@ -2,12 +2,6 @@
     listen {{.Port}};
     listen [::]:{{.Port}};
     server_name {{.Name}};
-
-    location ^~ /.well-known/acme-challenge/ {
-        root {{.Webroot}};
-        auth_basic off;
-        allow all;
-    }
 {{if .Cert}}{{if .Redirect}}
     location / {
         return 308 https://{{.RedirectHost}}$request_uri;

@@ -67,7 +67,7 @@ func sslManagement(v *ui.UI) error {
 		ui.PrintInfoCard("SSL 证书管理", sslInfoFields(certs, enabled, cronExists, cronInstalled)...)
 		fmt.Println()
 		ui.MenuSection("证书操作")
-		ui.MenuOptionHint("1", "申请 acme.sh 证书", "通过 HTTP 或 Cloudflare DNS 验证签发证书")
+		ui.MenuOptionHint("1", "申请 acme.sh 证书", "HTTP-01 或 DNS API 验证，泛域名请选 DNS")
 		ui.MenuOptionHint("2", "导入已有证书", "从已有证书链和私钥导入统一证书库")
 		ui.MenuOptionHint("3", "证书管理", fmt.Sprintf("统一证书库，共 %d 张证书", len(certs)))
 		fmt.Println()
@@ -309,7 +309,7 @@ func pickDNSProvider(v *ui.UI) (ssl.DNSProvider, error) {
 }
 
 func issueCertificate(v *ui.UI) error {
-	methods := []string{"HTTP 验证（公网 80 端口）", "DNS API 验证（支持泛域名）"}
+	methods := []string{"HTTP-01 验证（公网 80 端口）", "DNS API 验证（支持泛域名）"}
 	defaultEmail, err := ssl.DefaultEmail()
 	if err != nil {
 		return err
@@ -343,9 +343,16 @@ func issueCertificate(v *ui.UI) error {
 		var steps []ui.PromptStep
 		steps = append(steps, ui.PromptStep{Run: func() error {
 			f := common.Form{V: v}
-			domainName = strings.ToLower(strings.TrimSpace(f.Ask("域名（泛域名保留 *.）", domainName)))
+			label := "域名（需有匹配的 HTTP 站点）"
+			if method == 1 {
+				label = "域名（如 *.example.com，将同时申请 example.com）"
+			}
+			domainName = strings.ToLower(strings.TrimSpace(f.Ask(label, domainName)))
 			if f.Err != nil {
 				return f.Err
+			}
+			if method == 0 && strings.HasPrefix(domainName, "*.") {
+				return fmt.Errorf("泛域名请使用 DNS API 验证")
 			}
 			if !common.Domain(strings.TrimPrefix(domainName, "*.")) {
 				return fmt.Errorf("域名无效")
@@ -414,7 +421,11 @@ func issueCertificate(v *ui.UI) error {
 				return nil
 			}},
 			ui.PromptStep{Run: func() error {
-				return common.Confirm(v, "同意 "+provider.Label+" 服务条款并为 "+domainName+" 签发证书？")
+				names := domainName
+				if base, ok := strings.CutPrefix(domainName, "*."); ok {
+					names += " 和 " + base
+				}
+				return common.Confirm(v, "同意 "+provider.Label+" 服务条款并为 "+names+" 签发证书？")
 			}},
 		)
 		err = common.RunSteps(steps...)
@@ -437,6 +448,11 @@ func issueCertificate(v *ui.UI) error {
 		if method == 1 {
 			options.DNSProvider = dnsProvider.Script
 			options.DNSValues = dnsValues
+		} else {
+			options.Webroot, err = prepareHTTP01(v, domainName)
+			if err != nil {
+				return err
+			}
 		}
 		if err := ssl.IssueWithOptions(options); err != nil {
 			return err
@@ -758,6 +774,7 @@ func deleteCertificateDomain(v *ui.UI, cert ssl.Certificate) error {
 		return err
 	}
 	ui.PrintSuccessCard("证书已删除", ui.CardField{Label: "域名", Value: cert.Domain})
+	offerHTTP01Removal(v, cert.Domain)
 	return nil
 }
 

@@ -136,8 +136,24 @@ func TestIssueCertificateUsesDefaultEmailUnlessOverridden(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(ssl.AcmeHome, "acme.sh"), []byte(script), 0755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", t.TempDir())
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
 	t.Setenv("TRACE", trace)
+	root := t.TempDir()
+	httpDir := filepath.Join(root, "snailtool", "http")
+	if err := os.MkdirAll(httpDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for path, body := range map[string]string{
+		filepath.Join(bin, "nginx"):            "#!/bin/sh\necho --conf-path=" + root + "/nginx.conf\n",
+		filepath.Join(bin, "systemctl"):        "#!/bin/sh\nexit 0\n",
+		filepath.Join(root, "nginx.conf"):      "http {\n# BEGIN ServerTool nginx http\ninclude " + httpDir + "/*.conf;\n# END ServerTool nginx http\n}\n",
+		filepath.Join(httpDir, "example.conf"): "server { listen 80; server_name app.example.org; location ^~ /.well-known/acme-challenge/ {root " + ssl.AcmeWebroot + ";} }",
+	} {
+		if err := os.WriteFile(path, []byte(body), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	for _, tc := range []struct {
 		emailAnswer string
@@ -155,8 +171,39 @@ func TestIssueCertificateUsesDefaultEmailUnlessOverridden(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(data), "--accountemail "+tc.want) {
+		if !strings.Contains(string(data), "--webroot "+ssl.AcmeWebroot) || !strings.Contains(string(data), "--accountemail "+tc.want) {
 			t.Fatalf("answer %q: acme.sh args missing email %q: %q", tc.emailAnswer, tc.want, data)
 		}
+	}
+}
+
+func TestWildcardUsesDNSWithoutNginx(t *testing.T) {
+	home, root, cron := ssl.AcmeHome, ssl.Root, ssl.CronPath
+	ssl.AcmeHome = t.TempDir()
+	ssl.Root = t.TempDir()
+	ssl.CronPath = filepath.Join(t.TempDir(), "cron")
+	t.Cleanup(func() { ssl.AcmeHome, ssl.Root, ssl.CronPath = home, root, cron })
+	t.Setenv("PATH", t.TempDir())
+	trace := filepath.Join(t.TempDir(), "trace")
+	t.Setenv("TRACE", trace)
+	if err := os.WriteFile(filepath.Join(ssl.AcmeHome, "acme.sh"), []byte("#!/bin/sh\necho \"$*\" >> \"$TRACE\"\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := issueCertificate(scriptedUI(t, "1\n1\napp.example.org\nme@example.org\ny\n")); err == nil || !strings.Contains(err.Error(), "未找到") {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(trace); !os.IsNotExist(err) {
+		t.Fatal("issued before HTTP-01 validation was ready")
+	}
+	answers := "1\n2\n1\n*.example.org\n" + strings.Repeat("a", 32) + "\nsample-token\nme@example.org\ny\n"
+	if err := issueCertificate(scriptedUI(t, answers)); err == nil {
+		t.Fatal("expected fake acme failure")
+	}
+	data, err := os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := string(data); !strings.Contains(text, "-d *.example.org") || !strings.Contains(text, "-d example.org") || !strings.Contains(text, "--dns dns_cf") || strings.Contains(text, "--webroot") {
+		t.Fatal(text)
 	}
 }

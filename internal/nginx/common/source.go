@@ -29,7 +29,7 @@ func collectSourceInfo(dirs []*config.Directive) (common, custom bool, labels []
 		for _, d := range items {
 			switch d.Name {
 			case "include":
-				if len(d.Args) == 0 {
+				if len(d.Args) == 0 || IsACMEInclude(d) {
 					continue
 				}
 				inc := d.Args[0].Value

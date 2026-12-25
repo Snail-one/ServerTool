@@ -23,8 +23,12 @@ func (c console) backupAll() error {
 	if e != nil {
 		return e
 	}
+	names := []string{common.ACMEFile}
 	for _, spec := range common.SharedFiles {
-		f, err := read(filepath.Join(c.dir("common"), spec.Name))
+		names = append(names, spec.Name)
+	}
+	for _, name := range names {
+		f, err := read(filepath.Join(c.dir("common"), name))
 		if err != nil {
 			return err
 		}

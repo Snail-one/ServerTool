@@ -12,7 +12,6 @@ import (
 
 	"snail_tool/internal/nginx/common"
 	"snail_tool/internal/nginx/config"
-	"snail_tool/internal/nginx/ssl"
 )
 
 // site is the form model used when creating new sites and when presenting the
@@ -70,7 +69,7 @@ func (s site) renderFor(layout common.Layout) (string, error) {
 			return "", fmt.Errorf("证书、私钥路径或 HTTPS 端口无效")
 		}
 	}
-	proxy := common.Proxy{Dir: common.SystemDir, Layout: layout, Local: s.Local, Name: s.Name, Cert: s.Cert, Key: s.Key, Webroot: ssl.AcmeWebroot,
+	proxy := common.Proxy{Dir: common.SystemDir, Layout: layout, Local: s.Local, Name: s.Name, Cert: s.Cert, Key: s.Key,
 		Port: s.Port, TLS: s.TLS, SizeMB: s.Size, Timeout: s.Timeout,
 		Redirect: s.Redirect, Socket: s.Socket, Host: s.Host, Buffer: s.Buffer}
 	if s.Kind == "proxy" {
@@ -78,7 +77,7 @@ func (s site) renderFor(layout common.Layout) (string, error) {
 			return "", err
 		}
 	} else {
-		http := fmt.Sprintf("    listen %d;\n    server_name %s;\n    location ^~ /.well-known/acme-challenge/ { root %s; auth_basic off; allow all; }\n", s.Port, s.Name, ssl.AcmeWebroot)
+		http := fmt.Sprintf("    listen %d;\n    server_name %s;\n", s.Port, s.Name)
 		fmt.Fprintln(&b, "server {")
 		fmt.Fprint(&b, http)
 		if s.Cert != "" {
@@ -453,7 +452,7 @@ func applySiteChanges(source string, old site, next site) (string, error) {
 			}
 			if server := parsed.PrimaryServer(); server == nil {
 				return "", fmt.Errorf("找不到 server 块")
-			} else if out, err = common.EnableHTTPS(out, parsed.Config, server, next.TLS, next.Cert, next.Key, next.Name, ssl.AcmeWebroot, next.Redirect); err != nil {
+			} else if out, err = common.EnableHTTPS(out, parsed.Config, server, next.TLS, next.Cert, next.Key, next.Name, next.Redirect); err != nil {
 				return "", err
 			}
 			httpsToggled = true

@@ -29,7 +29,7 @@ func TestEnableDisableHTTPSPreservesCustomContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := cfg.Servers()[0]
-	out, err := EnableHTTPS(src, cfg, server, 8443, "/cert.pem", "/key.pem", "app.example.com", "/acme", true)
+	out, err := EnableHTTPS(src, cfg, server, 8443, "/cert.pem", "/key.pem", "app.example.com", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestEnableHTTPSWithoutRedirectKeepsSingleServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := EnableHTTPS(src, cfg, cfg.Servers()[0], 443, "/cert.pem", "/key.pem", "app.example.com", "/acme", false)
+	out, err := EnableHTTPS(src, cfg, cfg.Servers()[0], 443, "/cert.pem", "/key.pem", "app.example.com", false)
 	if err != nil {
 		t.Fatal(err)
 	}
