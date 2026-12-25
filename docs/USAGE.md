@@ -382,20 +382,20 @@ Docker 配置目录页在菜单上方以信息卡汇总服务代理、构建与�
 
 ## Nginx 管理
 
-从主菜单按 `7` 进入后，顶部 `Nginx Status` 信息面板显示 `System Nginx` 和 `Container Nginx` 的状态，下方按“Management”“证书管理”“维护”分类：`1 System Nginx`、`2 Container Nginx`、`3 SSL 证书管理`；检测到已安装的 System Nginx 或运行中 / 已停止的 Container Nginx 时在“维护”下额外显示 `4 卸载 Nginx`，进入二级菜单分别选择 `1 System Nginx` 或 `2 Container Nginx` 卸载，停止的容器也会列出。卸载统一从顶层 `4 卸载 Nginx` 进入，子页面不再提供卸载入口；卸载容器时可选择是否同时删除 `/var/lib/snailtool/nginx/` 数据目录。主菜单徽标优先显示系统 Nginx 运行中，其次显示容器运行中、已安装或未安装。System Nginx 页面显示运行状态、版本、开机自启、配置检查、主配置路径及托管文件启用数量；未安装时仅提供安装，已安装时第 1 项显示“更新”，菜单按“安装与服务”“站点管理”“配置与维护”“网络转发”分类，不再包含独立 SSL 菜单和卸载入口。安装入口使用系统软件源，Nginx、stream 模块、acme.sh 和 cron 可以分别安装，软件包名称和可用性取决于发行版。Container Nginx 自动检测 Docker / Podman 中运行中的 Nginx 容器，存在多个时选择要管理的容器；未检测到时可直接安装 Nginx 容器，选择运行时、容器名称、镜像，以及是否使用宿主网络模式（host network）；桥接模式可分别设置宿主机 HTTP 端口和 HTTPS 端口，宿主网络模式不写端口映射并直接监听宿主机端口。确认后写入 Compose 配置、拉取镜像并启动容器。容器数据统一放在 `/var/lib/snailtool/nginx/` 下，包含 `docker-compose.yml`、`conf.d/` 和 `html/`，分别挂载到容器内 `/etc/nginx/conf.d` 和 `/usr/share/nginx/html`；统一证书目录 `/var/lib/snailtool/certs` 挂载到容器内 `/etc/nginx/certs`，统一验证目录 `/var/lib/snailtool/acme-webroot` 挂载到 `/var/lib/nginx/snail-acme`。首次创建会写入默认站点配置与首页文件。安装时通过 Docker Compose 或 Podman Compose 执行 `pull` 和 `up -d` 启动容器。页面显示运行时、容器、镜像、端口映射和挂载路径，提供查看完整配置、测试配置、测试并重载、配置 HTTPS 站点、查看日志、查看挂载路径、重启容器和切换容器。`配置 HTTPS 站点` 从统一证书库选择已有域名证书并在 `conf.d/` 生成配置，支持静态首页或反向代理目标，删除配置后保留统一证书库中的证书。
+从主菜单按 `7` 进入后，顶部 `Nginx Status` 信息面板显示 `System Nginx` 和 `Container Nginx` 的状态，下方按“Management”“证书管理”“维护”分类：`1 System Nginx`、`2 Container Nginx`、`3 SSL 证书管理`；检测到已安装的 System Nginx 或运行中 / 已停止的 Container Nginx 时在“维护”下额外显示 `4 卸载 Nginx`，进入二级菜单分别选择 `1 System Nginx` 或 `2 Container Nginx` 卸载，停止的容器也会列出。卸载统一从顶层 `4 卸载 Nginx` 进入，子页面不再提供卸载入口；卸载容器时可选择是否同时删除 `/var/lib/snailtool/nginx/` 数据目录。主菜单徽标优先显示系统 Nginx 运行中，其次显示容器运行中、已安装或未安装。System Nginx 页面显示运行状态、版本、开机自启、配置检查、主配置路径及托管文件启用数量；未安装时仅提供安装，已安装时第 1 项显示“更新”，菜单按“站点与服务”“配置与维护”“网络转发”分类，不再包含独立 SSL 菜单和卸载入口；站点管理、添加反向代理和添加静态网站合并到 `3 站点管理`。安装入口使用系统软件源，Nginx、stream 模块、acme.sh 和 cron 可以分别安装，软件包名称和可用性取决于发行版。Container Nginx 自动检测 Docker / Podman 中运行中的 Nginx 容器，存在多个时选择要管理的容器；未检测到时可直接安装 Nginx 容器，选择运行时、容器名称、镜像，以及是否使用宿主网络模式（host network）；桥接模式可分别设置宿主机 HTTP 端口和 HTTPS 端口，宿主网络模式不写端口映射并直接监听宿主机端口。确认后写入 Compose 配置、拉取镜像并启动容器。容器数据统一放在 `/var/lib/snailtool/nginx/` 下，包含 `docker-compose.yml`、`conf.d/` 和 `html/`，分别挂载到容器内 `/etc/nginx/conf.d` 和 `/usr/share/nginx/html`；统一证书目录 `/var/lib/snailtool/certs` 挂载到容器内 `/etc/nginx/certs`，统一验证目录 `/var/lib/snailtool/acme-webroot` 挂载到 `/var/lib/nginx/snail-acme`。首次创建会写入默认站点配置与首页文件。安装时通过 Docker Compose 或 Podman Compose 执行 `pull` 和 `up -d` 启动容器。页面显示运行时、容器、镜像、端口映射和挂载路径，提供查看完整配置、测试配置、测试并重载、配置 HTTPS 站点、查看日志、查看挂载路径、重启容器和切换容器。`配置 HTTPS 站点` 从统一证书库选择已有域名证书并在 `conf.d/` 生成配置，支持静态首页或反向代理目标，删除配置后保留统一证书库中的证书。
 
 ### 创建站点
 
-1. 选 `4 添加反向代理`，输入域名和目标。输入 `3000` 会转发到 `http://127.0.0.1:3000`。也可以输入 `192.168.1.2:8080`、`https://backend.example.com` 或输入 `d` 选择 Docker / Podman 已发布的 TCP 端口。目标只填写协议、主机和端口。
+1. 进入 `3 站点管理`，选择 `添加反向代理`，输入域名和目标。输入 `3000` 会转发到 `http://127.0.0.1:3000`。也可以输入 `192.168.1.2:8080`、`https://backend.example.com` 或输入 `d` 选择 Docker / Podman 已发布的 TCP 端口。目标只填写协议、主机和端口。
 2. 根据需要开启 WebSocket、指定监听端口或引用已有证书。申请新证书时先建立 HTTP 站点。回车保留默认值，`-` 清空可选项，`0/q` 取消。
 3. 核对预览并确认保存。工具不会自动开放防火墙端口，也不会自动修改 DNS。
 4. 在 `3 站点管理` 中查看、修改、停用、恢复或删除。批量操作输入逗号分隔的序号，所有文件一起检查和重载。批量切换会反转每个文件的启停状态。
 
-选 `5 添加静态网站` 时填写已有网站目录，确保 Nginx 工作进程有读取权限。`static` 提供普通文件，`spa` 将未匹配路径交给 `index.html`，`index` 允许列出目录。仅选择允许公开的目录。
+在 `3 站点管理` 中选择 `添加静态网站`，填写已有网站目录，确保 Nginx 工作进程有读取权限。`static` 提供普通文件，`spa` 将未匹配路径交给 `index.html`，`index` 允许列出目录。仅选择允许公开的目录。
 
 反向代理支持用 `3000|3001` 设置 HTTP 轮询负载均衡。高级参数支持 `/api/=8080,/img/=9000` 多路径转发，保留原始 URI。HTTPS 上游通过系统 CA 验证证书。还可设置请求头、超时、缓冲、请求体上限、每秒请求数、IP 或 CIDR 白名单以及已有 htpasswd 文件。仅为公开响应开启缓存，启用时需打开缓冲并关闭 WebSocket 和 Basic Auth。自定义请求头会以明文写入配置和备份，请勿填写密钥。
 
-`10 TCP / UDP 转发` 需要已加载的 stream 模块。设置规则名称、协议、监听端口和目标，例如 `127.0.0.1:5432`。默认监听所有 IPv4 接口，请先确认防火墙范围。已有自定义 stream 块时请通过原文编辑管理。
+`8 TCP / UDP 转发` 需要已加载的 stream 模块。设置规则名称、协议、监听端口和目标，例如 `127.0.0.1:5432`。默认监听所有 IPv4 接口，请先确认防火墙范围。已有自定义 stream 块时请通过原文编辑管理。
 
 ### 证书、日志和容器
 
@@ -403,7 +403,7 @@ Docker 配置目录页在菜单上方以信息卡汇总服务代理、构建与�
 - HTTP 验证要求域名指向此服务器且 80 端口可访问；Cloudflare DNS 验证使用 `dns_cf`，输入对应域名的 Zone ID 和具有该区域 DNS 编辑权限的 API Token，Token 通过隐藏输入传入子进程环境并由 acme.sh 保存用于续签。泛域名如 `*.example.org` 会同时申请根域名。
 - 导入证书时校验证书与私钥匹配及域名一致后写入统一证书目录。应用到系统站点会更新站点配置中的证书路径、HTTPS 端口和强制跳转；应用到容器站点会生成或更新 `conf.d/` 下的 HTTPS 配置，并执行容器内 `nginx -t` 与重载。删除证书前会检查系统与容器配置引用，仍被引用时拒绝删除。
 - 首次成功签发证书后自动写入 `/etc/cron.d/snailtool-nginx-acme`，每天本地时间 03:23 运行 `acme.sh --cron` 检查到期证书；可在 SSL 证书管理菜单启用或关闭自动续签。续签后按该证书的动作列表执行，默认重载运行中的系统 Nginx 和检测到的容器内 Nginx。
-- 站点访问日志在 `/var/log/nginx/snail-域名.log`。System Nginx 菜单 `8` 显示日志文件或 systemd 日志最近 100 行。自定义安装需确保日志目录可用。
+- 站点访问日志在 `/var/log/nginx/snail-域名.log`。System Nginx 菜单 `6` 显示日志文件或 systemd 日志最近 100 行。自定义安装需确保日志目录可用。
 - 进入 `Container Nginx` 管理方式查看运行中容器的配置、挂载和日志，执行测试、测试后重载、重启容器或配置 HTTPS 站点。系统 Nginx 的站点表单管理宿主机文件，不会改写容器内部文件；容器 HTTPS 配置位于 `/var/lib/snailtool/nginx/conf.d/`，证书引用统一证书库 `/var/lib/snailtool/certs/`。
 
 ### 证书部署和续签后的动作
