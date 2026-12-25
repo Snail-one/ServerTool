@@ -21,13 +21,13 @@ func TestSSLInfoFieldsShowAcmeAndRenewalStatus(t *testing.T) {
 	if len(fields) != 5 || fields[0].Label != "证书数量" || fields[0].Value != "0 张" {
 		t.Fatalf("unexpected fields: %+v", fields)
 	}
-	if fields[1].Label != "acme.sh" || fields[1].Value != "未安装" || fields[1].Detail != "按 u 从官方仓库安装" {
+	if fields[1].Label != "acme.sh" || fields[1].Value != "未安装" || fields[1].Detail != "按 m 进入更多配置安装" {
 		t.Fatalf("unexpected acme field: %+v", fields[1])
 	}
 	if fields[2].Label != "自动续签" || fields[2].Value != "未启用" {
 		t.Fatalf("unexpected renewal field: %+v", fields[2])
 	}
-	if fields[3].Label != "cron" || fields[3].Value != "未安装" || fields[3].Detail != "按 c 安装 cron 自动续签依赖" {
+	if fields[3].Label != "cron" || fields[3].Value != "未安装" || fields[3].Detail != "按 m 进入更多配置安装" {
 		t.Fatalf("unexpected cron field: %+v", fields[3])
 	}
 
@@ -66,39 +66,65 @@ func scriptedUI(t *testing.T, answers string) *ui.UI {
 
 func TestSSLMenuChoiceMatchesCertificateListAndShortcuts(t *testing.T) {
 	for _, tc := range []struct {
-		answers       string
-		certCount     int
-		cronInstalled bool
-		want          string
+		answers   string
+		certCount int
+		want      string
 	}{
-		{"1\n", 1, false, "1"},
-		{"2\n", 2, false, "2"},
-		{"a\n", 0, false, "a"},
-		{"i\n", 0, false, "i"},
-		{"t\n", 0, false, "t"},
-		{"e\n", 0, false, "e"},
-		{"u\n", 0, false, "u"},
-		{"c\n", 0, false, "c"},
-		{"3\na\n", 2, false, "a"},
+		{"1\n", 1, "1"},
+		{"2\n", 2, "2"},
+		{"a\n", 0, "a"},
+		{"i\n", 0, "i"},
+		{"m\n", 0, "m"},
+		{"3\na\n", 2, "a"},
 	} {
-		got, err := sslMenuChoice(scriptedUI(t, tc.answers), tc.certCount, tc.cronInstalled)
+		got, err := sslMenuChoice(scriptedUI(t, tc.answers), tc.certCount)
 		if err != nil || got != tc.want {
 			t.Fatalf("answers %q with %d certs -> %q, %v; want %q", tc.answers, tc.certCount, got, err, tc.want)
 		}
 	}
 	for _, tc := range []struct {
+		answers   string
+		certCount int
+	}{
+		{"1\nq\n", 0},
+		{"3\nq\n", 2},
+		{"t\nq\n", 0},
+		{"e\nq\n", 0},
+		{"u\nq\n", 0},
+		{"c\nq\n", 0},
+	} {
+		if _, err := sslMenuChoice(scriptedUI(t, tc.answers), tc.certCount); !errors.Is(err, ui.ErrReturnToMenu) {
+			t.Fatalf("answers %q with %d certs -> %v; want return", tc.answers, tc.certCount, err)
+		}
+	}
+}
+
+func TestSSLMoreChoiceSupportsConfigShortcuts(t *testing.T) {
+	for _, tc := range []struct {
 		answers       string
-		certCount     int
+		cronInstalled bool
+		want          string
+	}{
+		{"t\n", false, "t"},
+		{"e\n", false, "e"},
+		{"u\n", false, "u"},
+		{"c\n", false, "c"},
+		{"x\ne\n", false, "e"},
+	} {
+		got, err := sslMoreChoice(scriptedUI(t, tc.answers), tc.cronInstalled)
+		if err != nil || got != tc.want {
+			t.Fatalf("answers %q cron=%v -> %q, %v; want %q", tc.answers, tc.cronInstalled, got, err, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		answers       string
 		cronInstalled bool
 	}{
-		{"1\nq\n", 0, false},
-		{"3\nq\n", 2, false},
-		{"d\nq\n", 0, false},
-		{"h\nq\n", 0, false},
-		{"c\nq\n", 0, true},
+		{"c\nq\n", true},
+		{"1\nq\n", false},
 	} {
-		if _, err := sslMenuChoice(scriptedUI(t, tc.answers), tc.certCount, tc.cronInstalled); !errors.Is(err, ui.ErrReturnToMenu) {
-			t.Fatalf("answers %q with %d certs, cron=%v -> %v; want return", tc.answers, tc.certCount, tc.cronInstalled, err)
+		if _, err := sslMoreChoice(scriptedUI(t, tc.answers), tc.cronInstalled); !errors.Is(err, ui.ErrReturnToMenu) {
+			t.Fatalf("answers %q cron=%v -> %v; want return", tc.answers, tc.cronInstalled, err)
 		}
 	}
 }

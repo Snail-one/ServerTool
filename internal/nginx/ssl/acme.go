@@ -93,7 +93,7 @@ func ProviderLabel(value string) string {
 func AcmeBinary() (string, error) {
 	bin, err := exec.LookPath(filepath.Join(AcmeHome, "acme.sh"))
 	if err != nil {
-		return "", fmt.Errorf("请先在 Nginx → SSL 证书管理 中按 u 安装 acme.sh")
+		return "", fmt.Errorf("请先在 Nginx → SSL 证书管理 → 更多配置 中按 u 安装 acme.sh")
 	}
 	return bin, nil
 }

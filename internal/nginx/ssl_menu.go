@@ -74,33 +74,11 @@ func sslManagement(v *ui.UI) error {
 			ui.MenuOption(strconv.Itoa(index+1), fmt.Sprintf("%s  %s  %s", cert.Domain, certificateSource(cert), common.Expiry(cert.Cert)))
 		}
 		fmt.Println()
-		ui.MenuSection("证书操作")
 		ui.MenuShortcutHint("a", "申请 acme.sh 证书", "HTTP-01 或 DNS API 验证，泛域名请选 DNS")
 		ui.MenuShortcutHint("i", "导入已有证书", "从已有证书链和私钥导入统一证书库")
-		fmt.Println()
-		ui.MenuSection("自动续签")
-		if enabled {
-			ui.MenuShortcutHint("t", "关闭全部自动续签", "关闭每日自动续签任务，所有 acme.sh 证书不再自动续签")
-		} else {
-			ui.MenuShortcutHint("t", "启用全部自动续签", "开启每日自动续签任务，自动续签所有 acme.sh 证书")
-		}
-		defaultEmail, _ := ssl.DefaultEmail()
-		if defaultEmail == "" {
-			defaultEmail = "未设置"
-		}
-		ui.MenuShortcutHint("e", "默认账户邮箱", defaultEmail+" · 申请证书时自动预填")
-		fmt.Println()
-		ui.MenuSection("快捷操作")
-		acmeLabel := "安装 acme.sh"
-		if _, err := ssl.AcmeBinary(); err == nil {
-			acmeLabel = "更新 acme.sh"
-		}
-		ui.MenuShortcutHint("u", acmeLabel, "从官方仓库安装或更新 acme.sh")
-		if !cronInstalled {
-			ui.MenuShortcutHint("c", "安装 cron 自动续签依赖", "安装 cron / crond 作为自动续签依赖")
-		}
+		ui.MenuShortcutHint("m", "更多配置", "自动续签、默认邮箱、acme.sh 与 cron")
 		ui.MenuExit("0/q", "返回")
-		choice, err := sslMenuChoice(v, len(certs), cronInstalled)
+		choice, err := sslMenuChoice(v, len(certs))
 		if err != nil {
 			return err
 		}
@@ -114,6 +92,48 @@ func sslManagement(v *ui.UI) error {
 			ui.RunAction(v, "申请证书失败", func() error { return issueCertificate(v) })
 		case "i":
 			ui.RunAction(v, "导入证书失败", func() error { return importCertificate(v) })
+		case "m":
+			ui.RunAction(v, "更多配置失败", func() error { return sslMoreSettings(v) })
+		}
+	}
+	return ui.ErrReturnToMenu
+}
+
+func sslMoreSettings(v *ui.UI) error {
+	for !v.InputEnded() {
+		ui.StartPage("Nginx", "SSL 证书管理", "更多配置")
+		enabled, _, err := ssl.RenewalStatus()
+		if err != nil {
+			return err
+		}
+		cronInstalled := cronAvailable()
+		if enabled {
+			ui.MenuShortcutHint("t", "关闭全部自动续签", "关闭每日自动续签任务，所有 acme.sh 证书不再自动续签")
+		} else {
+			ui.MenuShortcutHint("t", "启用全部自动续签", "开启每日自动续签任务，自动续签所有 acme.sh 证书")
+		}
+		defaultEmail, _ := ssl.DefaultEmail()
+		if defaultEmail == "" {
+			defaultEmail = "未设置"
+		}
+		ui.MenuShortcutHint("e", "默认账户邮箱", defaultEmail+" · 申请证书时自动预填")
+		acmeLabel := "安装 acme.sh"
+		if _, err := ssl.AcmeBinary(); err == nil {
+			acmeLabel = "更新 acme.sh"
+		}
+		ui.MenuShortcutHint("u", acmeLabel, "从官方仓库安装或更新 acme.sh")
+		if !cronInstalled {
+			ui.MenuShortcutHint("c", "安装 cron 自动续签依赖", "安装 cron / crond 作为自动续签依赖")
+		}
+		ui.MenuExit("0/q", "返回")
+		choice, err := sslMoreChoice(v, cronInstalled)
+		if err != nil {
+			if errors.Is(err, ui.ErrReturnToMenu) {
+				return ui.ErrReturnToMenu
+			}
+			return err
+		}
+		switch choice {
 		case "t":
 			ui.RunAction(v, "切换自动续签失败", func() error { return toggleRenewal(v) })
 		case "e":
@@ -127,7 +147,7 @@ func sslManagement(v *ui.UI) error {
 	return ui.ErrReturnToMenu
 }
 
-func sslMenuChoice(v *ui.UI, certCount int, cronInstalled bool) (string, error) {
+func sslMenuChoice(v *ui.UI, certCount int) (string, error) {
 	for {
 		raw, err := v.Ask("请选择：")
 		if err != nil {
@@ -138,15 +158,33 @@ func sslMenuChoice(v *ui.UI, certCount int, cronInstalled bool) (string, error) 
 		}
 		choice := strings.ToLower(strings.TrimSpace(raw))
 		switch choice {
-		case "a", "i", "t", "e", "u":
+		case "a", "i", "m":
+			return choice, nil
+		}
+		if index, convErr := strconv.Atoi(choice); convErr == nil && index >= 1 && index <= certCount {
+			return choice, nil
+		}
+		ui.InvalidChoice()
+	}
+}
+
+func sslMoreChoice(v *ui.UI, cronInstalled bool) (string, error) {
+	for {
+		raw, err := v.Ask("请选择：")
+		if err != nil {
+			return "", err
+		}
+		if ui.IsReturnChoice(raw) {
+			return "", ui.ErrReturnToMenu
+		}
+		choice := strings.ToLower(strings.TrimSpace(raw))
+		switch choice {
+		case "t", "e", "u":
 			return choice, nil
 		case "c":
 			if !cronInstalled {
 				return choice, nil
 			}
-		}
-		if index, convErr := strconv.Atoi(choice); convErr == nil && index >= 1 && index <= certCount {
-			return choice, nil
 		}
 		ui.InvalidChoice()
 	}
@@ -163,7 +201,7 @@ func sslInfoFields(certs []ssl.Certificate, renewalEnabled, cronExists, cronInst
 		renewalDetail = ssl.CronPath + " · 已手动关闭"
 	}
 	acmeStatus := "未安装"
-	acmeDetail := "按 u 从官方仓库安装"
+	acmeDetail := "按 m 进入更多配置安装"
 	if path, err := ssl.AcmeBinary(); err == nil {
 		acmeStatus = "已安装"
 		acmeDetail = path + " · 运行用户 snail-acme · 工作目录 " + ssl.AcmeHome
@@ -172,7 +210,7 @@ func sslInfoFields(certs []ssl.Certificate, renewalEnabled, cronExists, cronInst
 	cronDetail := "自动续签任务依赖"
 	if !cronInstalled {
 		cronStatus = "未安装"
-		cronDetail = "按 c 安装 cron 自动续签依赖"
+		cronDetail = "按 m 进入更多配置安装"
 	}
 	return []ui.CardField{
 		{Label: "证书数量", Value: fmt.Sprintf("%d 张", len(certs))},
