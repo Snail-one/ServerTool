@@ -80,9 +80,9 @@ func sslManagement(v *ui.UI) error {
 		fmt.Println()
 		ui.MenuSection("自动续签")
 		if enabled {
-			ui.MenuShortcutHint("t", "关闭自动续签", "关闭每日自动续签任务")
+			ui.MenuShortcutHint("t", "关闭全部自动续签", "关闭每日自动续签任务，所有 acme.sh 证书不再自动续签")
 		} else {
-			ui.MenuShortcutHint("t", "启用自动续签", "开启每日自动续签任务")
+			ui.MenuShortcutHint("t", "启用全部自动续签", "开启每日自动续签任务，自动续签所有 acme.sh 证书")
 		}
 		defaultEmail, _ := ssl.DefaultEmail()
 		if defaultEmail == "" {
@@ -158,7 +158,7 @@ func sslInfoFields(certs []ssl.Certificate, renewalEnabled, cronExists, cronInst
 	switch {
 	case renewalEnabled:
 		renewal = "已启用"
-		renewalDetail = ssl.CronPath + " · 每天 03:23"
+		renewalDetail = ssl.CronPath + " · 每天 03:23 · 所有 acme.sh 证书"
 	case cronExists:
 		renewalDetail = ssl.CronPath + " · 已手动关闭"
 	}
@@ -579,10 +579,10 @@ func certificateDetail(v *ui.UI, cert ssl.Certificate) error {
 		ui.PrintInfoCard("证书详情", fields...)
 		fmt.Println()
 		ui.MenuSection("操作")
-		ui.MenuShortcutHint("p", "部署路径", "同步到自定义证书链和私钥文件")
-		ui.MenuShortcutHint("r", "替换证书", "重新导入证书链和私钥")
-		ui.MenuShortcutHint("h", "续签后动作", "部署或续签后重载服务、容器或执行命令")
-		ui.MenuShortcutHint("d", "删除证书", "仍被 Nginx 配置引用时拒绝删除")
+		ui.MenuOptionHint("1", "部署路径", "同步到自定义证书链和私钥文件")
+		ui.MenuOptionHint("2", "替换证书", "重新导入证书链和私钥")
+		ui.MenuOptionHint("3", "续签后动作", "部署或续签后重载服务、容器或执行命令")
+		ui.MenuOptionHint("4", "删除证书", "仍被 Nginx 配置引用时拒绝删除")
 		ui.MenuExit("0/q", "返回")
 		for {
 			raw, err := v.Ask("请选择：")
@@ -594,10 +594,10 @@ func certificateDetail(v *ui.UI, cert ssl.Certificate) error {
 			}
 			choice := strings.ToLower(strings.TrimSpace(raw))
 			switch choice {
-			case "p":
+			case "1":
 				ui.RunAction(v, "部署失败", func() error { return nginxsystem.ConfigureDeployment(v, cert) })
 				break
-			case "r":
+			case "2":
 				replaced := false
 				ui.RunAction(v, "替换证书失败", func() error {
 					if err := replaceCertificate(v, cert); err != nil {
@@ -610,10 +610,10 @@ func certificateDetail(v *ui.UI, cert ssl.Certificate) error {
 					return ui.ErrReturnToMenu
 				}
 				break
-			case "h":
+			case "3":
 				ui.RunAction(v, "证书动作配置失败", func() error { return nginxsystem.CertificateActionsFor(v, cert.Domain) })
 				break
-			case "d":
+			case "4":
 				removed := false
 				ui.RunAction(v, "删除证书失败", func() error {
 					if err := deleteCertificateDomain(v, cert); err != nil {
@@ -721,16 +721,16 @@ func toggleRenewal(v *ui.UI) error {
 		return err
 	}
 	if enabled {
-		if err := common.Confirm(v, "关闭每日自动续签？"); err != nil {
+		if err := common.Confirm(v, "关闭每日自动续签？将停止所有 acme.sh 证书的自动续签。"); err != nil {
 			return err
 		}
 		if err := ssl.DisableRenewal(); err != nil {
 			return err
 		}
-		fmt.Println("自动续签已关闭")
+		fmt.Println("已关闭全部自动续签")
 		return nil
 	}
-	if err := common.Confirm(v, "写入每日续签任务 "+ssl.CronPath+"？"); err != nil {
+	if err := common.Confirm(v, "写入每日续签任务 "+ssl.CronPath+"？将自动续签所有 acme.sh 证书。"); err != nil {
 		return err
 	}
 	if err := ensureCronForRenewal(v); err != nil {
@@ -739,6 +739,6 @@ func toggleRenewal(v *ui.UI) error {
 	if err := ssl.EnableRenewal(); err != nil {
 		return err
 	}
-	fmt.Println("已配置自动续签，每天 03:23 检查证书")
+	fmt.Println("已配置自动续签，每天 03:23 检查所有 acme.sh 证书")
 	return nil
 }
