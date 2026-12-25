@@ -319,6 +319,10 @@ func InfoText(text string) string {
 	return paint(orange, text)
 }
 
+func WhiteText(text string) string {
+	return paint(white, text)
+}
+
 func SuccessBoldText(text string) string {
 	return paint(bold+green, text)
 }

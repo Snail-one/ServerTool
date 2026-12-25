@@ -873,7 +873,10 @@ func statusRows(settings sshdSettings) []status.Row {
 	raw := buildSSHSecurityRows(settings)
 	rows := make([]status.Row, 0, len(raw))
 	for _, row := range raw {
-		rows = append(rows, status.Row{Name: row.name, Value: row.value, State: row.status, Directive: row.directive})
+		rows = append(rows, status.Row{
+			Name: row.name, Value: row.value, State: row.status, Directive: row.directive,
+			Raw: joinedSSHDSetting(settings, row.directive),
+		})
 	}
 	return rows
 }
