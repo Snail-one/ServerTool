@@ -393,6 +393,9 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 			}
 			removed := false
 			ui.RunAction(c.v, "删除容器 HTTPS 配置失败", func() error {
+				if _, err := containerBackupStore().Snapshot(confPath); err != nil {
+					return fmt.Errorf("备份容器配置失败：%w", err)
+				}
 				if err := storage.RemoveRegularFile(confPath); err != nil {
 					return err
 				}

@@ -155,8 +155,8 @@ func TestContainerMenuRendersCategories(t *testing.T) {
 		"执行 nginx -t 校验容器配置",
 		"5   查看日志",
 		"查看容器最近 100 行日志",
-		"6   配置挂载路径",
-		"显示容器挂载目录映射",
+		"6   备份与恢复",
+		"备份或恢复容器配置文件",
 		"快捷操作\n\n  7   切换容器",
 		"选择其他运行中的 Nginx 容器",
 	} {
