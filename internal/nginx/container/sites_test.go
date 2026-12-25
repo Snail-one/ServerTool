@@ -50,6 +50,28 @@ func TestContainerSiteToggleAndListState(t *testing.T) {
 	}
 }
 
+func TestContainerHTTPOnlySiteRenderAndDecode(t *testing.T) {
+	for _, site := range []containerSite{
+		{Domain: "app.example.org", Target: "8080", NoHTTPS: true},
+		{Domain: "static.example.org", NoHTTPS: true},
+	} {
+		text, err := site.render()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(text, "ssl_certificate") || strings.Contains(text, "listen 443") || strings.Contains(text, "listen [::]:443") {
+			t.Fatalf("HTTP-only site contains TLS config:\n%s", text)
+		}
+		if !strings.Contains(text, "listen 80;") {
+			t.Fatalf("HTTP-only site missing port 80:\n%s", text)
+		}
+		decoded, ok := decodeContainerSite(text)
+		if !ok || !decoded.NoHTTPS || decoded.Target != site.Target || decoded.Domain != site.Domain {
+			t.Fatalf("decode = %+v, %t", decoded, ok)
+		}
+	}
+}
+
 func TestContainerGlobalHTTPSettingEdit(t *testing.T) {
 	target := fallbackFixture(t, "docker")
 	c := console{v: scripted(t, "100m\ny\n")}

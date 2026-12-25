@@ -146,7 +146,7 @@ func TestContainerMenuRendersCategories(t *testing.T) {
 	text := string(data)
 	for _, want := range []string{
 		"站点与服务\n\n  1   站点管理",
-		"管理容器内 HTTPS 站点与证书",
+		"管理容器内 HTTP / HTTPS 站点与证书",
 		"2   服务管理",
 		"查看状态与配置、重载、重启与切换容器",
 		"配置与维护\n\n  3   全局配置",

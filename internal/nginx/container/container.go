@@ -468,7 +468,7 @@ func containerMenuGroups() []menuGroup {
 		{
 			title: "站点与服务",
 			items: []string{"站点管理", "服务管理"},
-			hints: []string{"管理容器内 HTTPS 站点与证书", "查看状态与配置、重载、重启与切换容器"},
+			hints: []string{"管理容器内 HTTP / HTTPS 站点与证书", "查看状态与配置、重载、重启与切换容器"},
 		},
 		{
 			title: "配置与维护",

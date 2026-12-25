@@ -33,6 +33,7 @@ type containerSite struct {
 	Independent   bool
 	Static        bool
 	DisableSocket bool
+	NoHTTPS       bool
 }
 
 func (s containerSite) certificateName() string {
@@ -62,19 +63,22 @@ func (s containerSite) renderFor(layout common.Layout) (string, error) {
 	if !common.Domain(strings.TrimPrefix(name, "*.")) {
 		return "", fmt.Errorf("域名无效")
 	}
-	certName := strings.ToLower(strings.TrimSpace(s.certificateName()))
-	if !common.Domain(strings.TrimPrefix(certName, "*.")) {
-		return "", fmt.Errorf("证书域名无效")
+	certPath, keyPath := "", ""
+	if !s.NoHTTPS {
+		certName := strings.ToLower(strings.TrimSpace(s.certificateName()))
+		if !common.Domain(strings.TrimPrefix(certName, "*.")) {
+			return "", fmt.Errorf("证书域名无效")
+		}
+		certPath = ssl.ContainerCertPath(certName)
+		keyPath = ssl.ContainerKeyPath(certName)
 	}
-	certPath := ssl.ContainerCertPath(certName)
-	keyPath := ssl.ContainerKeyPath(certName)
 	if s.Target != "" {
 		target, err := common.Normalize(s.Target)
 		if err != nil {
 			return "", err
 		}
 		proxy := common.Proxy{Dir: common.ContainerDir, Layout: layout, Name: name, Cert: certPath, Key: keyPath,
-			Port: 80, TLS: 443, SizeMB: 1024, Timeout: 300, Redirect: true, Socket: !s.DisableSocket, Host: true}
+			Port: 80, TLS: 443, SizeMB: 1024, Timeout: 300, Redirect: !s.NoHTTPS, Socket: !s.DisableSocket, Host: true}
 		if layout == common.Inline {
 			d := common.NewInlineProxy()
 			proxy.SizeMB, proxy.Timeout, proxy.Socket, proxy.Host, proxy.Buffer = d.SizeMB, d.Timeout, d.Socket, d.Host, d.Buffer
@@ -105,6 +109,15 @@ func (s containerSite) renderFor(layout common.Layout) (string, error) {
     location / {
         try_files $uri $uri/ =404;
     }`
+	if s.NoHTTPS {
+		return fmt.Sprintf(`server {
+    listen 80;
+    server_name %s;
+
+%s
+}
+`, name, body), nil
+	}
 	return fmt.Sprintf(`server {
     listen 80;
     server_name %s;
@@ -142,6 +155,7 @@ func decodeContainerSite(text string) (containerSite, bool) {
 		Target:        common.ShortTarget(parsed.Target),
 		Independent:   parsed.Target != "" && parsed.Source == common.SourceIndependent,
 		DisableSocket: parsed.Kind == "proxy" && parsed.Target != "" && !parsed.Socket,
+		NoHTTPS:       parsed.Cert == "",
 	}
 	certDomain := parsed.Cert
 	const certPrefix = "/etc/nginx/certs/"
@@ -306,7 +320,7 @@ func (c console) containerSites(container nginxContainer) error {
 		}
 		fields := []ui.CardField{
 			fallback.fallbackField(),
-			{Label: "HTTPS 站点", Value: fmt.Sprintf("%d 个", list.managed)},
+			{Label: common.HTTPGroup, Value: fmt.Sprintf("%d 个", list.managed)},
 		}
 		if other := len(list.rows) - list.managed; other > 0 {
 			fields = append(fields, ui.CardField{Label: common.OtherGroup, Value: fmt.Sprintf("%d 个", other)})
@@ -319,7 +333,7 @@ func (c console) containerSites(container nginxContainer) error {
 		ui.PrintInfoCard("站点概览", fields...)
 		fmt.Println()
 		if len(list.rows) == 0 {
-			fmt.Println("  暂无 HTTPS 站点")
+			fmt.Println("  暂无 HTTP / HTTPS 站点")
 		} else {
 			common.PrintSites(list.rows)
 		}
@@ -440,16 +454,27 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 			if site.Target != "" {
 				kind = "反向代理"
 			}
-			ui.PrintInfoCard("站点信息",
-				ui.CardField{Label: "名称", Value: site.Domain},
-				ui.CardField{Label: "类型", Value: kind},
+			fields := []ui.CardField{
+				{Label: "名称", Value: site.Domain},
+				{Label: "类型", Value: kind},
 				common.SourceField(text),
 				ui.CardField{Label: "状态", Value: state},
-				ui.CardField{Label: "目标", Value: target},
-				ui.CardField{Label: "证书", Value: ssl.CertPath(site.certificateName())},
-				ui.CardField{Label: "证书状态", Value: common.Expiry(ssl.CertPath(site.certificateName()))},
-				ui.CardField{Label: "配置文件", Value: confPath},
-			)
+				{Label: "目标", Value: target},
+			}
+			if site.NoHTTPS {
+				fields = append(fields,
+					ui.CardField{Label: "监听端口", Value: "80"},
+					ui.CardField{Label: "HTTPS", Value: "未启用"},
+				)
+			} else {
+				fields = append(fields,
+					ui.CardField{Label: "监听端口", Value: "80 / 443"},
+					ui.CardField{Label: "HTTPS", Value: "443 · " + common.Expiry(ssl.CertPath(site.certificateName()))},
+					ui.CardField{Label: "证书", Value: ssl.CertPath(site.certificateName())},
+				)
+			}
+			fields = append(fields, ui.CardField{Label: "配置文件", Value: confPath})
+			ui.PrintInfoCard("站点信息", fields...)
 		} else {
 			ui.PrintInfoCard("站点信息",
 				ui.CardField{Label: "文件", Value: confPath},
@@ -461,7 +486,7 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 		ui.MenuSection("查看与修改")
 		ui.MenuOptionHint("1", "查看完整配置", "显示配置文件原文")
 		if ok {
-			ui.MenuOptionHint("2", "站点设置", "分项修改域名、代理目标、证书与高级参数")
+			ui.MenuOptionHint("2", "站点设置", "分项修改域名、代理目标、HTTPS 与高级参数")
 		}
 		ui.MenuOptionHint("3", "手动编辑", "使用编辑器直接修改原文")
 		fmt.Println()
@@ -574,7 +599,7 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 				if err := system.Run(container.engine, "exec", container.id, "nginx", "-s", "reload"); err != nil {
 					return err
 				}
-				fmt.Println("已删除 HTTPS 站点配置：" + outputName(ok, site, confPath))
+				fmt.Println("已删除站点配置：" + outputName(ok, site, confPath))
 				removed = true
 				return nil
 			})
@@ -623,12 +648,17 @@ func (c console) containerSiteSettings(container nginxContainer, confPath string
 		if site.Target != "" {
 			target = "代理 " + common.ProxyTarget(site.Target)
 		}
-		ui.PrintInfoCard("站点设置",
-			ui.CardField{Label: "域名", Value: site.Domain},
-			ui.CardField{Label: "目标", Value: target},
-			ui.CardField{Label: "证书", Value: ssl.CertPath(site.certificateName())},
-			ui.CardField{Label: "配置文件", Value: confPath},
-		)
+		fields := []ui.CardField{
+			{Label: "域名", Value: site.Domain},
+			{Label: "目标", Value: target},
+		}
+		if site.NoHTTPS {
+			fields = append(fields, ui.CardField{Label: "HTTPS", Value: "未启用"})
+		} else {
+			fields = append(fields, ui.CardField{Label: "证书", Value: ssl.CertPath(site.certificateName())})
+		}
+		fields = append(fields, ui.CardField{Label: "配置文件", Value: confPath})
+		ui.PrintInfoCard("站点设置", fields...)
 		fmt.Println()
 		ui.MenuSection("站点设置")
 		var modes, labels, hints []string
@@ -641,7 +671,8 @@ func (c console) containerSiteSettings(container nginxContainer, confPath string
 		if site.Target != "" {
 			add("target", "代理目标", "修改反向代理目标与 WebSocket")
 		}
-		add("https", "HTTPS 设置", "选择统一证书库中的证书")
+		httpsHint := "启用或关闭 HTTPS，选择统一证书库中的证书"
+		add("https", "HTTPS 设置", httpsHint)
 		if site.Target != "" {
 			add("advanced", "高级参数", "请求体上限、代理超时、响应缓冲")
 		}
@@ -735,16 +766,18 @@ func (c console) editContainerSiteDomain(container nginxContainer, confPath stri
 	if value == site.Domain {
 		return false, nil
 	}
-	certName, err := containerSiteCertName(value, site.certificateName())
-	if err != nil {
-		return false, err
-	}
 	next := site
 	next.Domain = value
-	if certName == value {
-		next.CertDomain = ""
-	} else {
-		next.CertDomain = certName
+	if !site.NoHTTPS {
+		certName, err := containerSiteCertName(value, site.certificateName())
+		if err != nil {
+			return false, err
+		}
+		if certName == value {
+			next.CertDomain = ""
+		} else {
+			next.CertDomain = certName
+		}
 	}
 	newPath := containerConfPath(value)
 	if newPath != confPath {
@@ -840,25 +873,52 @@ func (c console) pickContainerCertificate(domainName, current string) (string, e
 func (c console) editContainerSiteCertificate(container nginxContainer, confPath string, site containerSite, text string) (bool, error) {
 	current := site.certificateName()
 	c.page(filepath.Base(confPath), "站点设置", "HTTPS 设置")
-	ui.PrintInfoCard("HTTPS 设置",
-		ui.CardField{Label: "域名", Value: site.Domain},
-		ui.CardField{Label: "当前证书域名", Value: current},
-		ui.CardField{Label: "证书", Value: ssl.CertPath(current)},
-		ui.CardField{Label: "有效期", Value: common.Expiry(ssl.CertPath(current))},
-	)
+	fields := []ui.CardField{
+		{Label: "域名", Value: site.Domain},
+		{Label: "当前状态", Value: "已启用 HTTPS"},
+		{Label: "当前证书域名", Value: current},
+		{Label: "证书", Value: ssl.CertPath(current)},
+		{Label: "有效期", Value: common.Expiry(ssl.CertPath(current))},
+	}
+	if site.NoHTTPS {
+		fields = []ui.CardField{
+			{Label: "域名", Value: site.Domain},
+			{Label: "当前状态", Value: "未启用 HTTPS"},
+		}
+	}
+	ui.PrintInfoCard("HTTPS 设置", fields...)
 	fmt.Println()
-	certName, err := c.pickContainerCertificate(site.Domain, current)
-	if err != nil {
-		return false, err
+	f := common.Form{V: c.v}
+	useHTTPS := f.Yes("使用 HTTPS 证书（按域名匹配统一证书库）", !site.NoHTTPS)
+	if f.Err != nil {
+		return false, f.Err
 	}
 	next := site
-	if certName == site.Domain {
+	if !useHTTPS {
+		if site.NoHTTPS {
+			return false, nil
+		}
+		next.NoHTTPS = true
 		next.CertDomain = ""
 	} else {
-		next.CertDomain = certName
-	}
-	if next.CertDomain == site.CertDomain {
-		return false, nil
+		if site.NoHTTPS || site.CertDomain == "" {
+			if err := ensureContainerCompose443(); err != nil {
+				return false, err
+			}
+		}
+		certName, err := c.pickContainerCertificate(site.Domain, current)
+		if err != nil {
+			return false, err
+		}
+		next.NoHTTPS = false
+		if certName == site.Domain {
+			next.CertDomain = ""
+		} else {
+			next.CertDomain = certName
+		}
+		if !site.NoHTTPS && next.CertDomain == site.CertDomain {
+			return false, nil
+		}
 	}
 	nextText, err := next.render()
 	if err != nil {
@@ -918,7 +978,7 @@ func (c console) toggleContainerSiteLayout(container nginxContainer, site contai
 }
 
 func (c console) pickContainerSiteLayout() (bool, error) {
-	c.page("配置 HTTPS 站点")
+	c.page("反向代理配置方式")
 	index, err := c.pickGroups([]menuGroup{{
 		title: "选择配置方式",
 		items: []string{"公共配置", "独立配置"},
@@ -931,12 +991,10 @@ func (c console) pickContainerSiteLayout() (bool, error) {
 }
 
 func (c console) configureContainerHTTPSFor(container nginxContainer, preset containerSite) error {
-	if err := ensureContainerCompose443(); err != nil {
-		return err
-	}
 	name, target, certName := preset.Domain, preset.Target, preset.CertDomain
+	useHTTPS := !preset.NoHTTPS
 	domainStep := ui.PromptStep{Enabled: func() bool { return preset.Domain == "" }, Run: func() error {
-		c.page("配置 HTTPS 站点")
+		c.page("配置站点")
 		common.DomainHintCard()
 		fmt.Println()
 		f := common.Form{V: c.v}
@@ -951,18 +1009,10 @@ func (c console) configureContainerHTTPSFor(container nginxContainer, preset con
 		certName = name
 		return nil
 	}}
-	certificateStep := ui.PromptStep{Enabled: func() bool { return preset.Domain == "" && !ssl.Has(name) }, Run: func() error {
-		selected, err := c.pickContainerCertificate(name, "")
-		if err != nil {
-			return err
-		}
-		certName = selected
-		return nil
-	}}
 	socketEnabled := !preset.DisableSocket
 	targetStep := ui.PromptStep{Enabled: func() bool { return !preset.Static }, Run: func() error {
 		for {
-			c.page("配置 HTTPS 站点")
+			c.page("配置站点")
 			common.ProxyTargetHintCard(false, true)
 			fmt.Println()
 			f := common.Form{V: c.v}
@@ -995,28 +1045,58 @@ func (c console) configureContainerHTTPSFor(container nginxContainer, preset con
 			return nil
 		}
 	}}
-	if err := ui.RunPromptSteps(domainStep, targetStep, certificateStep); err != nil {
+	httpsStep := ui.PromptStep{Enabled: func() bool { return preset.Domain == "" }, Run: func() error {
+		f := common.Form{V: c.v}
+		useHTTPS = f.Yes("使用 HTTPS 证书（按域名匹配统一证书库）", useHTTPS)
+		if f.Err != nil {
+			return f.Err
+		}
+		if !useHTTPS {
+			certName = ""
+		}
+		return nil
+	}}
+	certificateStep := ui.PromptStep{Enabled: func() bool { return preset.Domain == "" && useHTTPS && !ssl.Has(name) }, Run: func() error {
+		selected, err := c.pickContainerCertificate(name, "")
+		if err != nil {
+			return err
+		}
+		certName = selected
+		return nil
+	}}
+	if err := ui.RunPromptSteps(domainStep, targetStep, httpsStep, certificateStep); err != nil {
 		return err
 	}
 	site := preset
 	site.Domain, site.Target = name, target
+	if preset.Domain == "" {
+		site.NoHTTPS = !useHTTPS
+	}
+	if site.NoHTTPS {
+		site.CertDomain = ""
+	}
 	if target == "" {
 		site.Independent = false
 	} else {
 		site.DisableSocket = !socketEnabled
 	}
-	if certName != "" && certName != name {
-		site.CertDomain = certName
-		cert, _, err := storage.ReadRegularFile(ssl.CertPath(certName))
-		if err != nil {
+	if !site.NoHTTPS {
+		if err := ensureContainerCompose443(); err != nil {
 			return err
 		}
-		key, _, err := storage.ReadRegularFile(ssl.KeyPath(certName))
-		if err != nil {
-			return err
-		}
-		if err := common.ValidateCertData(name, cert, key); err != nil {
-			return fmt.Errorf("证书无法用于 %s：%w", name, err)
+		if certName != "" && certName != name {
+			site.CertDomain = certName
+			cert, _, err := storage.ReadRegularFile(ssl.CertPath(certName))
+			if err != nil {
+				return err
+			}
+			key, _, err := storage.ReadRegularFile(ssl.KeyPath(certName))
+			if err != nil {
+				return err
+			}
+			if err := common.ValidateCertData(name, cert, key); err != nil {
+				return fmt.Errorf("证书无法用于 %s：%w", name, err)
+			}
 		}
 	}
 	confPath := containerConfPath(name)
@@ -1024,7 +1104,11 @@ func (c console) configureContainerHTTPSFor(container nginxContainer, preset con
 	if target != "" {
 		targetLabel = "代理 " + target
 	}
-	fmt.Printf("域名：%s\n目标：%s\n配置：%s\n证书：%s\n私钥：%s\n", name, targetLabel, confPath, ssl.CertPath(site.certificateName()), ssl.KeyPath(site.certificateName()))
+	if site.NoHTTPS {
+		fmt.Printf("域名：%s\n目标：%s\n配置：%s\nHTTPS：未启用\n", name, targetLabel, confPath)
+	} else {
+		fmt.Printf("域名：%s\n目标：%s\n配置：%s\n证书：%s\n私钥：%s\n", name, targetLabel, confPath, ssl.CertPath(site.certificateName()), ssl.KeyPath(site.certificateName()))
+	}
 	// Existing site: apply a targeted edit instead of re-rendering the file,
 	// preserving comments, custom locations and unrelated directives.
 	if data, exists, err := storage.ReadRegularFile(confPath); err != nil {
@@ -1101,7 +1185,7 @@ func CertificateReferences(domainName string) ([]string, error) {
 			refs = append(refs, path)
 			continue
 		}
-		if site, ok := decodeContainerSite(text); ok && site.certificateName() == domainName {
+		if site, ok := decodeContainerSite(text); ok && !site.NoHTTPS && site.certificateName() == domainName {
 			refs = append(refs, path)
 		}
 	}

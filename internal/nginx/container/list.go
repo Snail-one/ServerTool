@@ -57,7 +57,12 @@ func containerSiteConfigs() (containerList, error) {
 		if site.Target != "" {
 			kind, target = "反向代理", common.ProxyTarget(site.Target)
 		}
-		list.rows = append(list.rows, common.SiteRow{Group: "HTTPS 站点", State: state, Name: site.Domain, Kind: kind, Protocol: "HTTPS", Source: source, Route: "80 / 443 → " + target, Cert: ssl.CertPath(site.certificateName())})
+		protocol, routePrefix := "HTTPS", "80 / 443 → "
+		certPath := ssl.CertPath(site.certificateName())
+		if site.NoHTTPS {
+			protocol, routePrefix, certPath = "HTTP", "80 → ", ""
+		}
+		list.rows = append(list.rows, common.SiteRow{Group: common.HTTPGroup, State: state, Name: site.Domain, Kind: kind, Protocol: protocol, Source: source, Route: routePrefix + target, Cert: certPath})
 		list.paths = append(list.paths, path)
 	}
 	list.managed = len(list.rows)
