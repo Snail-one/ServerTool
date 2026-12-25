@@ -109,8 +109,30 @@ func (c console) configure(old file, s site) error {
 		steps = append(steps, ui.PromptStep{Run: func() error {
 			return askStep(func(f *common.Form) error {
 				previous := s.Name
-				s.Name = strings.ToLower(f.Ask("域名", s.Name))
-				if f.Err == nil && !old.Exists && s.Kind == "proxy" && s.Name != previous && domain(strings.TrimPrefix(s.Name, "*.")) {
+				value := strings.ToLower(f.Ask("域名", s.Name))
+				if f.Err != nil {
+					return nil
+				}
+				if !domain(strings.TrimPrefix(value, "*.")) {
+					f.Err = fmt.Errorf("域名无效")
+					return nil
+				}
+				if !old.Exists {
+					name := strings.ReplaceAll(value, "*.", "wildcard-")
+					for _, path := range []string{filepath.Join(c.dir("http"), name+".conf"), filepath.Join(c.dir("http"), name+".conf.off")} {
+						existing, err := read(path)
+						if err != nil {
+							f.Err = err
+							return nil
+						}
+						if existing.Exists {
+							f.Err = fmt.Errorf("站点配置已存在：%s", path)
+							return nil
+						}
+					}
+				}
+				s.Name = value
+				if !old.Exists && s.Kind == "proxy" && s.Name != previous {
 					s.Cert, s.Key = "", ""
 					useHTTPS = ssl.Has(s.Name)
 				}

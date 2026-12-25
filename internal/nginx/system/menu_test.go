@@ -316,6 +316,28 @@ esac
 	}
 }
 
+func TestCreateProxyValidatesDomain(t *testing.T) {
+	for _, name := range []string{"bad_domain", "example..com", "*example.com", "http://example.com"} {
+		m := fixture(t)
+		c := console{manager: m, v: scripted(t, name+"\n")}
+		err := c.configure(file{}, site{Kind: "proxy"})
+		if err == nil || !strings.Contains(err.Error(), "域名无效") {
+			t.Fatalf("domain %q error = %v", name, err)
+		}
+	}
+	m := fixture(t)
+	if err := os.MkdirAll(m.dir("http"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(m.dir("http"), "www.example.com.conf"), []byte("server {}\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	c := console{manager: m, v: scripted(t, "www.example.com\n")}
+	if err := c.configure(file{}, site{Kind: "proxy"}); err == nil || !strings.Contains(err.Error(), "站点配置已存在") {
+		t.Fatalf("duplicate domain error = %v", err)
+	}
+}
+
 func TestConfigureFormBackPreservesValues(t *testing.T) {
 	m := fixture(t)
 	c := console{manager: m, v: scripted(t, "example.org\n3000\n\n0\ny\n8080\n\n\ny\n")}

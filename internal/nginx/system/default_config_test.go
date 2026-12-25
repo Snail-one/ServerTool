@@ -39,7 +39,7 @@ func TestCreatingFallbackDisablesSymlinkDefault(t *testing.T) {
 	m := fixture(t)
 	link, target := fixtureDefaultSymlink(t, m)
 	output := captureSitesOutput(t, m, "d\ny\n\nq\n")
-	for _, want := range []string{"╭─ 配置变更", "│ 文件：" + m.fallbackPath(), "│ 操作：新增配置", "╭─ 检测到默认监听冲突", "│ 停用配置：", "仅移除启用软链接", target} {
+	for _, want := range []string{"╭─ 新增配置", "│ 文件：" + m.fallbackPath(), "╭─ 检测到默认监听冲突", "│ 停用配置：", "仅移除启用软链接", target} {
 		if !strings.Contains(output, want) {
 			t.Fatalf("output missing %q:\n%s", want, output)
 		}

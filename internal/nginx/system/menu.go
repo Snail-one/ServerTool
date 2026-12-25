@@ -440,10 +440,7 @@ func (c console) save(batch []change) error {
 			action = "新增配置"
 		}
 		fmt.Println()
-		ui.PrintInfoCard("配置变更",
-			ui.CardField{Label: "文件", Value: x.Before.Path},
-			ui.CardField{Label: "操作", Value: action},
-		)
+		ui.PrintInfoCard(action, ui.CardField{Label: "文件", Value: x.Before.Path})
 		fmt.Println()
 		if !x.After.Exists {
 			continue
