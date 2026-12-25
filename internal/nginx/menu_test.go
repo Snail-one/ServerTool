@@ -55,6 +55,7 @@ func TestSystemMenuRendersCategoriesAndKeepsOptionOrder(t *testing.T) {
 		"站点与证书\n\n  3   站点管理\n  4   添加反向代理\n  5   添加静态网站\n  6   SSL 证书管理",
 		"配置与维护\n\n  7   全局配置\n  8   检查配置\n  9   查看日志\n  10  备份与恢复",
 		"网络转发\n\n  11  TCP / UDP 转发",
+		"卸载\n\n  12  卸载 System Nginx",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("menu missing %q in:\n%s", want, text)
@@ -171,7 +172,7 @@ func TestContainerMenuRendersCategories(t *testing.T) {
 	for _, want := range []string{
 		"配置与检查\n\n  1   查看完整配置\n  2   测试配置\n  3   测试并重载\n  4   SSL 证书管理",
 		"日志与信息\n\n  5   查看容器日志\n  6   查看配置挂载路径",
-		"容器操作\n\n  7   重启容器\n  8   切换容器",
+		"容器操作\n\n  7   重启容器\n  8   切换容器\n  9   卸载容器",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("container menu missing %q in:\n%s", want, text)

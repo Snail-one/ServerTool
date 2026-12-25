@@ -365,7 +365,7 @@ func containerMenuGroups() []menuGroup {
 	return []menuGroup{
 		{title: "配置与检查", items: []string{"查看完整配置", "测试配置", "测试并重载", "SSL 证书管理"}},
 		{title: "日志与信息", items: []string{"查看容器日志", "查看配置挂载路径"}},
-		{title: "容器操作", items: []string{"重启容器", "切换容器"}},
+		{title: "容器操作", items: []string{"重启容器", "切换容器", "卸载容器"}},
 	}
 }
 
@@ -398,6 +398,40 @@ func (c console) containerAction(index int, container nginxContainer) error {
 		}
 		fmt.Println("容器已重启")
 		return nil
+	case 8:
+		return c.uninstallContainer(container)
+	}
+	return nil
+}
+
+func (c console) uninstallContainer(container nginxContainer) error {
+	if err := c.confirm("停止并删除容器 " + container.name + "？"); err != nil {
+		return err
+	}
+	removeData := false
+	if _, err := os.Stat(containerDataRoot); err == nil {
+		confirmed, err := c.v.Confirm("同时删除数据目录 " + containerDataRoot + "（配置、网站文件和证书）？(y/N)：")
+		if err != nil {
+			return err
+		}
+		removeData = confirmed
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	if err := system.Run(container.engine, "rm", "-f", container.id); err != nil {
+		return err
+	}
+	fmt.Println("容器已删除：" + container.name)
+	if removeData {
+		if err := storage.CheckRemovalTree(containerDataRoot); err != nil {
+			return err
+		}
+		if err := os.RemoveAll(containerDataRoot); err != nil {
+			return err
+		}
+		fmt.Println("数据目录已删除：" + containerDataRoot)
+	} else {
+		fmt.Println("已保留数据目录：" + containerDataRoot)
 	}
 	return nil
 }
@@ -453,6 +487,12 @@ func containerRun(v *ui.UI) error {
 			}
 			if action == 7 {
 				forceAll = true
+				break
+			}
+			if action == 8 {
+				ui.RunAction(v, "卸载容器失败", func() error {
+					return c.containerAction(action, selected)
+				})
 				break
 			}
 			ui.RunAction(v, "容器内 Nginx 操作未完成", func() error {

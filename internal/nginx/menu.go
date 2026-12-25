@@ -239,6 +239,7 @@ func systemMenuGroups(installed bool) []menuGroup {
 		{title: "站点与证书", items: []string{"站点管理", "添加反向代理", "添加静态网站", "SSL 证书管理"}},
 		{title: "配置与维护", items: []string{"全局配置", "检查配置", "查看日志", "备份与恢复"}},
 		{title: "网络转发", items: []string{"TCP / UDP 转发"}},
+		{title: "卸载", items: []string{"卸载 System Nginx"}},
 	}
 }
 
@@ -246,8 +247,50 @@ func (c console) pickMode(installed bool, containers []nginxContainer) (int, err
 	ui.MenuSection("Management")
 	ui.MenuOptionStatus("1", "System Nginx", systemModeBadge(installed))
 	ui.MenuOptionStatus("2", "Container Nginx", containerModeBadge(containers))
+	total := 2
+	if installed || len(containers) > 0 {
+		total = 3
+		ui.MenuOption("3", "卸载 Nginx")
+	}
 	ui.MenuExit("0/q", "返回")
-	return c.choose(2)
+	return c.choose(total)
+}
+
+func (c console) uninstallFromManagement(v *ui.UI) error {
+	installed := system.CommandExists("nginx")
+	containers := nginxContainers()
+	switch {
+	case !installed && len(containers) == 0:
+		return fmt.Errorf("未检测到可卸载的 System Nginx 或 Container Nginx")
+	case installed && len(containers) == 0:
+		return c.uninstallSystem()
+	case !installed:
+		return c.uninstallContainers(v, containers)
+	}
+	ui.StartPage("Nginx", "卸载 Nginx")
+	ui.MenuSection("选择卸载对象")
+	ui.MenuOption("1", "System Nginx")
+	ui.MenuOption("2", "Container Nginx")
+	ui.MenuExit("0/q", "返回")
+	choice, err := c.choose(2)
+	if err != nil {
+		return err
+	}
+	if choice == 0 {
+		return c.uninstallSystem()
+	}
+	return c.uninstallContainers(v, containers)
+}
+
+func (c console) uninstallContainers(v *ui.UI, containers []nginxContainer) error {
+	if len(containers) == 1 {
+		return c.uninstallContainer(containers[0])
+	}
+	container, err := c.pickContainer(v, containers)
+	if err != nil {
+		return err
+	}
+	return c.uninstallContainer(container)
 }
 
 func Run(v *ui.UI) error {
@@ -274,6 +317,10 @@ func Run(v *ui.UI) error {
 		case 1:
 			ui.RunAction(v, "容器内 Nginx 操作未完成", func() error {
 				return containerRun(v)
+			})
+		case 2:
+			ui.RunAction(v, "卸载 Nginx 失败", func() error {
+				return c.uninstallFromManagement(v)
 			})
 		}
 	}
@@ -324,11 +371,48 @@ func systemRun(v *ui.UI, m manager) error {
 				return c.backups("")
 			case 10:
 				return c.configure(file{}, site{Kind: "tcp"})
+			case 11:
+				return c.uninstallSystem()
 			}
 			return nil
 		})
 	}
 	return ui.ErrReturnToMenu
+}
+
+func (c console) uninstallSystem() error {
+	pm, err := packagemanager.Detect(system.CommandExists)
+	if err != nil {
+		return err
+	}
+	var args []string
+	switch pm.Name {
+	case "apt-get", "apt":
+		args = []string{"remove", "-y", "nginx"}
+	case "dnf", "yum":
+		args = []string{"remove", "-y", "nginx"}
+	case "pacman":
+		args = []string{"-R", "--noconfirm", "nginx"}
+	case "zypper":
+		args = []string{"--non-interactive", "remove", "nginx"}
+	case "apk":
+		args = []string{"del", "nginx"}
+	default:
+		return fmt.Errorf("不支持自动卸载 %s 上的 nginx", pm.Name)
+	}
+	if err := c.confirm("停止 nginx.service 并使用 " + pm.Name + " 卸载 nginx 软件包？站点配置、证书、acme.sh、stream 模块和容器数据不会自动删除"); err != nil {
+		return err
+	}
+	if active() && system.CommandExists("systemctl") {
+		if err := system.Run("systemctl", "stop", "nginx"); err != nil {
+			return err
+		}
+	}
+	if err := system.Run(pm.Name, args...); err != nil {
+		return fmt.Errorf("%s 卸载 nginx 失败：%w", pm.Name, err)
+	}
+	fmt.Println("System Nginx 已卸载；/etc/nginx/ 等配置、证书和依赖项请按需手动清理")
+	return nil
 }
 func (c console) install() error {
 	pm, e := packagemanager.Detect(system.CommandExists)
