@@ -183,7 +183,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 | `/var/lib/snailtool/backups/wireguard/` | WireGuard 备份目录；按来源路径创建 `etc/wireguard/`，保存接口配置历史备份 |
 | `/var/lib/snailtool/certs/` | 统一证书库根目录 |
 | `/var/lib/snailtool/certs/<域名>/` | 单个域名的 `fullchain.pem`、`privkey.pem`、`meta.json`、`deployment.json`、`after-install.sh`；泛域名目录名把 `*.` 转为 `_wildcard.` |
-| `/var/lib/snailtool/acme/` | 从 acme.sh 官方仓库安装的脚本、`dnsapi/`、`deploy/`、`notify/` 及配置和工作目录，通过 `acme.sh --home` 使用；保留已有 `account.conf` 和证书数据 |
+| `/var/lib/snailtool/acme/` | 在 `Nginx → SSL 证书管理 → 8 安装/更新 acme.sh` 中从官方仓库安装的脚本、`dnsapi/`、`deploy/`、`notify/` 及配置和工作目录，通过 `acme.sh --home` 使用；保留已有 `account.conf` 和证书数据 |
 | `/var/lib/snailtool/acme-webroot/` | ACME HTTP-01 验证目录，容器内挂载为 `/var/lib/nginx/snail-acme` |
 | `/var/lib/snailtool/nginx/` | 容器 Nginx 数据目录，包含 `docker-compose.yml`、站点配置和网站文件 |
 | `/var/lib/snailtool/nginx/conf.d/` | 容器 Nginx 站点配置，挂载到容器 `/etc/nginx/conf.d`；自动生成的站点配置命名为 `snail-*.conf` |

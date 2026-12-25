@@ -37,8 +37,13 @@ func sslManagement(v *ui.UI) error {
 			ui.MenuOption("6", "启用自动续签")
 		}
 		ui.MenuOption("7", "证书续签后动作")
+		acmeLabel := "安装 acme.sh"
+		if _, err := ssl.AcmeBinary(); err == nil {
+			acmeLabel = "更新 acme.sh"
+		}
+		ui.MenuOption("8", acmeLabel)
 		ui.MenuExit("0/q", "返回")
-		choice, err := common.Choose(v, 7)
+		choice, err := common.Choose(v, 8)
 		if err != nil {
 			return err
 		}
@@ -57,6 +62,8 @@ func sslManagement(v *ui.UI) error {
 			ui.RunAction(v, "切换自动续签失败", func() error { return toggleRenewal(v) })
 		case 6:
 			ui.RunAction(v, "证书动作配置失败", func() error { return nginxsystem.CertificateActions(v) })
+		case 7:
+			ui.RunAction(v, "安装 acme.sh 失败", func() error { return installAcme(v) })
 		}
 	}
 	return ui.ErrReturnToMenu
@@ -73,7 +80,7 @@ func sslInfoFields(certs []ssl.Certificate, renewalEnabled, cronExists bool) []u
 		renewalDetail = ssl.CronPath + " · 已手动关闭"
 	}
 	acmeStatus := "未安装"
-	acmeDetail := "可在 Nginx → 系统 Nginx → 安装 / 更新 中安装"
+	acmeDetail := "选择 8 从官方仓库安装"
 	if path, err := ssl.AcmeBinary(); err == nil {
 		acmeStatus = "已安装"
 		acmeDetail = path + " · 工作目录 " + ssl.AcmeHome
@@ -99,6 +106,28 @@ func sslInfoFields(certs []ssl.Certificate, renewalEnabled, cronExists bool) []u
 		})
 	}
 	return fields
+}
+
+func installAcme(v *ui.UI) error {
+	action := "安装"
+	if _, err := ssl.AcmeBinary(); err == nil {
+		action = "更新"
+	}
+	if err := common.Confirm(v, fmt.Sprintf("从 acme.sh 官方仓库下载并%s到 %s？", action, ssl.AcmeHome)); err != nil {
+		return err
+	}
+	if err := ssl.InstallAcme(); err != nil {
+		return err
+	}
+	path, err := ssl.AcmeBinary()
+	if err != nil {
+		return fmt.Errorf("安装后仍未找到 acme.sh: %w", err)
+	}
+	ui.PrintSuccessCard("acme.sh "+action+"完成",
+		ui.CardField{Label: "程序", Value: path},
+		ui.CardField{Label: "工作目录", Value: ssl.AcmeHome},
+	)
+	return nil
 }
 
 func issueCertificate(v *ui.UI) error {
