@@ -14,11 +14,12 @@ type configChange struct {
 	before string
 	exists bool
 	after  string
+	remove bool
 }
 
 func readChange(path, after string) (configChange, error) {
 	data, exists, err := storage.ReadRegularFile(path)
-	return configChange{path, string(data), exists, after}, err
+	return configChange{path: path, before: string(data), exists: exists, after: after}, err
 }
 
 func containerFallback() (configChange, error) {
@@ -43,7 +44,7 @@ func (c console) createContainerFallback(container nginxContainer) error {
 	return c.saveContainerConfigs(container, nil)
 }
 
-func (c console) saveContainerConfigs(container nginxContainer, site *configChange) error {
+func (container nginxContainer) checkMount() error {
 	dir := filepath.Join(containerDataRoot, "conf.d")
 	mount, err := output(container.engine, "inspect", "--format", `{{range .Mounts}}{{if eq .Destination "/etc/nginx/conf.d"}}{{println .Source}}{{end}}{{end}}`, container.id)
 	if err != nil {
@@ -51,6 +52,13 @@ func (c console) saveContainerConfigs(container nginxContainer, site *configChan
 	}
 	if mount != dir {
 		return fmt.Errorf("所选容器未将 %s 挂载到 /etc/nginx/conf.d，已取消写入", dir)
+	}
+	return nil
+}
+
+func (c console) saveContainerConfigs(container nginxContainer, site *configChange) error {
+	if err := container.checkMount(); err != nil {
+		return err
 	}
 	f, err := containerFallback()
 	if err != nil {
@@ -67,28 +75,35 @@ func (c console) saveContainerConfigs(container nginxContainer, site *configChan
 		if f.exists {
 			fmt.Println("将替换 ServerTool 默认欢迎页，保留网站目录中的文件。")
 		}
-		fmt.Println("默认兜底配置", f.path)
-		fmt.Print(f.after)
 		changes = append(changes, f)
 	default:
 		return fmt.Errorf("检测到自定义配置，请先核对 %s，已取消写入", f.path)
 	}
 	if site != nil {
 		if common.NeedsUpgradeMap(site.after) {
-			ws, err := readChange(filepath.Join(dir, common.UpgradeFilename), common.UpgradeMap)
+			extra, err := sharedChanges(false)
 			if err != nil {
 				return err
 			}
-			if ws.exists && ws.before != ws.after {
-				return fmt.Errorf("已有自定义 WebSocket 配置，请核对 %s", ws.path)
-			}
-			if !ws.exists {
-				fmt.Println("WebSocket 公共配置", ws.path)
-				fmt.Print(ws.after)
-				changes = append(changes, ws)
-			}
+			changes = append(changes, extra...)
 		}
 		changes = append(changes, *site)
+	}
+	return c.confirmConfigs(container, changes)
+}
+
+func (c console) confirmConfigs(container nginxContainer, changes []configChange) error {
+	if len(changes) == 0 {
+		fmt.Println("配置无变化")
+		return nil
+	}
+	for _, f := range changes {
+		fmt.Println("配置变更", f.path)
+		if f.remove {
+			fmt.Println("合并后删除旧文件")
+		} else {
+			fmt.Println(f.after)
+		}
 	}
 	if err := common.Confirm(c.v, "写入以上配置，检查并重载容器内 Nginx？"); err != nil {
 		return err
@@ -106,12 +121,15 @@ func (c console) saveContainerConfigs(container nginxContainer, site *configChan
 }
 
 func (container nginxContainer) applyConfigs(changes []configChange) error {
+	if err := container.checkMount(); err != nil {
+		return err
+	}
 	for _, change := range changes {
 		now, err := readChange(change.path, change.after)
 		if err != nil {
 			return err
 		}
-		if now != change {
+		if now.exists != change.exists || now.before != change.before {
 			return fmt.Errorf("%s 已变更，请重新预览", change.path)
 		}
 	}
@@ -142,8 +160,19 @@ func (container nginxContainer) applyConfigs(changes []configChange) error {
 		return fmt.Errorf("容器配置已回滚：%w", cause)
 	}
 	for _, f := range changes {
-		if err := storage.AtomicWriteFile(f.path, []byte(f.after), opts); err != nil {
-			if storage.AtomicWriteReplaced(err) {
+		if filepath.Dir(f.path) == sharedDir() {
+			if err := storage.EnsurePrivateDir(sharedDir()); err != nil {
+				return rollback(err, false)
+			}
+		}
+		var err error
+		if f.remove {
+			err = storage.RemoveRegularFile(f.path)
+		} else {
+			err = storage.AtomicWriteFile(f.path, []byte(f.after), opts)
+		}
+		if err != nil {
+			if f.remove || storage.AtomicWriteReplaced(err) {
 				written++
 			}
 			return rollback(err, false)

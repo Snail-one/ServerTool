@@ -108,7 +108,7 @@ func TestContainerProxyUsesOwnUpgradeMap(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"server_name " + name + ";", "root /var/lib/nginx/snail-acme;", "ssl_certificate /etc/nginx/certs/example.com/fullchain.pem;", "return 308 https://$server_name$request_uri;", "proxy_pass http://backend:8080;", "proxy_buffering off;", "proxy_set_header Connection $connection_upgrade;"} {
+		for _, want := range []string{"server_name " + name + ";", "root /var/lib/nginx/snail-acme;", "ssl_certificate /etc/nginx/certs/example.com/fullchain.pem;", "return 308 https://$server_name$request_uri;", "proxy_pass http://backend:8080;", "include /etc/nginx/conf.d/common/proxy.conf;", "proxy_set_header Connection $connection_upgrade;"} {
 			if !strings.Contains(text, want) {
 				t.Fatal("missing", want)
 			}
@@ -126,11 +126,106 @@ func TestContainerProxyUsesOwnUpgradeMap(t *testing.T) {
 		}
 	}
 	ws, err := os.ReadFile(filepath.Join(containerDataRoot, "conf.d", common.UpgradeFilename))
-	if err != nil || string(ws) != common.UpgradeMap {
+	if err != nil || string(ws) != "include /etc/nginx/conf.d/common/websocket.conf;\n" {
 		t.Fatal("missing container map", err)
 	}
 	sites, _, err := containerSiteConfigs()
 	if err != nil || len(sites) != 2 {
 		t.Fatal("expected two container sites", err)
+	}
+}
+
+func TestContainerSharedMigrationAndOverride(t *testing.T) {
+	engine := fallbackFixture(t, "docker")
+	s := containerSite{Domain: "app.example.com", Target: "8080"}
+	legacy, err := s.renderFor(common.Inline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := containerConfPath(s.Domain)
+	if err = os.WriteFile(path, []byte(legacy), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(containerConfPath("manual.example.com"), []byte(legacy+"# custom\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	changes, err := migrateContainerProxies()
+	if err != nil || len(changes) != len(common.SharedFiles)+2 {
+		t.Fatal(len(changes), err)
+	}
+	if err = engine.applyConfigs(changes); err != nil {
+		t.Fatal(err)
+	}
+	c := console{v: scripted(t, "1024\n30\noff\ny\n")}
+	if err = c.overrideProxy(engine, s, path); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"client_max_body_size 1024m;", "proxy_read_timeout 30s;", "proxy_buffering off;", "include /etc/nginx/conf.d/common/proxy.conf;"} {
+		if !strings.Contains(string(data), want) {
+			t.Fatalf("missing %q in %s", want, data)
+		}
+	}
+	updated, ok := decodeContainerSite(string(data))
+	if !ok {
+		t.Fatal("lost metadata")
+	}
+	c.v = scripted(t, "-\n-\n-\ny\n")
+	if err = c.overrideProxy(engine, updated, path); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(path)
+	want, _ := s.render()
+	if string(got) != want {
+		t.Fatal("did not restore inheritance")
+	}
+	if changes, err = migrateContainerProxies(); err != nil || len(changes) != 0 {
+		t.Fatal("repeat migration", err, changes)
+	}
+}
+
+func TestMergeContainerPublicFiles(t *testing.T) {
+	engine := fallbackFixture(t, "docker")
+	if err := os.Mkdir(sharedDir(), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"ssl", "security", "client", "proxy", "headers", "websocket"} {
+		if err := os.WriteFile(filepath.Join(sharedDir(), name+".conf"), []byte("# "+name+"\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	site := containerSite{Domain: "site", Target: "8080"}
+	path := containerConfPath(site.Domain)
+	legacy, err := site.renderFor(common.SplitLayout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(path, []byte(legacy), 0644); err != nil {
+		t.Fatal(err)
+	}
+	changes, err := migrateContainerProxies()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAIL", "-t")
+	if err = engine.applyConfigs(changes); err == nil {
+		t.Fatal("expected failed nginx check")
+	}
+	if files, err := os.ReadDir(sharedDir()); err != nil || len(files) != 6 {
+		t.Fatal("rollback", files, err)
+	}
+	t.Setenv("FAIL", "")
+	if err = engine.applyConfigs(changes); err != nil {
+		t.Fatal(err)
+	}
+	if files, err := os.ReadDir(sharedDir()); err != nil || len(files) != 3 {
+		t.Fatal(files, err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || common.UsesSplitFiles(string(got)) || !strings.Contains(string(got), "include /etc/nginx/conf.d/common/ssl.conf;") {
+		t.Fatal(string(got), err)
 	}
 }

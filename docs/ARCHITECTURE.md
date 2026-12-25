@@ -33,7 +33,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 | `internal/configuration` | `bash/`、`completion/`、`vim/`、`tmux/`、`proxy/` 配置目标用户环境；`markerupgrade/` 批量升级旧配置标记 |
 | `internal/tools` | `commands/` 常用命令行工具；`unattended/` APT 自动更新；`swap/`、`ups/`、`golang/` 分别管理 Swap、NUT 和 Go；`startupinfo/` 展示启动信息 |
 | `internal/container` | 运行时检测；`docker/`、`podman/` 包含安装、卸载、容器列表、Compose 和资源清理；`compose/update/` 为两者共用的 Compose 命令封装；`docker/dockerconfig/` 管理服务代理、客户端代理和日志轮转 |
-| `internal/nginx` | `system/` 管理系统 Nginx、站点、证书部署和事务回滚；`container/` 管理容器 Nginx 和 Compose；`ssl/` 管理统一证书库、acme.sh 和续签；`common/` 提供共用校验和表单 |
+| `internal/nginx` | `system/` 管理系统 Nginx、站点、证书部署和事务回滚；`container/` 管理容器 Nginx 和 Compose；`ssl/` 管理统一证书库、acme.sh 和续签；`common/` 提供共用校验、表单和公共配置管理，`templates/` 嵌入反代站点模板与默认参数 |
 | `internal/network` | `wireguard/` 管理 WireGuard 工具、接口配置、对端、运行状态和快速配置 |
 | `internal/development` | 开发环境菜单（Go） |
 | `internal/cleanup` | 清理菜单；`backups/` 清理备份和旧备份，`softwaredata/` 删除数据目录，`temps/` 清理中断残留，`vscodeserver/` 卸载 VS Code Server |
@@ -64,6 +64,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 │   ├── docker/                              daemon.json（日志轮转）
 │   ├── nginx/                               系统 Nginx 主配置目录（以 nginx -V 为准）
 │   │   ├── snailtool/
+│   │   │   ├── common/                      系统实例独立的反代公共配置
 │   │   │   ├── http/                        托管 HTTP 站点配置
 │   │   │   │   └── 00-default.conf          默认兜底，单独创建或随首个 HTTP 站点创建
 │   │   │   └── stream/                      托管 TCP/UDP 转发配置
@@ -188,6 +189,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 | `/var/lib/snailtool/acme-webroot/` | ACME HTTP-01 验证目录，容器内挂载为 `/var/lib/nginx/snail-acme` |
 | `/var/lib/snailtool/nginx/` | 容器 Nginx 数据目录，包含 `docker-compose.yml`、站点配置和网站文件 |
 | `/var/lib/snailtool/nginx/conf.d/` | 容器 Nginx 站点配置，挂载到容器 `/etc/nginx/conf.d`；`default.conf` 为默认兜底，业务站点配置命名为 `snail-*.conf` |
+| `/var/lib/snailtool/nginx/conf.d/common/` | 容器独立的反代公共配置，随配置目录挂载到 `/etc/nginx/conf.d/common/` |
 | `/var/lib/snailtool/nginx/html/` | 容器 Nginx 静态网站目录，挂载到容器 `/usr/share/nginx/html`；首次创建写入默认首页 |
 | `/var/lib/snailtool/tmp/` | 配置编辑副本目录，保存 `.snail-nftables-edit-*.conf`、`.wireguard-edit-*.conf` |
 

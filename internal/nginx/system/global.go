@@ -19,7 +19,7 @@ func globalMenuGroups() []menuGroup {
 		{title: "配置文件",
 			items: []string{"查看主配置", "查看完整配置", "编辑主配置"},
 			hints: []string{"nginx.conf 原文", "nginx -T 展开所有包含文件", "使用系统编辑器修改 nginx.conf"}},
-		{title: "托管管理", items: []string{"托管目录管理"}, hints: []string{"查看或接入 HTTP / Stream 托管目录"}},
+		{title: "托管管理", items: []string{"托管目录管理", "公共配置管理"}, hints: []string{"查看或接入 HTTP / Stream 托管目录", "查看、编辑、恢复模板或接入已有反代"}},
 	}
 }
 
@@ -118,6 +118,8 @@ func (c console) global() error {
 				return c.edit([]file{main})
 			case 6:
 				return page.child("托管目录管理").reattach()
+			case 7:
+				return page.child("公共配置管理").sharedMenu()
 			}
 			return nil
 		})

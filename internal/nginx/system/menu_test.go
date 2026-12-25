@@ -197,7 +197,7 @@ func TestGlobalMenuRendersCategoriesAndMapsOptions(t *testing.T) {
 		"2   HTTP 设置", "3   安全设置",
 		"配置文件\n\n  4   查看主配置",
 		"5   查看完整配置", "nginx -T", "6   编辑主配置",
-		"托管管理\n\n  7   托管目录管理",
+		"托管管理\n\n  7   托管目录管理", "8   公共配置管理",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("global menu missing %q in:\n%s", want, text)

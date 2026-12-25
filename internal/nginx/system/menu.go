@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"snail_tool/internal/nginx/common"
 	"snail_tool/internal/storage"
 	platform "snail_tool/internal/system"
 	"snail_tool/internal/system/packagemanager"
@@ -550,6 +551,15 @@ func (c console) backups(filter string) error {
 					if e != nil {
 						return e
 					}
+					for _, spec := range common.SharedFiles {
+						f, err := read(filepath.Join(c.dir("common"), spec.Name))
+						if err != nil {
+							return err
+						}
+						if f.Exists {
+							files = append(files, f)
+						}
+					}
 					var batch []change
 					for _, f := range append([]file{main}, files...) {
 						batch = append(batch, change{f, f})
@@ -573,42 +583,14 @@ func (c console) backups(filter string) error {
 }
 
 func (c console) edit(files []file) error {
-	var editor string
-	for _, name := range []string{"vim", "vi", "nano"} {
-		if platform.CommandExists(name) {
-			editor = name
-			break
-		}
-	}
-	if editor == "" {
-		return fmt.Errorf("请安装 vim、vi 或 nano")
-	}
 	var batch []change
 	for _, f := range files {
-		draft, e := os.CreateTemp("", "snail-nginx-*.conf")
-		if e != nil {
-			return e
+		text, err := common.EditDraft(f.Path, f.Text)
+		if err != nil {
+			return err
 		}
-		path := draft.Name()
-		defer os.Remove(path)
-		_, e = draft.WriteString(f.Text)
-		closeErr := draft.Close()
-		if e != nil || closeErr != nil {
-			return errors.Join(e, closeErr)
-		}
-		fmt.Println("编辑草稿", f.Path)
-		if e = platform.Run(editor, path); e != nil {
-			return e
-		}
-		data, ok, e := storage.ReadRegularFile(path)
-		if e != nil {
-			return e
-		}
-		if !ok {
-			return ui.ErrReturnToMenu
-		}
-		if string(data) != f.Text {
-			batch = append(batch, f.set(string(data)))
+		if text != f.Text {
+			batch = append(batch, f.set(text))
 		}
 	}
 	return c.save(batch)

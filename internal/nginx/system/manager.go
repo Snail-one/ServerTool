@@ -221,23 +221,6 @@ func (m manager) upgradePath() string {
 	return filepath.Join(m.dir("http"), common.UpgradeFilename)
 }
 
-func (m manager) withUpgradeMap(batch []change, text string) ([]change, error) {
-	if !common.NeedsUpgradeMap(text) {
-		return batch, nil
-	}
-	f, err := read(m.upgradePath())
-	if err != nil {
-		return nil, err
-	}
-	if f.Exists {
-		if f.Text != common.UpgradeMap {
-			return nil, fmt.Errorf("已有自定义 WebSocket 配置，请核对 %s", f.Path)
-		}
-		return batch, nil
-	}
-	return append(batch, f.set(common.UpgradeMap)), nil
-}
-
 func (m manager) newConfigInclude(group string) ([]change, error) {
 	dir := m.dir(group)
 	extra, e := m.attach(group)

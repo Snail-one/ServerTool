@@ -1,0 +1,38 @@
+{{define "server"}}server {
+    listen {{.Port}};
+    listen [::]:{{.Port}};
+    server_name {{.Name}};
+
+    location ^~ /.well-known/acme-challenge/ {
+        root {{.Webroot}};
+        auth_basic off;
+        allow all;
+    }
+{{if .Cert}}{{if .Redirect}}
+    location / {
+        return 308 https://{{.RedirectHost}}$request_uri;
+    }
+}
+
+server {
+    server_name {{.Name}};
+{{end}}    listen {{.TLS}} ssl;
+    listen [::]:{{.TLS}} ssl;
+    http2 on;
+    ssl_certificate {{.Cert}};
+    ssl_certificate_key {{.Key}};
+{{end}}    include {{.Dir}}/ssl.conf;
+    include {{.Dir}}/proxy.conf;
+{{if .Host}}    proxy_set_header Host $host;
+{{end}}{{if .Socket}}    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+{{end}}{{end}}
+{{define "location"}}
+    location {{.Path}} {
+        proxy_pass {{.Target}};
+{{if .BodyLimit}}        client_max_body_size {{.BodyLimit}};
+{{end}}{{if .ReadTimeout}}        proxy_send_timeout {{.ReadTimeout}}s;
+        proxy_read_timeout {{.ReadTimeout}}s;
+{{end}}{{if .Buffer}}        proxy_buffering on;
+{{else if .Local.Buffer}}        proxy_buffering off;
+{{end}}{{end}}

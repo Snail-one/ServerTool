@@ -234,7 +234,11 @@ func (c console) configure(old file, s site) error {
 			}},
 			ui.PromptStep{Enabled: func() bool { return useAdvanced }, Run: func() error {
 				return askStep(func(f *common.Form) error {
-					s.Size = f.Number("请求体上限 MB", s.Size)
+					if s.Kind == "proxy" {
+						s.Size, s.Local.Size = common.OverrideNumber(f, "请求体上限 MB，=0 不限", s.Size, 1024, 0, 1000000, s.Local.Size)
+					} else {
+						s.Size = f.Number("请求体上限 MB", s.Size)
+					}
 					return nil
 				})
 			}},
@@ -258,7 +262,7 @@ func (c console) configure(old file, s site) error {
 			}},
 			ui.PromptStep{Enabled: func() bool { return useAdvanced && s.Kind == "proxy" }, Run: func() error {
 				return askStep(func(f *common.Form) error {
-					s.Timeout = f.Number("代理读写超时（秒）", s.Timeout)
+					s.Timeout, s.Local.Timeout = common.OverrideNumber(f, "代理读写超时（秒）", s.Timeout, 300, 1, 86400, s.Local.Timeout)
 					return nil
 				})
 			}},
@@ -270,7 +274,7 @@ func (c console) configure(old file, s site) error {
 			}},
 			ui.PromptStep{Enabled: func() bool { return useAdvanced && s.Kind == "proxy" }, Run: func() error {
 				return askStep(func(f *common.Form) error {
-					s.Buffer = f.Yes("启用代理缓冲", s.Buffer)
+					s.Buffer, s.Local.Buffer = common.OverrideBuffer(f, s.Buffer, s.Local.Buffer)
 					return nil
 				})
 			}},

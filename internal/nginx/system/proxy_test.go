@@ -20,6 +20,21 @@ func TestNewHTTPSProxyDefaults(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		expanded := f.Text
+		for _, spec := range common.SharedFiles {
+			if spec.Name == "websocket.conf" {
+				continue
+			}
+			part, err := read(filepath.Join(m.dir("common"), spec.Name))
+			if err != nil || !part.Exists {
+				t.Fatal("missing", spec.Name, err)
+			}
+			include := "include " + common.SystemDir + "/" + spec.Name + ";"
+			if !strings.Contains(f.Text, include) {
+				t.Fatal("missing", include)
+			}
+			expanded = strings.ReplaceAll(expanded, include, "\n"+part.Text)
+		}
 		for _, want := range []string{
 			"listen [::]:80;", "listen [::]:443 ssl;", "http2 on;", "return 308 https://$server_name$request_uri;",
 			"location ^~ /.well-known/acme-challenge/", "ssl_certificate /ssl/example.com/fullchain.cer;",
@@ -33,12 +48,12 @@ func TestNewHTTPSProxyDefaults(t *testing.T) {
 			"proxy_connect_timeout 10s;", "proxy_send_timeout 300s;", "proxy_read_timeout 300s;",
 			"proxy_request_buffering off;", "proxy_buffering off;", "proxy_buffer_size 64k;", "proxy_buffers 8 16k;", "proxy_busy_buffers_size 64k;",
 		} {
-			if !strings.Contains(f.Text, want) {
+			if !strings.Contains(expanded, want) {
 				t.Errorf("missing %s", want)
 			}
 		}
 		for _, header := range []string{"Strict-Transport-Security", "X-Content-Type-Options", "Referrer-Policy", "Permissions-Policy", "X-Permitted-Cross-Domain-Policies", "X-XSS-Protection", "X-Frame-Options", "Content-Security-Policy", "Cross-Origin-Opener-Policy", "Cross-Origin-Resource-Policy"} {
-			if strings.Count(f.Text, "\n    add_header "+header+" ") != 1 {
+			if strings.Count(expanded, "\nadd_header "+header+" ") != 1 {
 				t.Errorf("missing or duplicate header %s", header)
 			}
 		}
@@ -51,7 +66,7 @@ func TestNewHTTPSProxyDefaults(t *testing.T) {
 		t.Fatal("expected two sites, fallback and one map", err)
 	}
 	ws, err := read(m.upgradePath())
-	if err != nil || ws.Text != common.UpgradeMap {
+	if err != nil || ws.Text != "include snailtool/common/websocket.conf;\n" {
 		t.Fatal("missing map", err)
 	}
 	if err := os.WriteFile(ws.Path, []byte("# custom"), 0644); err != nil {

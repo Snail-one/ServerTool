@@ -22,12 +22,17 @@ type site struct {
 	Port, TLS, Timeout, Size, Rate, Cache int
 	Redirect, Socket, Buffer, Host        bool
 	Routes, Headers, Allow, Auth          string
+	Local                                 common.Overrides `json:",omitzero"`
 }
 
 var headerRE = regexp.MustCompile(`^[A-Za-z0-9-]+=[a-zA-Z0-9_./:@+ -]+$`)
 
 func (s site) stream() bool { return s.Kind == "tcp" || s.Kind == "udp" }
 func (s site) render() (string, error) {
+	return s.renderFor(common.Shared)
+}
+
+func (s site) renderFor(layout common.Layout) (string, error) {
 	if !domain(strings.TrimPrefix(s.Name, "*.")) || !port(s.Port) || s.Timeout < 1 || s.Timeout > 86400 || s.Size < 0 || s.Rate < 0 || s.Cache < 0 {
 		return "", fmt.Errorf("名称、监听端口或高级参数无效")
 	}
@@ -59,11 +64,13 @@ func (s site) render() (string, error) {
 			return "", fmt.Errorf("证书、私钥路径或 HTTPS 端口无效")
 		}
 	}
-	proxy := common.Proxy{Name: s.Name, Cert: s.Cert, Key: s.Key, Webroot: ssl.AcmeWebroot,
+	proxy := common.Proxy{Dir: common.SystemDir, Layout: layout, Local: s.Local, Name: s.Name, Cert: s.Cert, Key: s.Key, Webroot: ssl.AcmeWebroot,
 		Port: s.Port, TLS: s.TLS, SizeMB: s.Size, Timeout: s.Timeout,
 		Redirect: s.Redirect, Socket: s.Socket, Host: s.Host, Buffer: s.Buffer}
 	if s.Kind == "proxy" {
-		proxy.StartServer(&b)
+		if err := proxy.StartServer(&b); err != nil {
+			return "", err
+		}
 	} else {
 		http := fmt.Sprintf("    listen %d;\n    server_name %s;\n    location ^~ /.well-known/acme-challenge/ { root %s; auth_basic off; allow all; }\n", s.Port, s.Name, ssl.AcmeWebroot)
 		fmt.Fprintln(&b, "server {")
@@ -118,6 +125,11 @@ func (s site) render() (string, error) {
 			fmt.Fprintf(&b, "    location / { try_files $uri $uri/ %s; }\n", fallback)
 		}
 	case "proxy":
+		if layout == common.Shared {
+			if err := s.writeHeaders(&b, "    "); err != nil {
+				return "", err
+			}
+		}
 		for i, r := range append([]string{"/=" + s.Target}, split(s.Routes)...) {
 			path, target, ok := strings.Cut(r, "=")
 			if !ok || i > 0 && (!pathRE.MatchString(path) || strings.Contains(path, "..")) {
@@ -139,7 +151,9 @@ func (s site) render() (string, error) {
 			} else if e != nil {
 				return "", e
 			}
-			proxy.StartLocation(&b, path, upstream)
+			if err := proxy.StartLocation(&b, path, upstream); err != nil {
+				return "", err
+			}
 			if strings.HasPrefix(upstream, "https://") {
 				bundle := "/etc/ssl/certs/ca-certificates.crt"
 				for _, p := range []string{bundle, "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/cert.pem", "/etc/ssl/ca-bundle.pem"} {
@@ -150,12 +164,10 @@ func (s site) render() (string, error) {
 				}
 				fmt.Fprintf(&b, "        proxy_ssl_server_name on;\n        proxy_ssl_verify on;\n        proxy_ssl_verify_depth 4;\n        proxy_ssl_trusted_certificate %s;\n", bundle)
 			}
-			for _, v := range split(s.Headers) {
-				if !headerRE.MatchString(v) {
-					return "", fmt.Errorf("请求头格式无效")
+			if layout != common.Shared {
+				if err := s.writeHeaders(&b, "        "); err != nil {
+					return "", err
 				}
-				k, val, _ := strings.Cut(v, "=")
-				fmt.Fprintf(&b, "        proxy_set_header %s \"%s\";\n", k, val)
 			}
 			if s.Cache > 0 {
 				if !s.Buffer || s.Socket || s.Auth != "" {
@@ -179,5 +191,23 @@ func decode(data string) (site, bool) {
 		return site{}, false
 	}
 	out, e := s.render()
+	if e == nil && out != data && s.Kind == "proxy" {
+		layout := common.Inline
+		if common.UsesSplitFiles(data) {
+			layout = common.SplitLayout
+		}
+		out, e = s.renderFor(layout)
+	}
 	return s, e == nil && out == data
+}
+
+func (s site) writeHeaders(b *strings.Builder, indent string) error {
+	for _, v := range split(s.Headers) {
+		if !headerRE.MatchString(v) {
+			return fmt.Errorf("请求头格式无效")
+		}
+		k, val, _ := strings.Cut(v, "=")
+		fmt.Fprintf(b, "%sproxy_set_header %s \"%s\";\n", indent, k, val)
+	}
+	return nil
 }

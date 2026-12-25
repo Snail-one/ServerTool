@@ -25,9 +25,13 @@ var (
 )
 
 type containerSite struct {
-	Domain     string `json:"domain"`
-	Target     string `json:"target"`
-	CertDomain string `json:"cert_domain,omitempty"`
+	Domain     string           `json:"domain"`
+	Target     string           `json:"target"`
+	CertDomain string           `json:"cert_domain,omitempty"`
+	Local      common.Overrides `json:",omitzero"`
+	SizeMB     int              `json:",omitempty"`
+	Timeout    int              `json:",omitempty"`
+	Buffer     bool             `json:",omitempty"`
 }
 
 func (s containerSite) certificateName() string {
@@ -42,6 +46,10 @@ func containerConfPath(domainName string) string {
 }
 
 func (s containerSite) render() (string, error) {
+	return s.renderFor(common.Shared)
+}
+
+func (s containerSite) renderFor(layout common.Layout) (string, error) {
 	name := strings.ToLower(strings.TrimSpace(s.Domain))
 	if !common.Domain(strings.TrimPrefix(name, "*.")) {
 		return "", fmt.Errorf("域名无效")
@@ -58,12 +66,26 @@ func (s containerSite) render() (string, error) {
 		if err != nil {
 			return "", err
 		}
-		proxy := common.Proxy{Name: name, Cert: certPath, Key: keyPath, Webroot: "/var/lib/nginx/snail-acme",
+		proxy := common.Proxy{Dir: common.ContainerDir, Layout: layout, Name: name, Cert: certPath, Key: keyPath, Webroot: "/var/lib/nginx/snail-acme",
 			Port: 80, TLS: 443, SizeMB: 1024, Timeout: 300, Redirect: true, Socket: true, Host: true}
+		proxy.Local = s.Local
+		if s.Local.Size {
+			proxy.SizeMB = s.SizeMB
+		}
+		if s.Local.Timeout {
+			proxy.Timeout = s.Timeout
+		}
+		if s.Local.Buffer {
+			proxy.Buffer = s.Buffer
+		}
 		var b strings.Builder
 		fmt.Fprintln(&b, containerSiteMarker+string(meta))
-		proxy.StartServer(&b)
-		proxy.StartLocation(&b, "/", target)
+		if err := proxy.StartServer(&b); err != nil {
+			return "", err
+		}
+		if err := proxy.StartLocation(&b, "/", target); err != nil {
+			return "", err
+		}
 		b.WriteString("    }\n}\n")
 		return b.String(), nil
 	}
@@ -109,6 +131,13 @@ func decodeContainerSite(text string) (containerSite, bool) {
 		return containerSite{}, false
 	}
 	out, err := s.render()
+	if err == nil && out != text && s.Target != "" {
+		layout := common.Inline
+		if common.UsesSplitFiles(text) {
+			layout = common.SplitLayout
+		}
+		out, err = s.renderFor(layout)
+	}
 	return s, err == nil && out == text
 }
 
@@ -189,6 +218,7 @@ func (c console) containerSites(container nginxContainer) error {
 		ui.MenuSection("站点操作")
 		ui.MenuShortcutHint("d", "创建默认兜底配置", "拒绝未匹配的 HTTP 请求与 TLS 握手")
 		ui.MenuShortcutHint("a", "配置 HTTPS 站点", "从统一证书库选择证书")
+		ui.MenuShortcutHint("c", "公共配置管理", "查看、编辑、恢复模板或接入已有反代")
 		ui.MenuExit("0/q", "返回")
 		choice, err := c.v.Ask("请选择：")
 		if err != nil {
@@ -206,6 +236,10 @@ func (c console) containerSites(container nginxContainer) error {
 			continue
 		}
 		switch choice {
+		case "c":
+			ui.RunAction(c.v, "公共配置管理失败", func() error {
+				return c.child("站点管理", "公共配置管理").sharedMenu(container)
+			})
 		case "d":
 			ui.RunAction(c.v, "创建默认兜底配置失败", func() error {
 				return c.child("站点管理").createContainerFallback(container)
@@ -240,14 +274,22 @@ func (c console) containerSiteDetail(container nginxContainer, site containerSit
 		ui.MenuSection("站点操作")
 		ui.MenuOptionHint("1", "编辑 HTTPS 配置", "修改域名、代理目标和证书")
 		ui.MenuOptionHint("2", "删除 HTTPS 配置", "移除站点的 HTTPS 配置")
+		total := 2
+		if site.Target != "" {
+			total++
+			ui.MenuOptionHint("3", "站点独立参数", "上传限制、代理超时、响应缓冲")
+		}
 		ui.MenuExit("0/q", "返回")
-		choice, err := c.choose(2)
+		choice, err := c.choose(total)
 		if err != nil {
 			return err
 		}
 		switch choice {
-		case 0:
+		case 0, 2:
 			ui.RunAction(c.v, "编辑容器 HTTPS 配置失败", func() error {
+				if choice == 2 {
+					return c.child(site.Domain).overrideProxy(container, site, confPath)
+				}
 				return c.child(site.Domain).configureContainerHTTPSFor(container, site)
 			})
 			if sites, _, err := containerSiteConfigs(); err == nil {
@@ -347,7 +389,8 @@ func (c console) configureContainerHTTPSFor(container nginxContainer, preset con
 	if err := ui.RunPromptSteps(domainStep, certificateStep, targetStep); err != nil {
 		return err
 	}
-	site := containerSite{Domain: name, Target: target}
+	site := preset
+	site.Domain, site.Target = name, target
 	if certName != "" && certName != name {
 		site.CertDomain = certName
 		cert, _, err := storage.ReadRegularFile(ssl.CertPath(certName))

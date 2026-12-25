@@ -137,7 +137,7 @@ func (m manager) apply(batch []change) error {
 	}
 	for _, c := range batch {
 		dir := filepath.Dir(c.After.Path)
-		if c.After.Exists && (dir == m.dir("http") || dir == m.dir("stream")) {
+		if c.After.Exists && (dir == m.dir("http") || dir == m.dir("stream") || dir == m.dir("common")) {
 			if err = storage.EnsurePrivateDir(dir); err != nil {
 				return err
 			}
