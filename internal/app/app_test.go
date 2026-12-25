@@ -36,7 +36,7 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 		"系统管理",
 		"开发工具",
 		"应用服务",
-		"[未安装]",
+		"[容器未安装] [Nginx ",
 		"1   防火墙管理",
 		"2   SSH 管理",
 		"3   应用服务",
@@ -92,6 +92,16 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 		} else if column != badgeColumn {
 			t.Fatalf("主菜单状态徽标未对齐：\n%s", output)
 		}
+	}
+}
+
+func TestApplicationServicesBadgeLabelsEachService(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	if got := applicationServicesBadge(status.Status{Runtime: "Docker"}); !strings.HasPrefix(got, "[Docker] [Nginx ") {
+		t.Fatalf("runtime status = %q", got)
+	}
+	if got := applicationServicesBadge(status.Status{}); !strings.HasPrefix(got, "[容器未安装] [Nginx ") {
+		t.Fatalf("missing runtime status = %q", got)
 	}
 }
 

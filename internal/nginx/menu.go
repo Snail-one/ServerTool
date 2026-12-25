@@ -12,18 +12,23 @@ import (
 	"snail_tool/internal/ui"
 )
 
-func Badge() string {
+func stateBadge(prefix string) string {
 	if nginxsystem.Installed() && nginxsystem.Active() {
-		return ui.Badge("运行中", true)
+		return ui.Badge(prefix+"运行中", true)
 	}
 	if nginxcontainer.Any() {
-		return ui.Badge("容器运行中", true)
+		return ui.Badge(prefix+"容器运行中", true)
 	}
 	if nginxsystem.Installed() {
-		return ui.Badge("已安装", false)
+		return ui.Badge(prefix+"已安装", false)
 	}
-	return ui.InstallationBadge(false)
+	return ui.SoftwareBadge(prefix+"未安装", false)
 }
+
+func Badge() string { return stateBadge("") }
+
+// LabeledBadge includes the Nginx name for combined menu summaries.
+func LabeledBadge() string { return stateBadge("Nginx ") }
 
 func Cleanup(account *platform.Account) error {
 	return nginxsystem.Cleanup(account)

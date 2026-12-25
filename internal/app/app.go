@@ -180,15 +180,13 @@ func currentStatus(report *startup.Report) status.Status {
 }
 
 func showMenu(status status.Status) {
-	runtimeConfigured := strings.TrimSpace(status.Runtime) != "" && status.Runtime != "未安装"
 	ui.HomeTitle(version.Version)
 	ui.MenuSection("安全防护")
 	ui.MenuOption("1", "防火墙管理")
 	ui.MenuOptionStatus("2", "SSH 管理", ui.ConfiguredBadge(status.SSH))
 	fmt.Println()
 	ui.MenuSection("系统管理")
-	ui.MenuOptionStatus("3", "应用服务",
-		ui.SoftwareBadge(defaultStatus(status.Runtime, "未安装"), runtimeConfigured)+" "+nginx.Badge())
+	ui.MenuOptionStatus("3", "应用服务", applicationServicesBadge(status))
 	ui.MenuOption("4", "配置管理")
 	ui.MenuOption("5", "系统工具")
 	ui.MenuOption("6", "网络管理")
@@ -204,6 +202,14 @@ func showMenu(status status.Status) {
 	fmt.Println()
 	ui.MenuShortcutHint("c", "清理配置", "")
 	ui.MenuExit("0/q", "退出（Ctrl+C）")
+}
+
+func applicationServicesBadge(status status.Status) string {
+	runtime := strings.TrimSpace(status.Runtime)
+	if runtime == "" || runtime == "未安装" {
+		return ui.SoftwareBadge("容器未安装", false) + " " + nginx.LabeledBadge()
+	}
+	return ui.SoftwareBadge(runtime, true) + " " + nginx.LabeledBadge()
 }
 
 func defaultStatus(value, fallback string) string {
