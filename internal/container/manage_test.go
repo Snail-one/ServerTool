@@ -51,6 +51,28 @@ func TestManageRefreshesAfterInstallAndUninstall(t *testing.T) {
 	}
 }
 
+func TestChooseRuntimeDefaultsToSingleInstalledRuntime(t *testing.T) {
+	input, err := os.CreateTemp(t.TempDir(), "input")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer input.Close()
+	if _, err := input.WriteString("\n"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := input.Seek(0, 0); err != nil {
+		t.Fatal(err)
+	}
+	stdin := os.Stdin
+	os.Stdin = input
+	view := ui.New()
+	os.Stdin = stdin
+	name, err := chooseRuntime(view, []Runtime{{Name: "podman", Display: "Podman"}})
+	if err != nil || name != "podman" {
+		t.Fatalf("chooseRuntime() = %q, %v", name, err)
+	}
+}
+
 func TestRuntimeStatusFieldsIncludeDockerLogAndProxy(t *testing.T) {
 	fields := runtimeStatusFields(
 		[]Runtime{{Name: "docker", Display: "Docker"}},

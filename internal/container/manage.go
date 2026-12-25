@@ -106,17 +106,28 @@ func chooseRuntime(view *ui.UI, installed []Runtime) (string, error) {
 		fmt.Println()
 		_, dockerInstalled := findRuntime(installed, "docker")
 		_, podmanInstalled := findRuntime(installed, "podman")
-		showRuntimeOption("1", "Docker", dockerInstalled, len(installed) > 0)
-		showRuntimeOption("2", "Podman", podmanInstalled, len(installed) > 0)
+		defaultName := ""
+		if len(installed) == 1 {
+			defaultName = installed[0].Name
+		}
+		showRuntimeOption("1", "Docker", dockerInstalled, len(installed) > 0, defaultName == "docker")
+		showRuntimeOption("2", "Podman", podmanInstalled, len(installed) > 0, defaultName == "podman")
 		ui.MenuExit("0/q", "返回")
 
-		choice, err := view.Ask("请选择：")
+		prompt := "请选择："
+		if defaultName != "" {
+			prompt = "请选择（直接回车选择 " + runtimeDisplayName(defaultName) + "）："
+		}
+		choice, err := view.Ask(prompt)
 		if err != nil {
 			return "", err
 		}
 		fmt.Println()
 		if ui.IsReturnChoice(choice) {
 			return "", ui.ErrReturnToMenu
+		}
+		if strings.TrimSpace(choice) == "" && defaultName != "" {
+			return defaultName, nil
 		}
 		if name, ok := runtimeByChoice(choice); ok {
 			if _, present := findRuntime(installed, name); !present {
@@ -133,10 +144,21 @@ func chooseRuntime(view *ui.UI, installed []Runtime) (string, error) {
 	}
 }
 
-func showRuntimeOption(key, name string, installed, hasRuntime bool) {
+func runtimeDisplayName(name string) string {
+	if name == "podman" {
+		return "Podman"
+	}
+	return "Docker"
+}
+
+func showRuntimeOption(key, name string, installed, hasRuntime, preferred bool) {
 	badge := ui.InstallationBadge(installed)
 	if !installed && hasRuntime {
 		ui.MenuOptionStatusHint(key, name, badge, "安装前需先卸载当前运行时")
+		return
+	}
+	if preferred {
+		ui.MenuOptionStatusHint(key, name, badge, "默认，直接回车")
 		return
 	}
 	ui.MenuOptionStatus(key, name, badge)
