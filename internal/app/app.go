@@ -149,6 +149,8 @@ func showMenu(status status.Status) {
 	ui.MenuOption("3", "配置管理")
 	ui.MenuOption("4", "系统工具")
 	ui.MenuOption("5", "网络管理")
+	fmt.Println()
+	ui.MenuSection("应用服务")
 	ui.MenuOptionStatus("6", "容器管理", ui.SoftwareBadge(defaultStatus(status.Runtime, "未安装"), runtimeConfigured))
 	ui.MenuOptionStatus("7", "Nginx", nginx.Badge())
 	fmt.Println()
