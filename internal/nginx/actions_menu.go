@@ -23,6 +23,7 @@ func showActions(name string, actions []certAction) {
 }
 
 func (c console) actionMenu(sites []file) error {
+	ui.StartPage("Nginx", "System Nginx", "SSL 证书管理", "证书动作")
 	var names []string
 	for _, x := range sites {
 		s, ok := decode(x.Text)
@@ -60,6 +61,7 @@ func (c console) editActions(name string) error {
 	}
 	draft := slices.Clone(initial)
 	for {
+		ui.StartPage("Nginx", "System Nginx", "SSL 证书管理", "证书动作", name)
 		showActions(name, draft)
 		ui.MenuOption("a", "添加动作")
 		ui.MenuOption("d", "删除动作（可多选）")
@@ -181,6 +183,7 @@ func (c console) actionIndices(count int) ([]int, error) {
 
 func (c console) addActions() ([]certAction, error) {
 	kinds := []string{"nginx", "docker", "podman", "reload", "restart", "script", "command", "docker-nginx", "podman-nginx"}
+	ui.StartPage("Nginx", "System Nginx", "SSL 证书管理", "证书动作", "添加动作")
 	i, e := c.pick([]string{"检查并重载宿主机 Nginx", "重启 Docker 容器", "重启 Podman 容器", "重载 systemd 服务", "重启 systemd 服务", "执行自定义脚本", "执行自定义命令", "重载 Docker 容器内 Nginx", "重载 Podman 容器内 Nginx"})
 	if e != nil {
 		return nil, e
@@ -229,6 +232,7 @@ func (c console) addActions() ([]certAction, error) {
 	}
 	slices.Sort(targets)
 	targets = slices.Compact(targets)
+	ui.StartPage("Nginx", "System Nginx", "SSL 证书管理", "证书动作", "添加动作", "选择目标")
 	for i, target := range targets {
 		ui.MenuOption(strconv.Itoa(i+1), target)
 	}

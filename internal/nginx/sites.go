@@ -12,6 +12,18 @@ import (
 )
 
 func (c console) configure(old file, s site) error {
+	title := "站点配置"
+	if !old.Exists {
+		switch s.Kind {
+		case "proxy":
+			title = "添加反向代理"
+		case "static":
+			title = "添加静态网站"
+		case "tcp", "udp":
+			title = "TCP / UDP 转发"
+		}
+	}
+	ui.StartPage("Nginx", "System Nginx", title)
 	f := form{v: c.v}
 	fmt.Println("留空保留默认值，- 清空可选项，0/q 取消")
 	if !old.Exists {
@@ -175,6 +187,7 @@ func toggle(files []file) ([]change, error) {
 	return batch, nil
 }
 func (c console) sites() error {
+	ui.StartPage("Nginx", "System Nginx", "站点管理")
 	files, e := c.list()
 	if e != nil {
 		return e
@@ -224,7 +237,9 @@ func (c console) sites() error {
 		return c.save(batch)
 	}
 	x := files[i]
+	ui.StartPage("Nginx", "System Nginx", "站点管理", filepath.Base(x.Path))
 	fmt.Println(x.Path)
+	fmt.Println()
 	options := []string{"查看完整配置", "表单修改 / HTTPS / 高级设置", "手动编辑", "切换启停", "查看历史并恢复", "删除配置（保留网站文件和证书）", "查看访问日志"}
 	action, e := c.pick(options)
 	if e != nil {
@@ -263,6 +278,7 @@ func (c console) sites() error {
 	return nil
 }
 func (c console) existing() error {
+	ui.StartPage("Nginx", "System Nginx", "全局配置", "已有配置 / 导入")
 	paths := map[string]bool{}
 	for _, pattern := range []string{"conf.d/*.conf", "sites-enabled/*", "sites-available/*", "http.d/*.conf"} {
 		found, _ := filepath.Glob(filepath.Join(c.root(), pattern))
@@ -310,6 +326,9 @@ func (c console) existing() error {
 	if !x.Exists {
 		return fmt.Errorf("文件不存在")
 	}
+	ui.StartPage("Nginx", "System Nginx", "全局配置", "已有配置 / 导入", filepath.Base(p))
+	fmt.Println(p)
+	fmt.Println()
 	a, e := c.pick([]string{"查看", "编辑原文件", "历史恢复", "导入独立 HTTP 站点（原文件保留占位注释）"})
 	if e != nil {
 		return e

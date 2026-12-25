@@ -198,6 +198,7 @@ func (c console) containerCertificates(container nginxContainer) error {
 }
 
 func (c console) configureContainerHTTPS(container nginxContainer) error {
+	ui.StartPage("Nginx", "Container Nginx", "SSL Certificates", "配置 HTTPS 站点")
 	if err := ensureContainerCompose443(); err != nil {
 		return err
 	}
@@ -336,6 +337,7 @@ func (c console) configureContainerHTTPS(container nginxContainer) error {
 }
 
 func (c console) removeContainerHTTPS(container nginxContainer, sites []containerSite, paths []string) error {
+	ui.StartPage("Nginx", "Container Nginx", "SSL Certificates", "删除 HTTPS 站点")
 	labels := make([]string, len(sites))
 	for i, site := range sites {
 		labels[i] = site.Domain

@@ -9,9 +9,11 @@ import (
 	"strings"
 
 	"snail_tool/internal/system"
+	"snail_tool/internal/ui"
 )
 
 func (c console) global() error {
+	ui.StartPage("Nginx", "System Nginx", "全局配置")
 	i, e := c.pick([]string{"查看主配置", "手动编辑 nginx.conf", "已有配置 / 默认站点 / 导入", "修改常用全局指令", "查看完整配置 nginx -T", "恢复主配置", "重新接入托管目录"})
 	if e != nil {
 		return e
@@ -32,6 +34,7 @@ func (c console) global() error {
 		return c.existing()
 	case 3:
 		keys := []string{"worker_processes", "worker_connections", "client_max_body_size", "gzip", "server_tokens", "keepalive_timeout"}
+		ui.StartPage("Nginx", "System Nginx", "全局配置", "修改常用全局指令")
 		k, e := c.pick(keys)
 		if e != nil {
 			return e
@@ -86,6 +89,7 @@ func (c console) global() error {
 	case 5:
 		return c.backups(c.main)
 	case 6:
+		ui.StartPage("Nginx", "System Nginx", "全局配置", "重新接入托管目录")
 		g, e := c.pick([]string{"http", "stream"})
 		if e != nil {
 			return e
@@ -99,6 +103,7 @@ func (c console) global() error {
 	return nil
 }
 func (c console) logs() error {
+	ui.StartPage("Nginx", "System Nginx", "查看日志")
 	paths, _ := filepath.Glob("/var/log/nginx/*.log")
 	sort.Strings(paths)
 	i, e := c.pick(append(paths, "nginx.service 日志", "自定义日志路径"))

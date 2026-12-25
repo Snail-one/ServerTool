@@ -291,6 +291,7 @@ func (c console) installContainer() error {
 	if len(engines) == 0 {
 		return fmt.Errorf("未安装 Docker 或 Podman，请先安装容器运行时")
 	}
+	ui.StartPage("Nginx", "Container Nginx", "安装 Nginx 容器")
 	engine := engines[0]
 	if len(engines) > 1 {
 		index, err := c.pick(engines)
@@ -504,6 +505,7 @@ func containerRun(v *ui.UI) error {
 }
 
 func (c console) runtime() (string, string, error) {
+	ui.StartPage("Nginx", "选择容器")
 	engines := []string{"docker", "podman"}
 	i, e := c.pick(engines)
 	if e != nil {
@@ -518,6 +520,7 @@ func (c console) runtime() (string, string, error) {
 		return "", "", fmt.Errorf("没有运行中的容器")
 	}
 	rows := strings.Split(out, "\n")
+	ui.StartPage("Nginx", "选择容器", engineTitle(engine))
 	j, e := c.pick(rows)
 	if e != nil {
 		return "", "", e
@@ -556,6 +559,7 @@ func (c console) published() (string, error) {
 		labels = append(labels, row)
 		targets = append(targets, net.JoinHostPort(host, p))
 	}
+	ui.StartPage("Nginx", "选择容器端口")
 	i, e := c.pick(labels)
 	if e != nil {
 		return "", e

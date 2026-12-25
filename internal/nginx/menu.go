@@ -428,6 +428,7 @@ func (c console) install() error {
 		stream = "nginx"
 	}
 	packages := []string{"nginx", "acme.sh", cron, stream}
+	ui.StartPage("Nginx", "System Nginx", "安装 / 更新")
 	i, e := c.pick([]string{"Nginx", "acme.sh（含 Cloudflare DNS）", "cron 自动续签依赖", "stream 模块（按发行版提供）"})
 	if e != nil {
 		return e
@@ -439,6 +440,7 @@ func (c console) install() error {
 }
 func (c console) service() error {
 	verbs := []string{"status", "start", "stop", "restart", "reload", "enable", "disable"}
+	ui.StartPage("Nginx", "System Nginx", "服务管理")
 	i, e := c.pick([]string{"查看状态", "启动", "停止", "重启", "重载", "开启自启", "关闭自启"})
 	if e != nil {
 		return e
@@ -493,6 +495,11 @@ func (c console) save(batch []change) error {
 	return nil
 }
 func (c console) backups(filter string) error {
+	if filter == "" {
+		ui.StartPage("Nginx", "System Nginx", "备份与恢复")
+	} else {
+		ui.StartPage("Nginx", "System Nginx", "备份与恢复", filepath.Base(filter))
+	}
 	list, e := c.history()
 	if e != nil {
 		return e
