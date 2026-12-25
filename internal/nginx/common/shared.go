@@ -135,8 +135,8 @@ func (m SharedMenu) Run() error {
 		fmt.Println()
 		i, err := PickGroups(m.View, []MenuGroup{group, {
 			Title: "批量操作",
-			Items: []string{"已有反代接入公共配置", "恢复全部默认模板"},
-			Hints: []string{"迁移内联或六文件模板，保留站点独立设置", "替换当前实例的三份公共文件"},
+			Items: []string{"已有反代接入公共配置", "恢复全部默认模板", "恢复单个默认模板"},
+			Hints: []string{"迁移内联或六文件模板，保留站点独立设置", "替换当前实例的三份公共文件", "选择某一份公共文件恢复内置模板"},
 		}})
 		if err != nil {
 			return err
@@ -158,12 +158,40 @@ func (m SharedMenu) Run() error {
 					}
 				}
 				return m.Save(reset)
+			case len(files) + 2:
+				return m.restoreOne(files)
 			default:
 				return m.detail(files[i])
 			}
 		})
 	}
 	return ui.ErrReturnToMenu
+}
+
+func (m SharedMenu) restoreOne(files []Edit) error {
+	items := make([]string, len(files))
+	hints := make([]string, len(files))
+	for i, f := range files {
+		items[i] = filepath.Base(f.Path)
+		switch {
+		case !f.Exists:
+			hints[i] = "未创建，将使用内置模板创建"
+		case f.Before == f.After:
+			hints[i] = "已是默认模板"
+		default:
+			hints[i] = "替换为内置默认模板"
+		}
+	}
+	i, err := PickGroups(m.View, []MenuGroup{{Title: "选择要恢复的公共文件", Items: items, Hints: hints}})
+	if err != nil {
+		return err
+	}
+	f := files[i]
+	if f.Exists && f.Before == f.After {
+		fmt.Println("公共配置已是默认模板", f.Path)
+		return nil
+	}
+	return m.Save([]Edit{f})
 }
 
 func (m SharedMenu) detail(f Edit) error {

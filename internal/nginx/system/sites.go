@@ -702,7 +702,7 @@ func (c console) siteDetail(x file) error {
 		}
 		ui.MenuSection("查看与修改")
 		ui.MenuOptionHint("1", "查看完整配置", "显示配置文件原文")
-		ui.MenuOptionHint("2", "表单修改 / HTTPS / 高级设置", "使用表单修改站点参数")
+		ui.MenuOptionHint("2", "站点设置", "修改域名、端口、代理目标、HTTPS 与高级参数")
 		ui.MenuOptionHint("3", "手动编辑", "使用编辑器直接修改原文")
 		fmt.Println()
 		ui.MenuSection("启停与历史")
