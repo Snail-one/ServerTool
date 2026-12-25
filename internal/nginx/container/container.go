@@ -700,32 +700,53 @@ func (c console) updateContainer(container nginxContainer) error {
 func (c console) containerGlobal(container nginxContainer) error {
 	for !c.v.InputEnded() {
 		c.page("全局配置")
+		version, _ := containerNginxVersion(container)
 		ui.PrintInfoCard("容器配置",
 			ui.CardField{Label: "容器", Value: container.name, Detail: container.id},
+			ui.CardField{Label: "版本", Value: version},
+			ui.CardField{Label: "主配置", Value: "/etc/nginx/nginx.conf", Detail: "位于容器内，由镜像维护"},
 			ui.CardField{Label: "配置目录", Value: filepath.Join(containerDataRoot, "conf.d")},
 			ui.CardField{Label: "公共配置目录", Value: sharedDir()},
 		)
 		fmt.Println()
 		ui.MenuSection("配置文件")
-		ui.MenuOptionHint("1", "查看完整配置", "执行 nginx -T 查看容器内完整配置")
-		ui.MenuOptionHint("2", "公共配置管理", "查看、编辑、恢复模板或接入已有反代")
+		ui.MenuOptionHint("1", "查看主配置", "查看容器内 /etc/nginx/nginx.conf")
+		ui.MenuOptionHint("2", "查看完整配置", "执行 nginx -T 查看容器内完整配置")
+		fmt.Println()
+		ui.MenuSection("托管管理")
+		ui.MenuOptionHint("3", "公共配置管理", "查看、编辑、恢复模板或接入已有反代")
 		ui.MenuExit("0/q", "返回")
-		choice, err := c.choose(2)
+		choice, err := c.choose(3)
 		if err != nil {
 			return err
 		}
 		switch choice {
 		case 0:
-			ui.RunAction(c.v, "查看完整配置失败", func() error {
-				return system.Run(container.engine, "exec", container.id, "nginx", "-T")
-			})
+			ui.RunAction(c.v, "查看主配置失败", func() error { return c.containerMainConfig(container) })
 		case 1:
+			ui.RunAction(c.v, "查看完整配置失败", func() error { return c.containerFullConfig(container) })
+		case 2:
 			ui.RunAction(c.v, "公共配置管理失败", func() error {
 				return c.child("全局配置", "公共配置管理").sharedMenu(container)
 			})
 		}
 	}
 	return ui.ErrReturnToMenu
+}
+
+func (c console) containerMainConfig(container nginxContainer) error {
+	c.page("全局配置", "查看主配置")
+	out, err := output(container.engine, "exec", container.id, "cat", "/etc/nginx/nginx.conf")
+	if err != nil {
+		return err
+	}
+	fmt.Println(out)
+	return nil
+}
+
+func (c console) containerFullConfig(container nginxContainer) error {
+	c.page("全局配置", "查看完整配置")
+	return system.Run(container.engine, "exec", container.id, "nginx", "-T")
 }
 
 func (c console) containerCheck(container nginxContainer) error {
