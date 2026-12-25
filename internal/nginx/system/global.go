@@ -21,6 +21,45 @@ func globalMenuGroups() []menuGroup {
 	}
 }
 
+var managedGroups = []struct{ key, label string }{
+	{"http", "HTTP（网站与反向代理）"},
+	{"stream", "Stream（TCP/UDP 转发）"},
+}
+
+// Disabled files (*.conf.off) do not require an include in nginx.conf.
+func (m manager) includeWarnings(main string) []ui.CardField {
+	var warnings []ui.CardField
+	for _, group := range managedGroups {
+		if strings.Contains(main, m.block(group.key)) {
+			continue
+		}
+		dir := m.dir(group.key)
+		entries, err := os.ReadDir(dir)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			warnings = append(warnings, ui.CardField{Label: group.label, Value: "目录检查失败", Detail: err.Error()})
+			continue
+		}
+		count := 0
+		for _, entry := range entries {
+			if entry.Type().IsRegular() && strings.HasSuffix(entry.Name(), ".conf") && !strings.HasPrefix(entry.Name(), ".") {
+				count++
+			}
+		}
+		if count == 0 {
+			continue
+		}
+		detail := "选择 6 重新接入托管目录 · " + dir
+		if strings.Contains(main, "# BEGIN ServerTool nginx "+group.key) || strings.Contains(main, dir+"/*.conf") || (group.key == "stream" && streamOpen.MatchString(main)) {
+			detail = "请先核对主配置中的自定义入口 · " + dir
+		}
+		warnings = append(warnings, ui.CardField{Label: group.label, Value: fmt.Sprintf("%d 个配置文件未检测到托管入口", count), Detail: detail})
+	}
+	return warnings
+}
+
 func (c console) global() error {
 	for !c.v.InputEnded() {
 		c.page("全局配置")
@@ -30,22 +69,16 @@ func (c console) global() error {
 		}
 		fields := []ui.CardField{{Label: "主配置", Value: c.main}}
 		if main.Exists {
-			httpStatus, streamStatus := "未接入", "未接入"
-			if strings.Contains(main.Text, c.block("http")) {
-				httpStatus = "已接入"
-			}
-			if strings.Contains(main.Text, c.block("stream")) {
-				streamStatus = "已接入"
-			}
-			fields = append(fields,
-				ui.CardField{Label: "HTTP 接入", Value: httpStatus},
-				ui.CardField{Label: "Stream 接入", Value: streamStatus},
-				ui.CardField{Label: "配置大小", Value: fmt.Sprintf("%d 字节", len(main.Text))},
-			)
+			fields = append(fields, ui.CardField{Label: "配置大小", Value: fmt.Sprintf("%d 字节", len(main.Text))})
 		} else {
 			fields = append(fields, ui.CardField{Label: "状态", Value: "未找到主配置"})
 		}
 		ui.PrintInfoCard("全局配置", fields...)
+		if main.Exists {
+			for _, warning := range c.includeWarnings(main.Text) {
+				ui.PrintWarningCard(warning.Label, ui.CardField{Label: "加载提示", Value: warning.Value, Detail: warning.Detail})
+			}
+		}
 		fmt.Println()
 		if !main.Exists {
 			ui.MenuExit("0/q", "返回")
@@ -148,11 +181,15 @@ func (c console) changeGlobalDirective(main file) error {
 func (c console) reattach() error {
 	c.page()
 	ui.MenuSection("托管目录")
-	g, e := c.pick([]string{"http", "stream"})
+	var labels []string
+	for _, group := range managedGroups {
+		labels = append(labels, group.label)
+	}
+	g, e := c.pick(labels)
 	if e != nil {
 		return e
 	}
-	batch, e := c.attach([]string{"http", "stream"}[g])
+	batch, e := c.attach(managedGroups[g].key)
 	if e != nil {
 		return e
 	}

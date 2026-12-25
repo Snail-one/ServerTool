@@ -445,3 +445,43 @@ func TestCertificateActionDomainListReturnsToItsOwnMenu(t *testing.T) {
 		t.Fatalf("navigation consumed wrong input: %q, %v", next, err)
 	}
 }
+
+func TestIncludeWarningsAreIndependent(t *testing.T) {
+	m := fixture(t)
+	check := func(main string, want ...string) {
+		t.Helper()
+		got := m.includeWarnings(main)
+		if len(got) != len(want) {
+			t.Fatalf("warnings = %+v, want %v", got, want)
+		}
+		for i, group := range want {
+			if !strings.Contains(got[i].Detail, m.dir(group)) || !strings.Contains(strings.ToLower(got[i].Label), group) {
+				t.Fatalf("warning = %+v, want %s", got[i], group)
+			}
+		}
+	}
+	check("")
+	for _, group := range []string{"http", "stream"} {
+		if err := os.MkdirAll(m.dir(group), 0700); err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range []string{"disabled.conf.off", "notes.txt"} {
+			if err := os.WriteFile(filepath.Join(m.dir(group), file), nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	check("")
+	if err := os.WriteFile(filepath.Join(m.dir("http"), "site.conf"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	check("", "http")
+	check(m.block("http"))
+	if err := os.WriteFile(filepath.Join(m.dir("stream"), "proxy.conf"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	check("", "http", "stream")
+	check(m.block("http"), "stream")
+	check(m.block("stream"), "http")
+	check(m.block("stream") + m.block("http"))
+}
