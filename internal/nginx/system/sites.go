@@ -379,9 +379,9 @@ func (c console) sites() error {
 		if e != nil {
 			return e
 		}
-		fallback := c.fallbackStatus(files, main.Text)
+		fallback := c.inspectFallback(files, main.Text)
 		list := c.siteList(c.siteFiles(files), main.Text)
-		fields := append(list.summary, fallback, ui.CardField{Label: "配置目录", Value: c.dir("")})
+		fields := append(list.summary, fallback.field(), ui.CardField{Label: "配置目录", Value: c.dir("")})
 		ui.PrintInfoCard("站点与转发概览", fields...)
 		fmt.Println()
 		if len(list.rows) == 0 {
@@ -391,7 +391,12 @@ func (c console) sites() error {
 		}
 		fmt.Println()
 		ui.MenuSection("站点操作")
-		ui.MenuShortcutHint("d", "创建默认兜底配置", "拒绝未匹配的 HTTP 请求与 TLS 握手")
+		if label, hint, ok := fallback.action(); ok {
+			ui.MenuShortcutHint("d", label, hint)
+		}
+		if fallback.disabled {
+			ui.MenuShortcutHint("e", "启用默认兜底配置", "将停用的默认兜底恢复为启用")
+		}
 		ui.MenuShortcutHint("a", "添加反向代理", "输入域名和代理目标")
 		ui.MenuShortcutHint("s", "添加静态网站", "填写已有网站目录")
 		ui.MenuShortcutHint("f", "添加 stream 转发", "配置本机端口到目标 host:port（需要 stream 模块）")
@@ -415,8 +420,23 @@ func (c console) sites() error {
 		}
 		switch choice {
 		case "d":
-			ui.RunAction(c.v, "创建默认兜底配置失败", func() error {
-				return c.child("站点与转发").createFallback()
+			label, _, ok := fallback.action()
+			if !ok {
+				ui.InvalidChoice()
+				c.v.Pause()
+				continue
+			}
+			ui.RunAction(c.v, label+"失败", func() error {
+				return c.child("站点与转发").handleFallback()
+			})
+		case "e":
+			if !fallback.disabled {
+				ui.InvalidChoice()
+				c.v.Pause()
+				continue
+			}
+			ui.RunAction(c.v, "启用默认兜底配置失败", func() error {
+				return c.child("站点与转发").enableFallback()
 			})
 		case "a":
 			ui.RunAction(c.v, "添加反向代理失败", func() error {

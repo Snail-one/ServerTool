@@ -44,6 +44,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 - 交互菜单需要 root；需要写入用户目录时以 `SUDO_USER` 为目标用户，否则取当前用户。
 - 配置写入前通常先校验、备份并检查文件未变化；写入使用同目录临时文件同步后原子替换。Nginx 批量配置和防火墙规则在失败时执行相应的回滚或保留提示。
 - 原生配置使用带 `SNAIL` 标记的托管区块，Vim 使用双引号注释；Docker 和 UPS 另外在备份目录保存 `.managed.sha256`，内容与写入记录不符时拒绝清理。
+- 默认兜底配置首行带 `# ServerTool default fallback vN` 模板版本标记。恢复默认模板前展示差异并确认、备份后通过事务写入，校验或重载失败时回滚；未标记或内容不同的同名文件视为需核对的自定义配置，不会静默覆盖。系统 Nginx 的 `.conf.off` 停用兜底恢复模板后仍保持停用，需单独启用。
 - 删除路径前检查软链接、非普通文件、公共系统目录和挂载点；清理备份会核对文件身份和修改时间。
 - Go 程序直接使用标准库处理 HTTP 下载、SHA-256、gzip/tar 解包和证书校验；不调用 `curl`、`wget`、`tar` 或 `openssl` 完成这些工作。
 
@@ -66,7 +67,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 │   │   ├── snailtool/
 │   │   │   ├── common/                      系统实例独立的反代公共配置
 │   │   │   ├── http/                        托管 HTTP 站点配置
-│   │   │   │   └── 00-default.conf          默认兜底，单独创建或随首个 HTTP 站点创建
+│   │   │   │   └── 00-default.conf          默认兜底（首行带模板版本标记），单独创建或随首个 HTTP 站点创建
 │   │   │   └── stream/                      托管 TCP/UDP 转发配置
 │   │   ├── conf.d/                          读取已有 Nginx 配置（可导入）
 │   │   ├── sites-enabled/                   读取已有站点配置
@@ -132,7 +133,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 │   │   │   │   ├── ssh/...                  按源路径保存 sshd 配置备份
 │   │   │   │   ├── docker/...               按源路径保存 Docker 配置备份与 .managed.sha256
 │   │   │   │   ├── ups/...                  按源路径保存 NUT 首次/历史备份与 .managed.sha256
-│   │   │   │   ├── nginx/...                按批次首个源文件路径保存 JSON 快照
+│   │   │   │   ├── nginx/...                系统配置按批次首个源文件路径保存 JSON 快照；容器配置按源路径保存 .bak.* 快照
 │   │   │   │   └── wireguard/etc/wireguard/ WireGuard 配置历史备份
 │   │   │   ├── certs/
 │   │   │   │   └── <域名>/                  fullchain.pem、privkey.pem、meta.json、deployment.json、after-install.sh
@@ -181,14 +182,14 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 | `/var/lib/snailtool/backups/ssh/` | SSH 备份目录；按来源路径创建 `etc/ssh/`、`etc/ssh/sshd_config.d/` 等子目录 |
 | `/var/lib/snailtool/backups/docker/` | Docker 备份目录；按来源路径创建 `etc/docker/`、`etc/systemd/system/docker.service.d/`、`home/<用户>/.docker/`（或 `DOCKER_CONFIG` 对应路径）等子目录，并保存 `.managed.sha256` |
 | `/var/lib/snailtool/backups/ups/` | UPS 备份目录；按来源路径创建 `etc/nut/`、`/usr/local/sbin/` 对应子目录，保存 `*.original.json`、历史备份和 `.managed.sha256` |
-| `/var/lib/snailtool/backups/nginx/` | Nginx 批量备份目录；按批次首个源文件路径创建子目录（通常为 `etc/nginx/`），保存整批变更的 JSON 快照 |
+| `/var/lib/snailtool/backups/nginx/` | Nginx 备份目录；系统配置按批次首个源文件路径创建子目录（通常为 `etc/nginx/`），保存整批变更的 JSON 快照；容器配置按源路径保存 `*.bak.*` 历史快照 |
 | `/var/lib/snailtool/backups/wireguard/` | WireGuard 备份目录；按来源路径创建 `etc/wireguard/`，保存接口配置历史备份 |
 | `/var/lib/snailtool/certs/` | 统一证书库根目录 |
 | `/var/lib/snailtool/certs/<域名>/` | 单个域名的 `fullchain.pem`、`privkey.pem`、`meta.json`、`deployment.json`、`after-install.sh`；泛域名目录名把 `*.` 转为 `_wildcard.` |
 | `/var/lib/snailtool/acme/` | 在 `Nginx → SSL 证书管理 → i 安装/更新 acme.sh` 中从官方仓库安装的脚本、`dnsapi/`、`deploy/`、`notify/` 及配置和工作目录，通过 `acme.sh --home` 使用；保留已有 `account.conf` 和证书数据 |
 | `/var/lib/snailtool/acme-webroot/` | ACME HTTP-01 验证目录，容器内挂载为 `/var/lib/nginx/snail-acme` |
 | `/var/lib/snailtool/nginx/` | 容器 Nginx 数据目录，包含 `docker-compose.yml`、站点配置和网站文件 |
-| `/var/lib/snailtool/nginx/conf.d/` | 容器 Nginx 站点配置，挂载到容器 `/etc/nginx/conf.d`；`default.conf` 为默认兜底，业务站点配置命名为 `snail-*.conf` |
+| `/var/lib/snailtool/nginx/conf.d/` | 容器 Nginx 站点配置，挂载到容器 `/etc/nginx/conf.d`；`default.conf` 为默认兜底（首行带模板版本标记），业务站点配置命名为 `snail-*.conf` |
 | `/var/lib/snailtool/nginx/conf.d/common/` | 容器独立的反代公共配置，随配置目录挂载到 `/etc/nginx/conf.d/common/` |
 | `/var/lib/snailtool/nginx/html/` | 容器 Nginx 静态网站目录，挂载到容器 `/usr/share/nginx/html`；首次创建写入默认首页 |
 | `/var/lib/snailtool/tmp/` | 配置编辑副本目录，保存 `.snail-nftables-edit-*.conf`、`.wireguard-edit-*.conf` |
@@ -286,7 +287,7 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 | UPS（NUT） | 包管理器、`dpkg-query`、`rpm`、`pacman`、`systemctl`、`lsusb`、`upsc` | 安装 NUT、管理 `nut-driver@ups`/`nut-server`/`nut-monitor`、列出 USB 设备、验证 UPS 通信 |
 | 容器管理 | `docker`、`dockerd`、`podman`、`docker compose`/`docker-compose`、`podman compose`/`podman-compose`、`systemctl`、`journalctl`、`gpg`、`dpkg`、`uname`、`runuser`、`groupdel`、`sh` | 容器、镜像、网络、卷、Compose 项目、日志和资源清理；Docker 官方脚本安装通过 `sh` 执行下载脚本；Podman 完全卸载通过 `runuser` 清理用户数据 |
 | Nginx（系统与证书） | `nginx`、`systemctl`、`journalctl`、`tail`、`diff`、`vim`/`vi`/`nano`、`acme.sh`（`/var/lib/snailtool/acme/acme.sh`、PATH 或 `/root/.acme.sh/acme.sh`）、`/bin/sh` | 检测配置路径、测试/加载/查看配置、管理服务、查看日志、生成差异预览、编辑配置、申请/续签证书和执行证书动作 |
-| Nginx（容器） | `docker`、`podman`、对应 Compose 命令、`systemctl`（证书动作） | 查询/管理 Nginx 容器、执行容器内 `nginx -t`/`nginx -s reload`、Compose 拉取和启动、重启/删除容器 |
+| Nginx（容器） | `docker`、`podman`、对应 Compose 命令、`systemctl`（证书动作）、`diff` | 查询/管理 Nginx 容器、执行容器内 `nginx -t`/`nginx -s reload`、生成配置差异预览、Compose 拉取和启动、重启/删除容器 |
 | WireGuard | `wg`、`wg-quick`、`systemctl`、`ip`、包管理器、`vim`/`vi`/`nano` | 生成密钥、查看接口/对端/握手流量、启停接口、设置自启、编辑配置、安装/卸载 `wireguard-tools` |
 | 清理与卸载 | `systemctl`、`nft`、包管理器、`groupdel`、`runuser`、`snail` | 清理防火墙/NUT/Docker/Podman/Nginx/WireGuard/Go；卸载时调用已安装程序自身的 `clean-data --yes` |
 
@@ -343,6 +344,7 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 | Swap 删除/调整 | 删除 `/swapfile` 和 `/etc/fstab` 中的对应条目；调整或删除前把旧文件移入临时回滚目录 `.servertool-swap-backup-*`，成功后删除，失败时尝试恢复 |
 | 防火墙功能设置 | `Ping` 的移除操作删除 `SNAIL PING CONFIG` 区块；关闭数据包统计移除匿名 `counter`；内核转发的“恢复默认/仅删除配置文件”删除 `/etc/sysctl.d/99-snail-forwarding.conf`（恢复默认还会关闭当前 IPv4/IPv6 转发） |
 | Nginx 事务 | 批量修改前的备份恢复、配置检查或重载失败时尝试还原整批文件；删除证书前检查系统与容器配置引用 |
+| Nginx 默认兜底模板 | 系统 `00-default.conf` 与容器 `default.conf` 使用共享的带版本标记模板；旧版模板、默认欢迎页或同名自定义文件仅在展示差异并确认后备份覆盖，恢复系统停用（`.conf.off`）模板时保持停用；系统未接入 HTTP 托管入口时提供单独接入操作 |
 
 ### 4.4 中断临时文件清理的精确范围
 

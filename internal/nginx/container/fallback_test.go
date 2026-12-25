@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"snail_tool/internal/nginx/common"
+	"snail_tool/internal/storage"
 	"snail_tool/internal/ui"
 )
 
@@ -57,13 +58,16 @@ func TestContainerFallbackMenu(t *testing.T) {
 }
 
 func TestContainerFallbackWithSite(t *testing.T) {
-	for _, fail := range []string{"", "-t", "-s", "mount", "custom"} {
+	for _, fail := range []string{"", "-t", "-s", "mount", "custom", "outdated"} {
 		t.Run("failure="+fail, func(t *testing.T) {
 			target := fallbackFixture(t, "docker")
 			f, _ := containerFallback()
 			before := legacyWelcomeConfig
-			if fail == "custom" {
+			switch fail {
+			case "custom":
 				before = "# custom"
+			case "outdated":
+				before = strings.Replace(common.FallbackConfig, " v1\n", " v0\n", 1)
 			}
 			if err := os.WriteFile(f.path, []byte(before), 0644); err != nil {
 				t.Fatal(err)
@@ -84,6 +88,9 @@ func TestContainerFallbackWithSite(t *testing.T) {
 			if (fail == "-t" || fail == "-s") && !strings.Contains(err.Error(), "已回滚") {
 				t.Fatal(err)
 			}
+			if fail == "outdated" && !strings.Contains(err.Error(), "恢复默认兜底配置") {
+				t.Fatal(err)
+			}
 			got, err := containerFallback()
 			if err != nil {
 				t.Fatal(err)
@@ -98,6 +105,146 @@ func TestContainerFallbackWithSite(t *testing.T) {
 			}
 		})
 	}
+}
+
+func captureContainerSitesOutput(t *testing.T, target nginxContainer, answers string) string {
+	t.Helper()
+	t.Setenv("NO_COLOR", "1")
+	c := console{v: scripted(t, answers)}
+	output, err := os.CreateTemp(t.TempDir(), "container-sites-output")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer output.Close()
+	previous := os.Stdout
+	os.Stdout = output
+	runErr := c.containerSites(target)
+	os.Stdout = previous
+	if !errors.Is(runErr, ui.ErrReturnToMenu) {
+		t.Fatalf("containerSites() error = %v", runErr)
+	}
+	data, err := os.ReadFile(output.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestContainerFallbackMenuStates(t *testing.T) {
+	oldTemplate := strings.Replace(common.FallbackConfig, " v1\n", " v0\n", 1)
+	for _, tc := range []struct {
+		name    string
+		content *string
+		want    []string
+		notWant []string
+	}{
+		{name: "absent", want: []string{"未创建", "d   创建默认兜底配置"}},
+		{name: "current", content: &common.FallbackConfig, want: []string{"已接入"}, notWant: []string{"d   创建默认兜底配置", "d   恢复默认兜底配置"}},
+		{name: "outdated", content: &oldTemplate, want: []string{"默认模板已更新", "d   恢复默认兜底配置"}},
+		{name: "custom", content: ptr("# custom\n"), want: []string{"同名文件，需核对", "d   恢复默认兜底配置"}},
+		{name: "legacy", content: ptr(legacyWelcomeConfig), want: []string{"默认欢迎页", "d   恢复默认兜底配置"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := fallbackFixture(t, "docker")
+			if tc.content != nil {
+				f, _ := containerFallback()
+				if err := os.WriteFile(f.path, []byte(*tc.content), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			text := captureContainerSitesOutput(t, target, "q\n")
+			for _, want := range tc.want {
+				if !strings.Contains(text, want) {
+					t.Fatalf("menu missing %q:\n%s", want, text)
+				}
+			}
+			for _, notWant := range tc.notWant {
+				if strings.Contains(text, notWant) {
+					t.Fatalf("menu should not contain %q:\n%s", notWant, text)
+				}
+			}
+		})
+	}
+}
+
+func ptr(value string) *string { return &value }
+
+func TestContainerFallbackResetBackupAndRollback(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		content string
+	}{
+		{name: "outdated", content: strings.Replace(common.FallbackConfig, " v1\n", " v0\n", 1)},
+		{name: "custom", content: "# custom\n"},
+		{name: "legacy", content: legacyWelcomeConfig},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := fallbackFixture(t, "docker")
+			f, _ := containerFallback()
+			if err := os.WriteFile(f.path, []byte(tc.content), 0644); err != nil {
+				t.Fatal(err)
+			}
+			output := captureContainerSitesOutput(t, target, "d\ny\n\nq\n")
+			if !strings.Contains(output, "配置变更 "+f.path) || !strings.Contains(output, "# ServerTool default fallback v1") {
+				t.Fatalf("restore did not show diff:\n%s", output)
+			}
+			got, err := containerFallback()
+			if err != nil || got.before != common.FallbackConfig {
+				t.Fatal("fallback not restored", err, got.before)
+			}
+			store := storage.BackupStore{Root: filepath.Dir(containerDataRoot), Module: "nginx"}
+			entries, err := store.List()
+			if err != nil || len(entries) == 0 {
+				t.Fatal("fallback restore was not backed up", err)
+			}
+			data, err := os.ReadFile(entries[0].Path)
+			if err != nil || string(data) != tc.content {
+				t.Fatal("backup did not preserve original fallback", err)
+			}
+		})
+	}
+	t.Run("rollback", func(t *testing.T) {
+		target := fallbackFixture(t, "docker")
+		f, _ := containerFallback()
+		oldTemplate := strings.Replace(common.FallbackConfig, " v1\n", " v0\n", 1)
+		if err := os.WriteFile(f.path, []byte(oldTemplate), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(os.Getenv("MOUNT"), "snail-site.conf"), []byte("server {}"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("FAIL", "-t")
+		c := console{v: scripted(t, "y\n")}
+		err := c.createContainerFallback(target)
+		if err == nil || !strings.Contains(err.Error(), "已回滚") {
+			t.Fatalf("expected rollback, got %v", err)
+		}
+		got, readErr := containerFallback()
+		if readErr != nil || got.before != oldTemplate {
+			t.Fatal("failed restore did not roll back", readErr)
+		}
+		trace, readErr := os.ReadFile(os.Getenv("TRACE"))
+		if readErr != nil || strings.Contains(string(trace), "-s reload") {
+			t.Fatalf("unexpected trace %q %v", trace, readErr)
+		}
+	})
+	t.Run("mount", func(t *testing.T) {
+		target := fallbackFixture(t, "docker")
+		f, _ := containerFallback()
+		oldTemplate := strings.Replace(common.FallbackConfig, " v1\n", " v0\n", 1)
+		if err := os.WriteFile(f.path, []byte(oldTemplate), 0644); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("MOUNT", "/another-container")
+		c := console{v: scripted(t, "y\n")}
+		if err := c.createContainerFallback(target); err == nil || !strings.Contains(err.Error(), "已取消写入") {
+			t.Fatalf("expected mount error, got %v", err)
+		}
+		got, readErr := containerFallback()
+		if readErr != nil || got.before != oldTemplate {
+			t.Fatal("mount failure changed fallback", readErr)
+		}
+	})
 }
 
 func TestContainerProxyUsesOwnUpgradeMap(t *testing.T) {

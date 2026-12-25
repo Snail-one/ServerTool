@@ -87,7 +87,7 @@ func TestInstallNginxContainerRunsPullAndRun(t *testing.T) {
 			t.Fatalf("compose file missing %q:\n%s", want, compose)
 		}
 	}
-	if f, err := containerFallback(); err != nil || f.fallbackStatus() != "已配置" {
+	if f, err := containerFallback(); err != nil || f.fallbackStatus() != "已接入" {
 		t.Fatalf("missing default fallback: %v", err)
 	}
 	for _, file := range []string{filepath.Join(root, "conf.d", "default.conf"), filepath.Join(root, "html", "index.html")} {

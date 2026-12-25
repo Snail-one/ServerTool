@@ -169,7 +169,7 @@ func (c console) containerSites(container nginxContainer) error {
 			return err
 		}
 		fields := []ui.CardField{
-			{Label: "默认兜底", Value: fallback.fallbackStatus()},
+			fallback.fallbackField(),
 			{Label: "HTTPS 站点", Value: fmt.Sprintf("%d 个", list.managed)},
 		}
 		if other := len(list.rows) - list.managed; other > 0 {
@@ -189,7 +189,9 @@ func (c console) containerSites(container nginxContainer) error {
 		}
 		fmt.Println()
 		ui.MenuSection("站点操作")
-		ui.MenuShortcutHint("d", "创建默认兜底配置", "拒绝未匹配的 HTTP 请求与 TLS 握手")
+		if label, hint, ok := fallback.fallbackAction(); ok {
+			ui.MenuShortcutHint("d", label, hint)
+		}
 		ui.MenuShortcutHint("a", "配置 HTTPS 站点", "从统一证书库选择证书")
 		ui.MenuShortcutHint("c", "公共配置管理", "查看、编辑、恢复模板或接入已有反代")
 		ui.MenuExit("0/q", "返回")
@@ -214,7 +216,13 @@ func (c console) containerSites(container nginxContainer) error {
 				return c.child("站点管理", "公共配置管理").sharedMenu(container)
 			})
 		case "d":
-			ui.RunAction(c.v, "创建默认兜底配置失败", func() error {
+			label, _, ok := fallback.fallbackAction()
+			if !ok {
+				ui.InvalidChoice()
+				c.v.Pause()
+				continue
+			}
+			ui.RunAction(c.v, label+"失败", func() error {
 				return c.child("站点管理").createContainerFallback(container)
 			})
 		case "a":
