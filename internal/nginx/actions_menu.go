@@ -1,0 +1,244 @@
+package nginx
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"snail_tool/internal/storage"
+	"snail_tool/internal/ui"
+)
+
+func showActions(name string, actions []certAction) {
+	fmt.Println("证书部署后执行动作 ·", name)
+	if len(actions) == 0 {
+		fmt.Println("  不执行任何动作")
+	}
+	for i, a := range actions {
+		ui.MenuOption(strconv.Itoa(i+1), a.label())
+	}
+}
+
+func (c console) actionMenu(sites []file) error {
+	var names []string
+	for _, x := range sites {
+		s, ok := decode(x.Text)
+		if ok && !s.stream() {
+			names = append(names, s.Name)
+		}
+	}
+	records, err := filepath.Glob(filepath.Join(c.dir("certs"), "*", "deployment.json"))
+	if err != nil {
+		return err
+	}
+	for _, p := range records {
+		name := filepath.Base(filepath.Dir(p))
+		if strings.HasPrefix(name, "_wildcard.") {
+			name = "*." + strings.TrimPrefix(name, "_wildcard.")
+		}
+		if domain(strings.TrimPrefix(name, "*.")) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	names = slices.Compact(names)
+	fmt.Println("请选择签发时的主域名，未部署的站点可预先设置")
+	i, err := c.pick(names)
+	if err != nil {
+		return err
+	}
+	return c.editActions(names[i])
+}
+
+func (c console) editActions(name string) error {
+	initial, exists, err := c.readActions(name)
+	if err != nil {
+		return err
+	}
+	draft := slices.Clone(initial)
+	for {
+		showActions(name, draft)
+		ui.MenuOption("a", "添加动作")
+		ui.MenuOption("d", "删除动作（可多选）")
+		ui.MenuOption("t", "实际测试当前列表")
+		ui.MenuOption("s", "保存")
+		ui.MenuExit("0/q", "放弃修改并返回")
+		choice, err := c.v.Ask("请选择：")
+		if err != nil {
+			return err
+		}
+		if ui.IsReturnChoice(choice) {
+			return ui.ErrReturnToMenu
+		}
+		switch strings.ToLower(choice) {
+		case "a":
+			added, e := c.addActions()
+			if errors.Is(e, ui.ErrReturnToMenu) {
+				continue
+			}
+			if e != nil {
+				fmt.Println(e)
+				continue
+			}
+			for _, a := range added {
+				if !slices.Contains(draft, a) {
+					draft = append(draft, a)
+				}
+			}
+		case "d":
+			indices, e := c.actionIndices(len(draft))
+			if e != nil {
+				if !errors.Is(e, ui.ErrReturnToMenu) {
+					fmt.Println(e)
+				}
+				continue
+			}
+			slices.Sort(indices)
+			for _, n := range slices.Backward(indices) {
+				draft = slices.Delete(draft, n, n+1)
+			}
+		case "t":
+			if len(draft) == 0 {
+				fmt.Println("没有可测试的动作")
+				continue
+			}
+			if e := c.confirm("立即以 root 实际执行以上动作，重启可能中断服务，继续？"); e != nil {
+				if errors.Is(e, ui.ErrReturnToMenu) {
+					continue
+				}
+				return e
+			}
+			if e := runActions(draft); e != nil {
+				fmt.Println("测试失败", e)
+			}
+		case "s":
+			_, deployed, e := storage.ReadRegularFile(c.deploymentFile(name))
+			if e != nil {
+				return e
+			}
+			if !exists && deployed {
+				fmt.Println("首次绑定需用 acme.sh 重新部署当前证书，不会执行动作")
+			}
+			if e = c.confirm("保存以上动作，之后每次部署和续签均以 root 按顺序执行？"); e != nil {
+				if errors.Is(e, ui.ErrReturnToMenu) {
+					continue
+				}
+				return e
+			}
+			current, present, e := c.readActions(name)
+			if e != nil {
+				return e
+			}
+			if exists != present || !slices.Equal(initial, current) {
+				return fmt.Errorf("动作已变更，请重新打开")
+			}
+			if !exists && deployed {
+				d, e := c.deploymentFor(name)
+				if e != nil {
+					return e
+				}
+				if e = c.installPair(site{Name: name, Cert: d.Cert, Key: d.Key}, true); e != nil {
+					return e
+				}
+			}
+			if e = c.writeActions(name, draft); e != nil {
+				return e
+			}
+			fmt.Println("已保存证书动作", name)
+			return nil
+		default:
+			ui.InvalidChoice()
+		}
+	}
+}
+
+func (c console) actionIndices(count int) ([]int, error) {
+	if count == 0 {
+		return nil, fmt.Errorf("没有可选项目")
+	}
+	val, e := c.v.Ask("请输入序号，可用逗号分隔：")
+	if e != nil {
+		return nil, e
+	}
+	if ui.IsReturnChoice(val) {
+		return nil, ui.ErrReturnToMenu
+	}
+	var indices []int
+	for _, part := range strings.Split(strings.ReplaceAll(val, "，", ","), ",") {
+		n, e := strconv.Atoi(strings.TrimSpace(part))
+		if e != nil || n < 1 || n > count {
+			return nil, fmt.Errorf("序号无效")
+		}
+		if !slices.Contains(indices, n-1) {
+			indices = append(indices, n-1)
+		}
+	}
+	return indices, nil
+}
+
+func (c console) addActions() ([]certAction, error) {
+	kinds := []string{"nginx", "docker", "podman", "reload", "restart", "script", "command", "docker-nginx", "podman-nginx"}
+	i, e := c.pick([]string{"检查并重载宿主机 Nginx", "重启 Docker 容器", "重启 Podman 容器", "重载 systemd 服务", "重启 systemd 服务", "执行自定义脚本", "执行自定义命令", "重载 Docker 容器内 Nginx", "重载 Podman 容器内 Nginx"})
+	if e != nil {
+		return nil, e
+	}
+	kind := kinds[i]
+	switch kind {
+	case "nginx":
+		return []certAction{{Kind: kind}}, nil
+	case "script", "command":
+		prompt := "脚本绝对路径（需可执行）"
+		if kind == "command" {
+			prompt = "输入受信任的单行 shell 命令（root 执行，请勿填写密钥）"
+		}
+		f := form{v: c.v}
+		a := certAction{kind, f.ask(prompt, "")}
+		if f.err != nil {
+			return nil, f.err
+		}
+		if _, e := a.command(); e != nil {
+			return nil, e
+		}
+		result := []certAction{a}
+		return result, checkActions(result)
+	}
+	var out string
+	service := kind == "reload" || kind == "restart"
+	if service {
+		out, e = output("systemctl", "list-units", "--type=service", "--state=running", "--no-legend", "--no-pager", "--plain")
+	} else {
+		engine, _, _ := strings.Cut(kind, "-")
+		out, e = output(engine, "ps", "--format", "{{.Names}}")
+	}
+	if e != nil {
+		return nil, e
+	}
+	var targets []string
+	for _, row := range strings.Split(out, "\n") {
+		fields := strings.Fields(row)
+		if len(fields) == 0 {
+			continue
+		}
+		target := fields[0]
+		if service && serviceName.MatchString(target) || !service && containerName.MatchString(target) {
+			targets = append(targets, target)
+		}
+	}
+	slices.Sort(targets)
+	targets = slices.Compact(targets)
+	for i, target := range targets {
+		ui.MenuOption(strconv.Itoa(i+1), target)
+	}
+	indices, e := c.actionIndices(len(targets))
+	if e != nil {
+		return nil, e
+	}
+	var result []certAction
+	for _, n := range indices {
+		result = append(result, certAction{kind, targets[n]})
+	}
+	return result, nil
+}

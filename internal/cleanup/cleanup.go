@@ -17,6 +17,7 @@ import (
 	"snail_tool/internal/firewall"
 	"snail_tool/internal/input"
 	"snail_tool/internal/log"
+	"snail_tool/internal/nginx"
 	"snail_tool/internal/ssh/keys"
 	"snail_tool/internal/ssh/security"
 	"snail_tool/internal/storage"
@@ -44,6 +45,7 @@ func Run(view *ui.UI) error {
 }
 
 func runMenu(view *ui.UI, account *system.Account, steps []cleanupStep) error {
+	nginxStep := cleanupStep{name: "Nginx", label: "Nginx 配置", run: nginx.Cleanup, detail: "断开托管站点和转发规则，重载服务，保留站点配置、证书和网站数据"}
 	backupChoice := strconv.Itoa(len(steps) + 1)
 	allChoice := strconv.Itoa(len(steps) + 2)
 	dataChoice := strconv.Itoa(len(steps) + 3)
@@ -58,6 +60,7 @@ func runMenu(view *ui.UI, account *system.Account, steps []cleanupStep) error {
 			ui.MenuOption(strconv.Itoa(index+1), "清理 "+step.label)
 		}
 		fmt.Println()
+		ui.MenuOption("n", "清理 Nginx 配置")
 		ui.MenuOptionHint(backupChoice, "清理备份", "按模块 / 全部")
 		ui.MenuOptionHint(allChoice, "清理全部本工具配置", "成功后删除整个软件数据目录")
 		ui.MenuOptionHint(dataChoice, "删除软件数据目录", storage.DataDir+"，包含全部备份和隐藏文件")
@@ -82,6 +85,8 @@ func runMenu(view *ui.UI, account *system.Account, steps []cleanupStep) error {
 			continue
 		}
 		switch choice {
+		case "n":
+			ui.RunAction(view, "Nginx 清理失败", func() error { return runCleanupStepWithConfirm(view, account, nginxStep) })
 		case allChoice:
 			ui.StartPage("清理配置", "清理全部本工具配置")
 			ui.PrintField("当前配置用户", account.Name)
@@ -101,6 +106,7 @@ func runMenu(view *ui.UI, account *system.Account, steps []cleanupStep) error {
 				ui.CardField{Label: "潜在影响", Value: "可能恢复系统默认 SSH 密码登录"},
 				ui.CardField{Label: "tmux", Value: "移除目标用户的托管配置块；已有会话保持当前设置"},
 				ui.CardField{Label: "防火墙", Value: "恢复首次快照中的配置和自启状态；无快照时移除托管区块；删除 inet snail 表，解除本工具限制"},
+				ui.CardField{Label: "Nginx", Value: nginxStep.detail},
 				ui.CardField{Label: "UPS", Value: "停用相关 NUT 服务，恢复首次备份或移除可识别的工具配置"},
 				ui.CardField{Label: "Docker", Value: "移除日志轮转、服务代理及目标用户的构建与容器代理；服务配置清理可能重启 Docker 并影响容器"},
 				ui.CardField{Label: "Go 环境", Value: "移除托管 PATH 和命令链接，保留已安装版本"},
@@ -120,7 +126,7 @@ func runMenu(view *ui.UI, account *system.Account, steps []cleanupStep) error {
 				continue
 			}
 			ui.RunAction(view, "配置清理失败，已返回清理配置", func() error {
-				return runAllCleanupSteps(account, steps, func() error {
+				return runAllCleanupSteps(account, append(steps, nginxStep), func() error {
 					if dataInfo == nil {
 						latest, err := softwaredata.Inspect(storage.DataDir)
 						if err != nil {

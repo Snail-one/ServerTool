@@ -23,6 +23,7 @@ var modules = []module{
 	{"3", "Docker", "docker"},
 	{"4", "UPS", "ups"},
 	{"7", "WireGuard", "wireguard"},
+	{"8", "Nginx", "nginx"},
 }
 
 type inventory struct {

@@ -37,6 +37,7 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 		"4   系统工具",
 		"5   WireGuard",
 		"6   容器管理",
+		"7   Nginx 管理",
 		"c   清理配置",
 		"0/q 退出",
 	} {
@@ -49,7 +50,7 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 	}
 	if !strings.Contains(output, "防火墙管理\n\n  2   SSH 管理") ||
 		!strings.Contains(output, "配置管理\n\n  4   系统工具\n  5   WireGuard") ||
-		!strings.Contains(output, "[未安装]\n\n  c   清理配置") {
+		!strings.Contains(output, "]\n\n  c   清理配置") {
 		t.Fatalf("主菜单分组之间应空一行：\n%s", output)
 	}
 	if toolbox := strings.Index(output, "4   系统工具"); toolbox < 0 {
@@ -86,7 +87,7 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 }
 
 func isMainStatusRow(line string) bool {
-	for _, label := range []string{"2   SSH 管理", "5   WireGuard", "6   容器管理"} {
+	for _, label := range []string{"2   SSH 管理", "5   WireGuard", "6   容器管理", "7   Nginx 管理"} {
 		if strings.Contains(line, label) {
 			return true
 		}
