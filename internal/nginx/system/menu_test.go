@@ -52,7 +52,7 @@ func TestSystemMenuRendersCategoriesAndKeepsOptionOrder(t *testing.T) {
 	}
 	text := string(data)
 	for _, want := range []string{
-		"站点与服务\n\n  1   更新\n  2   服务管理\n  3   站点管理",
+		"站点与服务\n\n  1   更新\n  2   站点管理\n  3   服务管理",
 		"配置与维护\n\n  4   全局配置\n  5   检查配置\n  6   查看日志\n  7   备份与恢复",
 		"网络转发\n\n  8   TCP / UDP 转发",
 	} {
