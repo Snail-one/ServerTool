@@ -16,6 +16,14 @@ import (
 
 const versionPageSize = 10
 
+func Badge() string {
+	version := CurrentVersion()
+	if version == "" {
+		return ui.SoftwareBadge("未安装", false)
+	}
+	return ui.SoftwareBadge("已安装 "+version, true)
+}
+
 func Run(view *ui.UI) error {
 	for {
 		ui.ClearScreen()
@@ -24,7 +32,7 @@ func Run(view *ui.UI) error {
 			return err
 		}
 		active := activeVersion(currentLink)
-		ui.MenuTitle("系统工具", "Go 语言环境")
+		ui.MenuTitle("开发环境", "Go 语言环境")
 		ui.PrintInfoCard("Go 环境状态", goStatusFields(active, len(installed), officialMigrationDetected())...)
 		fmt.Println()
 		ui.MenuOption("1", "安装 Go")
@@ -99,7 +107,7 @@ func goStatusFields(active string, installedCount int, official bool) []ui.CardF
 }
 
 func installSelected(view *ui.UI) error {
-	ui.StartPage("系统工具", "Go 语言环境", "安装 Go")
+	ui.StartPage("开发环境", "Go 语言环境", "安装 Go")
 	migration, err := officialMigrationState()
 	if err != nil {
 		return err
@@ -114,7 +122,7 @@ func installSelected(view *ui.UI) error {
 	err = ui.RunPromptSteps(
 		ui.PromptStep{Enabled: func() bool { return migration }, Run: func() error {
 			var err error
-			ui.StartPage("系统工具", "Go 语言环境", "安装 Go", "迁移官方安装")
+			ui.StartPage("开发环境", "Go 语言环境", "安装 Go", "迁移官方安装")
 			removeOfficial, err = confirmOfficialInstallRemoval(view)
 			return err
 		}},
@@ -151,7 +159,7 @@ func selectRelease(view *ui.UI, releases []release, arch string) (release, error
 	pageCount := (len(releases) + versionPageSize - 1) / versionPageSize
 	invalid := false
 	for {
-		ui.StartPage("系统工具", "Go 语言环境", "安装 Go", "选择版本")
+		ui.StartPage("开发环境", "Go 语言环境", "安装 Go", "选择版本")
 		start := page * versionPageSize
 		end := start + versionPageSize
 		if end > len(releases) {
@@ -208,7 +216,7 @@ func selectRelease(view *ui.UI, releases []release, arch string) (release, error
 }
 
 func updateLatest(view *ui.UI) error {
-	ui.StartPage("系统工具", "Go 语言环境", "更新到最新稳定版")
+	ui.StartPage("开发环境", "Go 语言环境", "更新到最新稳定版")
 	removeOfficial, err := confirmOfficialInstallRemoval(view)
 	if err != nil {
 		return err
@@ -262,7 +270,7 @@ func selectInstalled(view *ui.UI, versions []string, prompt string) (string, err
 	if len(versions) == 0 {
 		return "", errors.New("未发现由本工具管理的 Go 版本")
 	}
-	ui.StartPage("系统工具", "Go 语言环境", "切换当前版本")
+	ui.StartPage("开发环境", "Go 语言环境", "切换当前版本")
 	for i, version := range versions {
 		ui.MenuOptionHint(strconv.Itoa(i+1), version, versionInstallPath(version))
 	}
@@ -354,7 +362,7 @@ func promptGoUninstall(view *ui.UI, versions []string, official bool, root strin
 	var selectedInfo os.FileInfo
 	err := ui.RunPromptSteps(
 		ui.PromptStep{Run: func() error {
-			ui.StartPage("系统工具", "Go 语言环境", "卸载 Go 版本")
+			ui.StartPage("开发环境", "Go 语言环境", "卸载 Go 版本")
 			ui.MenuSection("请选择要卸载的 Go")
 			if official {
 				ui.MenuOptionHint("1", "官方位置 Go", officialRoot)
@@ -391,7 +399,7 @@ func promptGoUninstall(view *ui.UI, versions []string, official bool, root strin
 			return err
 		}},
 		ui.PromptStep{Run: func() error {
-			ui.StartPage("系统工具", "Go 语言环境", "卸载 Go 版本", "确认卸载")
+			ui.StartPage("开发环境", "Go 语言环境", "卸载 Go 版本", "确认卸载")
 			prompt := fmt.Sprintf("确认卸载 %s？(y/N，0/q 返回版本选择)：", selected)
 			if selectedOfficial {
 				prompt = "确认卸载 /usr/local/go 并清理 ~/.bashrc 中的官方 Go 环境变量？(y/N，0/q 返回版本选择)："
@@ -422,7 +430,7 @@ func uninstallOfficialGo(view *ui.UI) error {
 }
 
 func repairCurrent(view *ui.UI) error {
-	ui.StartPage("系统工具", "Go 语言环境", "修复当前 Go")
+	ui.StartPage("开发环境", "Go 语言环境", "修复当前 Go")
 	current := activeVersion(currentLink)
 	if current == "" {
 		return errors.New("当前没有可修复的工具管理 Go 版本，请先安装 Go")
@@ -482,7 +490,7 @@ func repairCurrent(view *ui.UI) error {
 }
 
 func cleanupInstallArtifacts(view *ui.UI) error {
-	ui.StartPage("系统工具", "Go 语言环境", "清理 Go 安装残留")
+	ui.StartPage("开发环境", "Go 语言环境", "清理 Go 安装残留")
 	artifacts, err := installArtifacts(installRoot)
 	if err != nil {
 		return err

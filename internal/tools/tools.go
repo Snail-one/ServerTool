@@ -8,7 +8,6 @@ import (
 	"snail_tool/internal/app/startup"
 	"snail_tool/internal/system"
 	"snail_tool/internal/tools/commands"
-	"snail_tool/internal/tools/golang"
 	"snail_tool/internal/tools/startupinfo"
 	"snail_tool/internal/tools/swap"
 	"snail_tool/internal/tools/unattended"
@@ -16,7 +15,7 @@ import (
 	"snail_tool/internal/ui"
 )
 
-// Run displays system tools and Go environment management.
+// Run displays system tools.
 func Run(view *ui.UI, report *startup.Report) error {
 	inventory := commands.NewInventory()
 	distribution := distributionName()
@@ -32,12 +31,6 @@ func Run(view *ui.UI, report *startup.Report) error {
 		if detectionErr != nil {
 			toolStatus = ui.SoftwareBadge("检测失败", false)
 		}
-		goVersion := golang.CurrentVersion()
-		goStatus := "未安装"
-		if goVersion != "" {
-			goStatus = "已安装 " + goVersion
-		}
-		goBadge := ui.SoftwareBadge(goStatus, goVersion != "")
 		updates, updatesActive := unattended.StatusField()
 		upsBadge := ui.ConfiguredBadge(ups.IsUPSConfigured())
 		ui.PrintInfoCard("当前系统",
@@ -47,12 +40,11 @@ func Run(view *ui.UI, report *startup.Report) error {
 		fmt.Println()
 		ui.MenuSection("软件管理")
 		ui.MenuOptionStatus("1", "常用命令行工具", toolStatus)
-		ui.MenuOptionStatus("2", "Go 语言环境", goBadge)
-		ui.MenuOptionStatus("3", unattended.Title, ui.SoftwareBadge(updates.Value, updatesActive))
+		ui.MenuOptionStatus("2", unattended.Title, ui.SoftwareBadge(updates.Value, updatesActive))
 		fmt.Println()
 		ui.MenuSection("系统管理")
-		ui.MenuOptionStatus("4", "Swap 管理", swap.StatusBadge())
-		ui.MenuOptionStatus("5", "UPS（NUT）", upsBadge)
+		ui.MenuOptionStatus("3", "Swap 管理", swap.StatusBadge())
+		ui.MenuOptionStatus("4", "UPS（NUT）", upsBadge)
 		fmt.Println()
 		ui.MenuShortcutHint("c", "查看本次启动信息", "")
 		ui.MenuExit("0/q", "返回")
@@ -72,16 +64,12 @@ func Run(view *ui.UI, report *startup.Report) error {
 				return inventory.Run(view)
 			})
 		case "2":
-			ui.RunAction(view, "Go 语言环境管理失败，已返回系统工具菜单", func() error {
-				return golang.Run(view)
-			})
-		case "3":
 			ui.RunAction(view, "自动更新管理失败，已返回系统工具菜单", func() error {
 				return unattended.Run(view)
 			})
-		case "4":
+		case "3":
 			ui.RunAction(view, "Swap 管理失败，已返回系统工具菜单", func() error { return swap.Run(view) })
-		case "5":
+		case "4":
 			ui.RunAction(view, "UPS 配置失败，已返回系统工具菜单", func() error {
 				return ups.Run(view)
 			})

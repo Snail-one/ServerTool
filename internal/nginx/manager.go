@@ -29,13 +29,17 @@ func output(cmd string, args ...string) (string, error) {
 }
 func active() bool { _, err := output("systemctl", "is-active", "--quiet", "nginx"); return err == nil }
 func Badge() string {
-	if !system.CommandExists("nginx") {
-		return ui.InstallationBadge(false)
-	}
-	if active() {
+	installed := system.CommandExists("nginx")
+	if installed && active() {
 		return ui.Badge("运行中", true)
 	}
-	return ui.Badge("已安装", false)
+	if len(nginxContainers()) > 0 {
+		return ui.Badge("容器运行中", true)
+	}
+	if installed {
+		return ui.Badge("已安装", false)
+	}
+	return ui.InstallationBadge(false)
 }
 func detect() (manager, error) {
 	m := manager{cronPath: "/etc/cron.d/snail-nginx-acme", main: "/etc/nginx/nginx.conf", store: storage.BackupStore{Root: storage.DataDir, Module: "nginx"}}

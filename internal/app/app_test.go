@@ -38,6 +38,8 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 		"5   网络管理",
 		"6   容器管理",
 		"7   Nginx",
+		"[已安装 go1.25.1]",
+		"8   开发环境",
 		"c   清理配置",
 		"0/q 退出",
 	} {
@@ -58,7 +60,7 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 	} else if cleanup := strings.Index(output, "c   清理配置"); cleanup < 0 || cleanup < toolbox {
 		t.Fatalf("清理配置应在系统工具之后：\n%s", output)
 	}
-	for _, removed := range []string{"开发环境", "通用配置", "WireGuard"} {
+	for _, removed := range []string{"通用配置", "WireGuard"} {
 		if strings.Contains(output, removed) {
 			t.Fatalf("主菜单不应保留独立的%s入口：\n%s", removed, output)
 		}
@@ -87,7 +89,7 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 }
 
 func isMainStatusRow(line string) bool {
-	for _, label := range []string{"2   SSH 管理", "6   容器管理", "7   Nginx"} {
+	for _, label := range []string{"2   SSH 管理", "6   容器管理", "7   Nginx", "8   开发环境"} {
 		if strings.Contains(line, label) {
 			return true
 		}

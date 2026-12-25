@@ -27,9 +27,9 @@ func scripted(t *testing.T, answers string) *ui.UI {
 	defer func() { os.Stdin = prev }()
 	return ui.New()
 }
-func TestMainMenuRendersCategoriesAndKeepsOptionOrder(t *testing.T) {
+func TestSystemMenuRendersCategoriesAndKeepsOptionOrder(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
-	c := console{fixture(t), scripted(t, "12\n")}
+	c := console{fixture(t), scripted(t, "11\n")}
 	output, err := os.CreateTemp(t.TempDir(), "nginx-menu-output")
 	if err != nil {
 		t.Fatal(err)
@@ -37,13 +37,13 @@ func TestMainMenuRendersCategoriesAndKeepsOptionOrder(t *testing.T) {
 	defer output.Close()
 	previous := os.Stdout
 	os.Stdout = output
-	index, err := c.pickGroups(mainMenuGroups(false))
+	index, err := c.pickGroups(systemMenuGroups(true))
 	os.Stdout = previous
 	if err != nil {
 		t.Fatal(err)
 	}
-	if index != 11 {
-		t.Fatalf("option 12 mapped to index %d", index)
+	if index != 10 {
+		t.Fatalf("option 11 mapped to index %d", index)
 	}
 	data, err := os.ReadFile(output.Name())
 	if err != nil {
@@ -51,25 +51,32 @@ func TestMainMenuRendersCategoriesAndKeepsOptionOrder(t *testing.T) {
 	}
 	text := string(data)
 	for _, want := range []string{
-		"安装与服务\n\n  1   安装\n  2   服务管理",
+		"安装与服务\n\n  1   更新\n  2   服务管理",
 		"站点与证书\n\n  3   站点管理\n  4   添加反向代理\n  5   添加静态网站\n  6   SSL 证书管理",
 		"配置与维护\n\n  7   全局配置\n  8   检查配置\n  9   查看日志\n  10  备份与恢复",
-		"转发与容器\n\n  11  TCP / UDP 转发\n  12  容器内 Nginx",
+		"网络转发\n\n  11  TCP / UDP 转发",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("menu missing %q in:\n%s", want, text)
 		}
 	}
-	if got := mainMenuGroups(true)[0].items[0]; got != "更新" {
+	if strings.Contains(text, "容器内 Nginx") {
+		t.Fatalf("system menu should not mix container actions:\n%s", text)
+	}
+	if got := systemMenuGroups(true)[0].items[0]; got != "更新" {
 		t.Fatalf("installed option 1 = %q, want 更新", got)
+	}
+	missing := systemMenuGroups(false)
+	if len(missing) != 1 || len(missing[0].items) != 1 || missing[0].items[0] != "安装" {
+		t.Fatalf("uninstalled system menu = %+v", missing)
 	}
 }
 
-func TestMenuFieldsShowsNotInstalledPanel(t *testing.T) {
+func TestSystemFieldsShowsNotInstalledPanel(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	m := fixture(t)
-	fields := menuFields(m)
-	if len(fields) != 2 || fields[0].Label != "本机 Nginx" || fields[0].Value != "未安装" || fields[1].Label != "主配置" || fields[1].Value != m.main {
+	fields := systemFields(m, false)
+	if len(fields) != 2 || fields[0].Label != "状态" || fields[0].Value != "未安装" || fields[1].Label != "主配置" || fields[1].Value != m.main {
 		t.Fatalf("unexpected fields: %+v", fields)
 	}
 }
@@ -85,9 +92,40 @@ func TestContainerNginxDetectedInInfoPanel(t *testing.T) {
 	if len(containers) != 1 || containers[0].engine != "docker" || containers[0].name != "web" || containers[0].image != "nginx:1.27" {
 		t.Fatalf("unexpected containers: %+v", containers)
 	}
-	fields := menuFields(fixture(t))
-	if len(fields) != 3 || fields[1].Label != "容器内 Nginx" || fields[1].Value != "运行中" || !strings.Contains(fields[1].Detail, "Docker · web · nginx:1.27") {
-		t.Fatalf("unexpected container panel: %+v", fields)
+	fields := modeFields(false, containers)
+	if len(fields) != 2 || fields[0].Label != "系统 Nginx" || fields[0].Value != "未安装" || fields[1].Label != "容器内 Nginx" || fields[1].Value != "运行中" || !strings.Contains(fields[1].Detail, "Docker · web · nginx:1.27") {
+		t.Fatalf("unexpected mode panel: %+v", fields)
+	}
+}
+
+func TestContainerMenuRendersCategories(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	c := console{v: scripted(t, "q\n")}
+	output, err := os.CreateTemp(t.TempDir(), "nginx-container-menu-output")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer output.Close()
+	previous := os.Stdout
+	os.Stdout = output
+	_, err = c.pickGroups(containerMenuGroups())
+	os.Stdout = previous
+	if !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatalf("pickGroups error = %v", err)
+	}
+	data, err := os.ReadFile(output.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{
+		"配置与检查\n\n  1   查看完整配置\n  2   测试配置\n  3   测试并重载",
+		"日志与信息\n\n  4   查看容器日志\n  5   查看配置挂载路径",
+		"容器操作\n\n  6   重启容器\n  7   切换容器",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("container menu missing %q in:\n%s", want, text)
+		}
 	}
 }
 

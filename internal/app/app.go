@@ -11,12 +11,14 @@ import (
 	"snail_tool/internal/cleanup"
 	"snail_tool/internal/configuration"
 	"snail_tool/internal/container"
+	"snail_tool/internal/development"
 	"snail_tool/internal/firewall"
 	"snail_tool/internal/network"
 	"snail_tool/internal/nginx"
 	"snail_tool/internal/ssh"
 	"snail_tool/internal/system"
 	"snail_tool/internal/tools"
+	"snail_tool/internal/tools/golang"
 	"snail_tool/internal/ui"
 	"snail_tool/internal/version"
 )
@@ -87,6 +89,8 @@ func (a *App) Run() error {
 			})
 		case "7":
 			ui.RunAction(a.ui, "Nginx 管理失败，已返回菜单", func() error { return nginx.Run(a.ui) })
+		case "8":
+			ui.RunAction(a.ui, "开发环境管理失败，已返回菜单", func() error { return development.Run(a.ui) })
 		case "c":
 			ui.RunAction(a.ui, "清理配置失败，已返回菜单", func() error {
 				return cleanup.Run(a.ui)
@@ -101,6 +105,9 @@ func (a *App) Run() error {
 			}
 			if choice == "6" || choice == "c" {
 				menuStatus.Runtime = container.RuntimeSummary(container.DetectAllWithProgress(nil))
+			}
+			if choice == "8" {
+				menuStatus.GoVersion = golang.CurrentVersion()
 			}
 		}
 	}
@@ -143,6 +150,14 @@ func showMenu(status status.Status) {
 	ui.MenuOption("5", "网络管理")
 	ui.MenuOptionStatus("6", "容器管理", ui.SoftwareBadge(defaultStatus(status.Runtime, "未安装"), runtimeConfigured))
 	ui.MenuOptionStatus("7", "Nginx", nginx.Badge())
+	fmt.Println()
+	goVersion := strings.TrimSpace(status.GoVersion)
+	goInstalled := goVersion != ""
+	goStatus := "未安装"
+	if goInstalled {
+		goStatus = "已安装 " + goVersion
+	}
+	ui.MenuOptionStatus("8", "开发环境", ui.SoftwareBadge(goStatus, goInstalled))
 	fmt.Println()
 	ui.MenuShortcutHint("c", "清理配置", "")
 	ui.MenuExit("0/q", "退出")

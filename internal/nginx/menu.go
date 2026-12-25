@@ -140,18 +140,12 @@ func (c console) choose(total int) (int, error) {
 	}
 }
 
-func menuFields(m manager) []ui.CardField {
-	containers := nginxContainers()
-	if !system.CommandExists("nginx") {
-		fields := []ui.CardField{{Label: "本机 Nginx", Value: "未安装"}}
-		if len(containers) > 0 {
-			fields[0].Detail = "可通过第 1 项安装，或第 12 项管理容器内 Nginx"
-			fields = append(fields, containerField(containers))
-		} else {
-			fields[0].Detail = "可选择安装或管理容器内 Nginx"
+func systemFields(m manager, installed bool) []ui.CardField {
+	if !installed {
+		return []ui.CardField{
+			{Label: "状态", Value: "未安装", Detail: "安装后可管理服务、站点、证书和转发"},
+			{Label: "主配置", Value: m.main},
 		}
-		fields = append(fields, ui.CardField{Label: "主配置", Value: m.main})
-		return fields
 	}
 	version, _ := output("nginx", "-v")
 	version = strings.TrimSpace(strings.TrimPrefix(version, "nginx version:"))
@@ -180,11 +174,8 @@ func menuFields(m manager) []ui.CardField {
 		{Label: "版本", Value: version},
 		{Label: "开机自启", Value: autostart},
 		check,
+		{Label: "主配置", Value: m.main},
 	}
-	if len(containers) > 0 {
-		fields = append(fields, containerField(containers))
-	}
-	fields = append(fields, ui.CardField{Label: "主配置", Value: m.main})
 	files, err := m.list()
 	if err != nil {
 		fields = append(fields, ui.CardField{Label: "托管文件", Value: "检测失败", Detail: err.Error()})
@@ -201,36 +192,107 @@ func menuFields(m manager) []ui.CardField {
 	return fields
 }
 
-func mainMenuGroups(installed bool) []menuGroup {
-	installLabel := "安装"
+func modeFields(installed bool, containers []nginxContainer) []ui.CardField {
+	system := ui.CardField{Label: "系统 Nginx", Value: "未安装", Detail: "可安装后管理服务、站点与证书"}
 	if installed {
-		installLabel = "更新"
+		system.Value = "已安装"
+		if active() {
+			system.Value = "运行中"
+		}
+		version, _ := output("nginx", "-v")
+		system.Detail = strings.TrimSpace(strings.TrimPrefix(version, "nginx version:"))
+		if system.Detail == "" {
+			system.Detail = "版本未知"
+		}
+	}
+	container := ui.CardField{Label: "容器内 Nginx", Value: "未运行", Detail: "未检测到运行中的 Nginx 容器"}
+	if len(containers) > 0 {
+		container = containerField(containers)
+	}
+	return []ui.CardField{system, container}
+}
+
+func systemModeBadge(installed bool) string {
+	if !installed {
+		return ui.InstallationBadge(false)
+	}
+	if active() {
+		return ui.Badge("运行中", true)
+	}
+	return ui.Badge("已安装", false)
+}
+
+func containerModeBadge(containers []nginxContainer) string {
+	if len(containers) == 0 {
+		return ui.SoftwareBadge("未运行", false)
+	}
+	return ui.SoftwareBadge(fmt.Sprintf("运行中 %d", len(containers)), true)
+}
+
+func systemMenuGroups(installed bool) []menuGroup {
+	if !installed {
+		return []menuGroup{{items: []string{"安装"}}}
 	}
 	return []menuGroup{
-		{title: "安装与服务", items: []string{installLabel, "服务管理"}},
+		{title: "安装与服务", items: []string{"更新", "服务管理"}},
 		{title: "站点与证书", items: []string{"站点管理", "添加反向代理", "添加静态网站", "SSL 证书管理"}},
 		{title: "配置与维护", items: []string{"全局配置", "检查配置", "查看日志", "备份与恢复"}},
-		{title: "转发与容器", items: []string{"TCP / UDP 转发", "容器内 Nginx"}},
+		{title: "网络转发", items: []string{"TCP / UDP 转发"}},
 	}
+}
+
+func (c console) pickMode(installed bool, containers []nginxContainer) (int, error) {
+	ui.MenuSection("管理方式")
+	ui.MenuOptionStatus("1", "系统 Nginx", systemModeBadge(installed))
+	ui.MenuOptionStatus("2", "容器内 Nginx", containerModeBadge(containers))
+	ui.MenuExit("0/q", "返回")
+	return c.choose(2)
 }
 
 func Run(v *ui.UI) error {
 	for !v.InputEnded() {
 		ui.StartPage("Nginx")
-		m, e := detect()
-		if e != nil {
-			return e
-		}
-		c := console{m, v}
-		ui.PrintInfoCard("Nginx 状态", menuFields(m)...)
+		installed := system.CommandExists("nginx")
+		containers := nginxContainers()
+		ui.PrintInfoCard("Nginx 状态", modeFields(installed, containers)...)
 		fmt.Println()
-		i, e := c.pickGroups(mainMenuGroups(system.CommandExists("nginx")))
+		c := console{v: v}
+		choice, err := c.pickMode(installed, containers)
+		if err != nil {
+			return err
+		}
+		switch choice {
+		case 0:
+			ui.RunAction(v, "系统 Nginx 操作未完成", func() error {
+				m, err := detect()
+				if err != nil {
+					return err
+				}
+				return systemRun(v, m)
+			})
+		case 1:
+			ui.RunAction(v, "容器内 Nginx 操作未完成", func() error {
+				return containerRun(v)
+			})
+		}
+	}
+	return ui.ErrReturnToMenu
+}
+
+func systemRun(v *ui.UI, m manager) error {
+	c := console{m, v}
+	for !v.InputEnded() {
+		ui.StartPage("Nginx", "系统 Nginx")
+		installed := system.CommandExists("nginx")
+		ui.PrintInfoCard("系统 Nginx", systemFields(m, installed)...)
+		fmt.Println()
+		i, e := c.pickGroups(systemMenuGroups(installed))
 		if e != nil {
 			return e
 		}
-		ui.RunAction(v, "Nginx 操作未完成", func() error {
-			if i != 0 && i != 11 && !system.CommandExists("nginx") {
-				return fmt.Errorf("请先安装本机 Nginx")
+		ui.RunAction(v, "系统 Nginx 操作未完成", func() error {
+			if !installed {
+				return c.install()
 			}
 			switch i {
 			case 0:
@@ -261,8 +323,6 @@ func Run(v *ui.UI) error {
 				return c.backups("")
 			case 10:
 				return c.configure(file{}, site{Kind: "tcp"})
-			case 11:
-				return c.container()
 			}
 			return nil
 		})
