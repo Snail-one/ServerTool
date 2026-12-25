@@ -193,7 +193,7 @@ func systemFields(m manager, installed bool) []ui.CardField {
 }
 
 func modeFields(installed bool, containers []nginxContainer) []ui.CardField {
-	system := ui.CardField{Label: "系统 Nginx", Value: "未安装", Detail: "可安装后管理服务、站点与证书"}
+	system := ui.CardField{Label: "System Nginx", Value: "未安装", Detail: "可安装后管理服务、站点与证书"}
 	if installed {
 		system.Value = "已安装"
 		if active() {
@@ -205,9 +205,10 @@ func modeFields(installed bool, containers []nginxContainer) []ui.CardField {
 			system.Detail = "版本未知"
 		}
 	}
-	container := ui.CardField{Label: "容器内 Nginx", Value: "未运行", Detail: "未检测到运行中的 Nginx 容器"}
+	container := ui.CardField{Label: "Container Nginx", Value: "未运行", Detail: "未检测到运行中的 Nginx 容器"}
 	if len(containers) > 0 {
 		container = containerField(containers)
+		container.Label = "Container Nginx"
 	}
 	return []ui.CardField{system, container}
 }
@@ -242,9 +243,9 @@ func systemMenuGroups(installed bool) []menuGroup {
 }
 
 func (c console) pickMode(installed bool, containers []nginxContainer) (int, error) {
-	ui.MenuSection("管理方式")
-	ui.MenuOptionStatus("1", "系统 Nginx", systemModeBadge(installed))
-	ui.MenuOptionStatus("2", "容器内 Nginx", containerModeBadge(containers))
+	ui.MenuSection("Management")
+	ui.MenuOptionStatus("1", "System Nginx", systemModeBadge(installed))
+	ui.MenuOptionStatus("2", "Container Nginx", containerModeBadge(containers))
 	ui.MenuExit("0/q", "返回")
 	return c.choose(2)
 }
@@ -254,7 +255,7 @@ func Run(v *ui.UI) error {
 		ui.StartPage("Nginx")
 		installed := system.CommandExists("nginx")
 		containers := nginxContainers()
-		ui.PrintInfoCard("Nginx 状态", modeFields(installed, containers)...)
+		ui.PrintInfoCard("Nginx Status", modeFields(installed, containers)...)
 		fmt.Println()
 		c := console{v: v}
 		choice, err := c.pickMode(installed, containers)
@@ -282,9 +283,9 @@ func Run(v *ui.UI) error {
 func systemRun(v *ui.UI, m manager) error {
 	c := console{m, v}
 	for !v.InputEnded() {
-		ui.StartPage("Nginx", "系统 Nginx")
+		ui.StartPage("Nginx", "System Nginx")
 		installed := system.CommandExists("nginx")
-		ui.PrintInfoCard("系统 Nginx", systemFields(m, installed)...)
+		ui.PrintInfoCard("System Nginx", systemFields(m, installed)...)
 		fmt.Println()
 		i, e := c.pickGroups(systemMenuGroups(installed))
 		if e != nil {

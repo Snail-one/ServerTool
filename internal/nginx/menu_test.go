@@ -93,7 +93,7 @@ func TestContainerNginxDetectedInInfoPanel(t *testing.T) {
 		t.Fatalf("unexpected containers: %+v", containers)
 	}
 	fields := modeFields(false, containers)
-	if len(fields) != 2 || fields[0].Label != "系统 Nginx" || fields[0].Value != "未安装" || fields[1].Label != "容器内 Nginx" || fields[1].Value != "运行中" || !strings.Contains(fields[1].Detail, "Docker · web · nginx:1.27") {
+	if len(fields) != 2 || fields[0].Label != "System Nginx" || fields[0].Value != "未安装" || fields[1].Label != "Container Nginx" || fields[1].Value != "运行中" || !strings.Contains(fields[1].Detail, "Docker · web · nginx:1.27") {
 		t.Fatalf("unexpected mode panel: %+v", fields)
 	}
 }
@@ -111,7 +111,7 @@ func TestInstallNginxContainerRunsPullAndRun(t *testing.T) {
 	previousRoot := containerDataRoot
 	containerDataRoot = root
 	t.Cleanup(func() { containerDataRoot = previousRoot })
-	c := console{v: scripted(t, "\n\n\ny\n")}
+	c := console{v: scripted(t, "\n\n\n\ny\n")}
 	if err := c.installContainer(); err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestInstallNginxContainerRunsPullAndRun(t *testing.T) {
 	for _, want := range []string{
 		"image: nginx:latest",
 		"container_name: nginx",
-		"ports:\n      - \"80:80\"",
+		"ports:\n      - \"80:80\"\n      - \"443:443\"",
 		"./conf.d:/etc/nginx/conf.d",
 		"./html:/usr/share/nginx/html",
 		"./certs:/etc/nginx/certs",
@@ -169,12 +169,37 @@ func TestContainerMenuRendersCategories(t *testing.T) {
 	}
 	text := string(data)
 	for _, want := range []string{
-		"配置与检查\n\n  1   查看完整配置\n  2   测试配置\n  3   测试并重载",
-		"日志与信息\n\n  4   查看容器日志\n  5   查看配置挂载路径",
-		"容器操作\n\n  6   重启容器\n  7   切换容器",
+		"配置与检查\n\n  1   查看完整配置\n  2   测试配置\n  3   测试并重载\n  4   SSL 证书管理",
+		"日志与信息\n\n  5   查看容器日志\n  6   查看配置挂载路径",
+		"容器操作\n\n  7   重启容器\n  8   切换容器",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("container menu missing %q in:\n%s", want, text)
+		}
+	}
+}
+
+func TestContainerSiteRenderAndDecode(t *testing.T) {
+	for _, site := range []containerSite{
+		{Domain: "app.example.org"},
+		{Domain: "app.example.org", Target: "3000"},
+	} {
+		text, err := site.render()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(text, "listen 443 ssl;") || !strings.Contains(text, "ssl_certificate /etc/nginx/certs/app.example.org/fullchain.pem;") {
+			t.Fatalf("unexpected HTTPS config:\n%s", text)
+		}
+		if site.Target == "" && !strings.Contains(text, "root /usr/share/nginx/html;") {
+			t.Fatalf("static config missing root:\n%s", text)
+		}
+		if site.Target != "" && !strings.Contains(text, "proxy_pass http://127.0.0.1:3000;") {
+			t.Fatalf("proxy config missing target:\n%s", text)
+		}
+		decoded, ok := decodeContainerSite(text)
+		if !ok || decoded != site {
+			t.Fatalf("decode = %+v, %t", decoded, ok)
 		}
 	}
 }

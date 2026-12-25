@@ -106,7 +106,7 @@ func nginxContainers() []nginxContainer {
 }
 
 func containerField(containers []nginxContainer) ui.CardField {
-	field := ui.CardField{Label: "容器内 Nginx", Value: fmt.Sprintf("运行中 %d 个", len(containers))}
+	field := ui.CardField{Label: "Container Nginx", Value: fmt.Sprintf("运行中 %d 个", len(containers))}
 	if len(containers) == 1 {
 		c := containers[0]
 		field.Value = "运行中"
@@ -156,8 +156,8 @@ func containerInfoFields(c nginxContainer) []ui.CardField {
 }
 
 func (c console) pickContainer(v *ui.UI, containers []nginxContainer) (nginxContainer, error) {
-	ui.StartPage("Nginx", "容器内 Nginx")
-	ui.MenuSection("选择容器")
+	ui.StartPage("Nginx", "Container Nginx")
+	ui.MenuSection("Select Container")
 	for i, item := range containers {
 		ui.MenuOption(strconv.Itoa(i+1), fmt.Sprintf("%s · %s · %s", engineTitle(item.engine), item.name, item.image))
 	}
@@ -193,7 +193,7 @@ func waitForReturn(v *ui.UI) error {
 }
 
 func (c console) noNginxMenu(runningCount, engineCount int) (int, error) {
-	ui.StartPage("Nginx", "容器内 Nginx")
+	ui.StartPage("Nginx", "Container Nginx")
 	field := ui.CardField{Label: "状态", Value: "未检测到运行中的 Nginx 容器"}
 	switch {
 	case engineCount == 0:
@@ -203,7 +203,7 @@ func (c console) noNginxMenu(runningCount, engineCount int) (int, error) {
 	default:
 		field.Detail = "可安装新的 Nginx 容器，或从运行中的容器中选择"
 	}
-	ui.PrintInfoCard("容器内 Nginx", field)
+	ui.PrintInfoCard("Container Nginx", field)
 	fmt.Println()
 	if engineCount == 0 {
 		ui.MenuExit("0/q", "返回")
@@ -233,22 +233,25 @@ func writeIfMissing(path, content string, mode os.FileMode) error {
 	return os.WriteFile(path, []byte(content), mode)
 }
 
-func containerComposeFile(name, image string, port int) string {
+func containerComposeFile(name, image string, port, httpsPort int) string {
+	ports := fmt.Sprintf("      - \"%d:80\"\n", port)
+	if httpsPort > 0 {
+		ports += fmt.Sprintf("      - \"%d:443\"\n", httpsPort)
+	}
 	return fmt.Sprintf(`services:
   nginx:
     image: %s
     container_name: %s
     restart: unless-stopped
     ports:
-      - "%d:80"
-    volumes:
+%s    volumes:
       - ./conf.d:/etc/nginx/conf.d
       - ./html:/usr/share/nginx/html
       - ./certs:/etc/nginx/certs
-`, image, name, port)
+`, image, name, ports)
 }
 
-func prepareContainerData(name, image string, port int) (conf, html, certs, composeFile string, err error) {
+func prepareContainerData(name, image string, port, httpsPort int) (conf, html, certs, composeFile string, err error) {
 	if err = storage.EnsurePrivateDir(containerDataRoot); err != nil {
 		return "", "", "", "", err
 	}
@@ -277,7 +280,7 @@ func prepareContainerData(name, image string, port int) (conf, html, certs, comp
 	if err = writeIfMissing(filepath.Join(html, "index.html"), containerDefaultIndex, 0644); err != nil {
 		return "", "", "", "", err
 	}
-	if err = os.WriteFile(composeFile, []byte(containerComposeFile(name, image, port)), 0644); err != nil {
+	if err = os.WriteFile(composeFile, []byte(containerComposeFile(name, image, port, httpsPort)), 0644); err != nil {
 		return "", "", "", "", err
 	}
 	return conf, html, certs, composeFile, nil
@@ -300,8 +303,17 @@ func (c console) installContainer() error {
 	name := strings.TrimSpace(f.ask("容器名称", "nginx"))
 	image := strings.TrimSpace(f.ask("Nginx 镜像", "nginx:latest"))
 	port := f.number("宿主机 HTTP 端口", 80)
+	httpsRaw := strings.TrimSpace(f.ask("宿主机 HTTPS 端口（- 不映射）", "443"))
 	if f.err != nil {
 		return f.err
+	}
+	httpsPort := 0
+	if httpsRaw != "" {
+		value, err := strconv.Atoi(httpsRaw)
+		if err != nil || value < 1 || value > 65535 {
+			return fmt.Errorf("HTTPS 端口无效")
+		}
+		httpsPort = value
 	}
 	if !containerName.MatchString(name) {
 		return fmt.Errorf("容器名称无效")
@@ -325,10 +337,16 @@ func (c console) installContainer() error {
 		return err
 	}
 	composePath := filepath.Join(containerDataRoot, "docker-compose.yml")
-	if err := c.confirm(fmt.Sprintf("写入 %s，拉取镜像 %s，并以容器 %s 启动（端口 %d → 80）？", composePath, image, name, port)); err != nil {
+	portSummary := fmt.Sprintf("HTTP %d → 80", port)
+	if httpsPort > 0 {
+		portSummary += fmt.Sprintf("，HTTPS %d → 443", httpsPort)
+	} else {
+		portSummary += "，未映射 HTTPS"
+	}
+	if err := c.confirm(fmt.Sprintf("写入 %s，拉取镜像 %s，并以容器 %s 启动（%s）？", composePath, image, name, portSummary)); err != nil {
 		return err
 	}
-	if _, _, _, _, err := prepareContainerData(name, image, port); err != nil {
+	if _, _, _, _, err := prepareContainerData(name, image, port, httpsPort); err != nil {
 		return err
 	}
 	if err := composeupdate.RunCompose(compose, containerDataRoot, "pull"); err != nil {
@@ -345,7 +363,7 @@ func (c console) installContainer() error {
 
 func containerMenuGroups() []menuGroup {
 	return []menuGroup{
-		{title: "配置与检查", items: []string{"查看完整配置", "测试配置", "测试并重载"}},
+		{title: "配置与检查", items: []string{"查看完整配置", "测试配置", "测试并重载", "SSL 证书管理"}},
 		{title: "日志与信息", items: []string{"查看容器日志", "查看配置挂载路径"}},
 		{title: "容器操作", items: []string{"重启容器", "切换容器"}},
 	}
@@ -366,10 +384,12 @@ func (c console) containerAction(index int, container nginxContainer) error {
 		}
 		return system.Run(container.engine, "exec", container.id, "nginx", "-s", "reload")
 	case 3:
-		return system.Run(container.engine, "logs", "--tail", "100", container.id)
+		return c.containerCertificates(container)
 	case 4:
-		return system.Run(container.engine, "inspect", "--format", "{{range .Mounts}}{{println .Source \"->\" .Destination}}{{end}}", container.id)
+		return system.Run(container.engine, "logs", "--tail", "100", container.id)
 	case 5:
+		return system.Run(container.engine, "inspect", "--format", "{{range .Mounts}}{{println .Source \"->\" .Destination}}{{end}}", container.id)
+	case 6:
 		if err := c.confirm("重启容器 " + container.name + "？可能短暂中断容器内 Nginx 服务"); err != nil {
 			return err
 		}
@@ -424,14 +444,14 @@ func containerRun(v *ui.UI) error {
 		}
 		forceAll = false
 		for !v.InputEnded() {
-			ui.StartPage("Nginx", "容器内 Nginx")
-			ui.PrintInfoCard("容器内 Nginx", containerInfoFields(selected)...)
+			ui.StartPage("Nginx", "Container Nginx")
+			ui.PrintInfoCard("Container Nginx", containerInfoFields(selected)...)
 			fmt.Println()
 			action, err := c.pickGroups(containerMenuGroups())
 			if err != nil {
 				return err
 			}
-			if action == 6 {
+			if action == 7 {
 				forceAll = true
 				break
 			}

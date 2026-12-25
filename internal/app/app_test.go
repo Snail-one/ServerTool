@@ -29,6 +29,9 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 	for _, expected := range []string{
 		"ServerTool",
 		"[版本 v9.8.7]",
+		"安全防护",
+		"系统管理",
+		"开发工具",
 		"容器管理",
 		"[未安装]",
 		"1   防火墙管理",
@@ -50,10 +53,11 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 	if strings.Contains(output, "\033[") {
 		t.Fatalf("NO_COLOR 模式不应包含 ANSI 转义序列：%q", output)
 	}
-	if !strings.Contains(output, "防火墙管理\n\n  2   SSH 管理") ||
-		!strings.Contains(output, "配置管理\n\n  4   系统工具\n  5   网络管理") ||
+	if !strings.Contains(output, "安全防护\n\n  1   防火墙管理\n  2   SSH 管理") ||
+		!strings.Contains(output, "系统管理\n\n  3   配置管理\n  4   系统工具\n  5   网络管理") ||
+		!strings.Contains(output, "开发工具\n\n  8   开发环境") ||
 		!strings.Contains(output, "]\n\n  c   清理配置") {
-		t.Fatalf("主菜单分组之间应空一行：\n%s", output)
+		t.Fatalf("主菜单分类标题与分组显示异常：\n%s", output)
 	}
 	if toolbox := strings.Index(output, "4   系统工具"); toolbox < 0 {
 		t.Fatalf("系统工具应在第 4 项：\n%s", output)

@@ -141,16 +141,18 @@ func currentStatus(report *startup.Report) status.Status {
 func showMenu(status status.Status) {
 	runtimeConfigured := strings.TrimSpace(status.Runtime) != "" && status.Runtime != "未安装"
 	ui.HomeTitle(version.Version)
+	ui.MenuSection("安全防护")
 	ui.MenuOption("1", "防火墙管理")
-	fmt.Println()
 	ui.MenuOptionStatus("2", "SSH 管理", ui.ConfiguredBadge(status.SSH))
-	ui.MenuOption("3", "配置管理")
 	fmt.Println()
+	ui.MenuSection("系统管理")
+	ui.MenuOption("3", "配置管理")
 	ui.MenuOption("4", "系统工具")
 	ui.MenuOption("5", "网络管理")
 	ui.MenuOptionStatus("6", "容器管理", ui.SoftwareBadge(defaultStatus(status.Runtime, "未安装"), runtimeConfigured))
 	ui.MenuOptionStatus("7", "Nginx", nginx.Badge())
 	fmt.Println()
+	ui.MenuSection("开发工具")
 	goVersion := strings.TrimSpace(status.GoVersion)
 	goInstalled := goVersion != ""
 	goStatus := "未安装"
