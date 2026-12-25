@@ -10,8 +10,47 @@ import (
 	nginxcontainer "snail_tool/internal/nginx/container"
 	"snail_tool/internal/nginx/ssl"
 	nginxsystem "snail_tool/internal/nginx/system"
+	platform "snail_tool/internal/system"
+	"snail_tool/internal/system/packagemanager"
 	"snail_tool/internal/ui"
 )
+
+func cronAvailable() bool {
+	return platform.CommandExists("cron") || platform.CommandExists("crond") ||
+		platform.FileExists("/usr/sbin/cron") || platform.FileExists("/usr/sbin/crond") ||
+		platform.FileExists("/usr/bin/crond")
+}
+
+func cronPackageName(manager string) string {
+	switch manager {
+	case "apt", "apt-get":
+		return "cron"
+	default:
+		return "cronie"
+	}
+}
+
+func ensureCronForRenewal(v *ui.UI) error {
+	if cronAvailable() {
+		return nil
+	}
+	pm, err := packagemanager.Detect(platform.CommandExists)
+	if err != nil {
+		return fmt.Errorf("自动续签需要 cron，但%s", err)
+	}
+	pkg := cronPackageName(pm.Name)
+	if err := common.Confirm(v, fmt.Sprintf("自动续签依赖 cron，将使用 %s 安装 %s，是否继续？", pm.Name, pkg)); err != nil {
+		return err
+	}
+	if err := pm.Install(platform.Run, []string{pkg}); err != nil {
+		return err
+	}
+	if !cronAvailable() {
+		return fmt.Errorf("安装后仍未找到 cron 或 crond")
+	}
+	ui.PrintSuccessCard("cron 自动续签依赖已安装")
+	return nil
+}
 
 func sslManagement(v *ui.UI) error {
 	for !v.InputEnded() {
@@ -24,7 +63,8 @@ func sslManagement(v *ui.UI) error {
 		if err != nil {
 			return err
 		}
-		ui.PrintInfoCard("SSL 证书管理", sslInfoFields(certs, enabled, cronExists)...)
+		cronInstalled := cronAvailable()
+		ui.PrintInfoCard("SSL 证书管理", sslInfoFields(certs, enabled, cronExists, cronInstalled)...)
 		fmt.Println()
 		ui.MenuOption("1", "申请 acme.sh 证书")
 		ui.MenuOption("2", "导入已有证书")
@@ -42,8 +82,13 @@ func sslManagement(v *ui.UI) error {
 			acmeLabel = "更新 acme.sh"
 		}
 		ui.MenuOption("8", acmeLabel)
+		total := 8
+		if !cronInstalled {
+			total = 9
+			ui.MenuOption("9", "安装 cron 自动续签依赖")
+		}
 		ui.MenuExit("0/q", "返回")
-		choice, err := common.Choose(v, 8)
+		choice, err := common.Choose(v, total)
 		if err != nil {
 			return err
 		}
@@ -64,12 +109,14 @@ func sslManagement(v *ui.UI) error {
 			ui.RunAction(v, "证书动作配置失败", func() error { return nginxsystem.CertificateActions(v) })
 		case 7:
 			ui.RunAction(v, "安装 acme.sh 失败", func() error { return installAcme(v) })
+		case 8:
+			ui.RunAction(v, "安装 cron 失败", func() error { return ensureCronForRenewal(v) })
 		}
 	}
 	return ui.ErrReturnToMenu
 }
 
-func sslInfoFields(certs []ssl.Certificate, renewalEnabled, cronExists bool) []ui.CardField {
+func sslInfoFields(certs []ssl.Certificate, renewalEnabled, cronExists, cronInstalled bool) []ui.CardField {
 	renewal := "未启用"
 	renewalDetail := ssl.CronPath
 	switch {
@@ -85,10 +132,17 @@ func sslInfoFields(certs []ssl.Certificate, renewalEnabled, cronExists bool) []u
 		acmeStatus = "已安装"
 		acmeDetail = path + " · 工作目录 " + ssl.AcmeHome
 	}
+	cronStatus := "已安装"
+	cronDetail := "自动续签任务依赖"
+	if !cronInstalled {
+		cronStatus = "未安装"
+		cronDetail = "选择 9 安装 cron 自动续签依赖"
+	}
 	fields := []ui.CardField{
 		{Label: "证书数量", Value: fmt.Sprintf("%d 张", len(certs))},
 		{Label: "acme.sh", Value: acmeStatus, Detail: acmeDetail},
 		{Label: "自动续签", Value: renewal, Detail: renewalDetail},
+		{Label: "cron", Value: cronStatus, Detail: cronDetail},
 		{Label: "证书目录", Value: ssl.Root},
 	}
 	if len(certs) == 0 {
@@ -361,6 +415,9 @@ func toggleRenewal(v *ui.UI) error {
 		return nil
 	}
 	if err := common.Confirm(v, "写入每日续签任务 "+ssl.CronPath+"？"); err != nil {
+		return err
+	}
+	if err := ensureCronForRenewal(v); err != nil {
 		return err
 	}
 	if err := ssl.EnableRenewal(); err != nil {

@@ -217,16 +217,15 @@ func (c console) install() error {
 	if e != nil {
 		return e
 	}
-	stream, cron := "nginx-mod-stream", "cronie"
+	stream := "nginx-mod-stream"
 	switch pm.Name {
 	case "apt", "apt-get":
 		stream = "libnginx-mod-stream"
-		cron = "cron"
 	case "pacman":
 		stream = "nginx"
 	}
-	packages := []string{"nginx", cron, stream}
-	labels := []string{"Nginx", "cron 自动续签依赖", "stream 模块（按发行版提供）"}
+	packages := []string{"nginx", stream}
+	labels := []string{"Nginx", "stream 模块（按发行版提供）"}
 	for !c.v.InputEnded() {
 		c.page("安装 / 更新")
 		installed, detectErr := packagemanager.Installed(pm, packagemanager.QueryOutput)
