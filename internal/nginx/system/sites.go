@@ -411,7 +411,6 @@ func (c console) sites() error {
 		ui.MenuShortcutHint("s", "添加静态网站", "填写已有网站目录")
 		ui.MenuShortcutHint("f", "添加 stream 转发", "配置本机端口到目标 host:port 的转发")
 		ui.MenuShortcutHint("t", "批量切换启停", "反转启用 / 停用状态")
-		ui.MenuShortcutHint("e", "批量原文编辑", "用编辑器逐个编辑")
 		ui.MenuShortcutHint("i", "已有配置 / 导入", "导入已有站点配置")
 		ui.MenuExit("0/q", "返回")
 		choice, err := c.v.Ask("请选择：")
@@ -445,10 +444,6 @@ func (c console) sites() error {
 		case "t":
 			ui.RunAction(c.v, "批量切换启停失败", func() error {
 				return c.child("站点与转发").batchToggle(files)
-			})
-		case "e":
-			ui.RunAction(c.v, "批量原文编辑失败", func() error {
-				return c.child("站点与转发").batchEdit(files)
 			})
 		case "i":
 			ui.RunAction(c.v, "导入已有配置失败", func() error {
@@ -598,14 +593,6 @@ func (c console) batchToggle(files []file) error {
 		return err
 	}
 	return c.save(batch)
-}
-
-func (c console) batchEdit(files []file) error {
-	picked, err := c.chooseFiles("批量原文编辑", files)
-	if err != nil {
-		return err
-	}
-	return c.edit(picked)
 }
 
 func (c console) existing() error {

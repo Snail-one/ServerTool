@@ -101,6 +101,9 @@ func TestSiteMenuIncludesStreamForwardAction(t *testing.T) {
 			t.Fatalf("site menu missing %q:\n%s", want, text)
 		}
 	}
+	if strings.Contains(text, "批量原文编辑") {
+		t.Fatalf("site menu should not keep batch raw editing:\n%s", text)
+	}
 }
 
 func TestGlobalMenuRendersCategoriesAndMapsOptions(t *testing.T) {
