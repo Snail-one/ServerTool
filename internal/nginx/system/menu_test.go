@@ -107,6 +107,39 @@ func TestGlobalMenuRendersCategoriesAndMapsOptions(t *testing.T) {
 	}
 }
 
+func TestServiceMenuRendersCategoriesAndMapsOptions(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	c := console{manager: fixture(t), v: scripted(t, "7\n")}
+	output, err := os.CreateTemp(t.TempDir(), "nginx-service-menu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer output.Close()
+	previous := os.Stdout
+	os.Stdout = output
+	index, err := c.pickGroups(serviceMenuGroups())
+	os.Stdout = previous
+	if err != nil {
+		t.Fatal(err)
+	}
+	if index != 6 {
+		t.Fatalf("option 7 mapped to index %d", index)
+	}
+	data, err := os.ReadFile(output.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{
+		"服务控制\n\n  1   查看状态\n  2   启动\n  3   停止\n  4   重启\n  5   重载",
+		"开机自启\n\n  6   开启自启\n  7   关闭自启",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("service menu missing %q in:\n%s", want, text)
+		}
+	}
+}
+
 func TestSystemFieldsShowsNotInstalledPanel(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	m := fixture(t)

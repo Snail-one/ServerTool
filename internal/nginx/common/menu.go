@@ -52,7 +52,7 @@ func (f *Form) Ask(label, def string) string {
 	if def != "" {
 		label += " [" + def + "]"
 	}
-	s, e := f.V.Ask(label + "：")
+	s, e := f.V.Ask(label + "（0/q 返回）：")
 	if e != nil {
 		f.Err = e
 		return def

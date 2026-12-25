@@ -299,6 +299,13 @@ func (c console) install() error {
 	return ui.ErrReturnToMenu
 }
 
+func serviceMenuGroups() []menuGroup {
+	return []menuGroup{
+		{title: "服务控制", items: []string{"查看状态", "启动", "停止", "重启", "重载"}},
+		{title: "开机自启", items: []string{"开启自启", "关闭自启"}},
+	}
+}
+
 func (c console) service() error {
 	verbs := []string{"status", "start", "stop", "restart", "reload", "enable", "disable"}
 	for !c.v.InputEnded() {
@@ -317,7 +324,7 @@ func (c console) service() error {
 			)
 		}
 		fmt.Println()
-		i, e := c.pick([]string{"查看状态", "启动", "停止", "重启", "重载", "开启自启", "关闭自启"})
+		i, e := c.pickGroups(serviceMenuGroups())
 		if e != nil {
 			return e
 		}
