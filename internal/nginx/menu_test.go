@@ -27,6 +27,53 @@ func scripted(t *testing.T, answers string) *ui.UI {
 	defer func() { os.Stdin = prev }()
 	return ui.New()
 }
+func TestMainMenuRendersCategoriesAndKeepsOptionOrder(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	c := console{fixture(t), scripted(t, "12\n")}
+	output, err := os.CreateTemp(t.TempDir(), "nginx-menu-output")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer output.Close()
+	previous := os.Stdout
+	os.Stdout = output
+	index, err := c.pickGroups(mainMenuGroups(false))
+	os.Stdout = previous
+	if err != nil {
+		t.Fatal(err)
+	}
+	if index != 11 {
+		t.Fatalf("option 12 mapped to index %d", index)
+	}
+	data, err := os.ReadFile(output.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{
+		"安装与服务\n\n  1   安装\n  2   服务管理",
+		"站点与证书\n\n  3   站点管理 / 批量启停\n  4   添加反向代理\n  5   添加静态网站\n  6   SSL 证书管理",
+		"配置与维护\n\n  7   全局配置 / 已有文件\n  8   检查配置 / 重新加载\n  9   查看日志\n  10  备份与恢复",
+		"转发与容器\n\n  11  TCP / UDP 转发\n  12  容器内 Nginx",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("menu missing %q in:\n%s", want, text)
+		}
+	}
+	if got := mainMenuGroups(true)[0].items[0]; got != "更新" {
+		t.Fatalf("installed option 1 = %q, want 更新", got)
+	}
+}
+
+func TestMenuFieldsShowsNotInstalledPanel(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	m := fixture(t)
+	fields := menuFields(m)
+	if len(fields) != 2 || fields[0].Label != "本机 Nginx" || fields[0].Value != "未安装" || fields[1].Label != "主配置" || fields[1].Value != m.main {
+		t.Fatalf("unexpected fields: %+v", fields)
+	}
+}
+
 func TestCreateProxyForm(t *testing.T) {
 	for _, answer := range []string{"n", "y", "q"} {
 		m := fixture(t)

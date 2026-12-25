@@ -94,6 +94,36 @@ func (c console) pick(items []string) (int, error) {
 		ui.MenuOption(strconv.Itoa(i+1), name)
 	}
 	ui.MenuExit("0/q", "返回")
+	return c.choose(len(items))
+}
+
+type menuGroup struct {
+	title string
+	items []string
+}
+
+func (c console) pickGroups(groups []menuGroup) (int, error) {
+	var items []string
+	for i, group := range groups {
+		if i > 0 {
+			fmt.Println()
+		}
+		if group.title != "" {
+			ui.MenuSection(group.title)
+		}
+		for _, name := range group.items {
+			items = append(items, name)
+			ui.MenuOption(strconv.Itoa(len(items)), name)
+		}
+	}
+	if len(items) == 0 {
+		return 0, fmt.Errorf("暂无可选项目")
+	}
+	ui.MenuExit("0/q", "返回")
+	return c.choose(len(items))
+}
+
+func (c console) choose(total int) (int, error) {
 	for {
 		s, e := c.v.Ask("请选择：")
 		if e != nil {
@@ -103,47 +133,89 @@ func (c console) pick(items []string) (int, error) {
 			return 0, ui.ErrReturnToMenu
 		}
 		n, e := strconv.Atoi(s)
-		if e == nil && n > 0 && n <= len(items) {
+		if e == nil && n > 0 && n <= total {
 			return n - 1, nil
 		}
 		ui.InvalidChoice()
 	}
 }
+
+func menuFields(m manager) []ui.CardField {
+	if !system.CommandExists("nginx") {
+		return []ui.CardField{
+			{Label: "本机 Nginx", Value: "未安装", Detail: "可选择安装或管理容器内 Nginx"},
+			{Label: "主配置", Value: m.main},
+		}
+	}
+	version, _ := output("nginx", "-v")
+	version = strings.TrimSpace(strings.TrimPrefix(version, "nginx version:"))
+	if version == "" {
+		version = "未知"
+	}
+	state := "已停止"
+	if active() {
+		state = "运行中"
+	}
+	enabled, _ := output("systemctl", "is-enabled", "nginx")
+	autostart := "未知"
+	switch enabled {
+	case "enabled":
+		autostart = "已开启"
+	case "disabled":
+		autostart = "已关闭"
+	}
+	check := ui.CardField{Label: "配置检查", Value: "正常"}
+	if _, err := output("nginx", "-t", "-c", m.main); err != nil {
+		check.Value = "检查失败"
+		check.Detail = "选择 8 检查配置 / 重新加载查看详情"
+	}
+	fields := []ui.CardField{
+		{Label: "运行状态", Value: state},
+		{Label: "版本", Value: version},
+		{Label: "开机自启", Value: autostart},
+		check,
+		{Label: "主配置", Value: m.main},
+	}
+	files, err := m.list()
+	if err != nil {
+		fields = append(fields, ui.CardField{Label: "托管文件", Value: "检测失败", Detail: err.Error()})
+		return fields
+	}
+	main, _ := read(m.main)
+	on := 0
+	for _, f := range files {
+		if !strings.HasSuffix(f.Path, ".off") && strings.Contains(main.Text, m.block(filepath.Base(filepath.Dir(f.Path)))) {
+			on++
+		}
+	}
+	fields = append(fields, ui.CardField{Label: "托管文件", Value: fmt.Sprintf("%d 启用", on)})
+	return fields
+}
+
+func mainMenuGroups(installed bool) []menuGroup {
+	installLabel := "安装"
+	if installed {
+		installLabel = "更新"
+	}
+	return []menuGroup{
+		{title: "安装与服务", items: []string{installLabel, "服务管理"}},
+		{title: "站点与证书", items: []string{"站点管理 / 批量启停", "添加反向代理", "添加静态网站", "SSL 证书管理"}},
+		{title: "配置与维护", items: []string{"全局配置 / 已有文件", "检查配置 / 重新加载", "查看日志", "备份与恢复"}},
+		{title: "转发与容器", items: []string{"TCP / UDP 转发", "容器内 Nginx"}},
+	}
+}
+
 func Run(v *ui.UI) error {
 	for !v.InputEnded() {
-		ui.StartPage("Nginx 管理")
+		ui.StartPage("Nginx")
 		m, e := detect()
 		if e != nil {
 			return e
 		}
 		c := console{m, v}
-		if system.CommandExists("nginx") {
-			version, _ := output("nginx", "-v")
-			enabled, _ := output("systemctl", "is-enabled", "nginx")
-			files, err := m.list()
-			if err != nil {
-				fmt.Println(err)
-			}
-			main, _ := read(m.main)
-			on := 0
-			for _, f := range files {
-				if !strings.HasSuffix(f.Path, ".off") && strings.Contains(main.Text, m.block(filepath.Base(filepath.Dir(f.Path)))) {
-					on++
-				}
-			}
-			status := "正常"
-			if _, e := output("nginx", "-t", "-c", m.main); e != nil {
-				status = "异常，请选择 8 查看详情"
-			}
-			if enabled != "enabled" && enabled != "disabled" {
-				enabled = "未知"
-			}
-			fmt.Println("  配置检查", status)
-			fmt.Printf("  %s  %s  自启 %s\n  %s  托管文件 %d 启用 / %d 停用\n\n", version, Badge(), enabled, m.main, on, len(files)-on)
-		} else {
-			fmt.Println("  本机未安装 Nginx，可选择安装或管理容器实例")
-		}
-		i, e := c.pick([]string{"安装 / 更新 Nginx 与扩展", "服务管理", "站点管理 / 批量启停", "添加反向代理", "添加静态网站", "SSL 证书管理", "全局配置 / 已有文件", "检查配置 / 重新加载", "查看日志", "备份与恢复", "TCP / UDP 转发", "容器内 Nginx"})
+		ui.PrintInfoCard("Nginx 状态", menuFields(m)...)
+		fmt.Println()
+		i, e := c.pickGroups(mainMenuGroups(system.CommandExists("nginx")))
 		if e != nil {
 			return e
 		}

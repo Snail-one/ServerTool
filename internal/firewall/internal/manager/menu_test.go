@@ -275,4 +275,9 @@ func TestFirewallMenuOpensConfigAndPortPolicy(t *testing.T) {
 	if configStart < 0 || policyStart <= configStart || !strings.Contains(output, "DHCPv6 客户端") {
 		t.Fatal("expected 4 to display the configuration and c to display the loaded-port summary")
 	}
+	for _, heading := range []string{"规则管理", "规则查看", "功能与监控", "配置快捷键"} {
+		if !strings.Contains(output, heading) {
+			t.Fatalf("firewall menu missing category heading %q", heading)
+		}
+	}
 }
