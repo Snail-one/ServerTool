@@ -452,24 +452,24 @@ func (c console) installContainer() error {
 func containerMenuGroups() []menuGroup {
 	return []menuGroup{
 		{
-			title: "配置与检查",
-			items: []string{"查看完整配置", "测试配置", "测试并重载"},
-			hints: []string{"执行 nginx -T 查看完整配置", "执行 nginx -t 校验配置", "校验后重载容器内 Nginx"},
+			title: "站点与服务",
+			items: []string{"站点管理", "服务管理"},
+			hints: []string{"管理容器内 HTTPS 站点与证书", "测试配置、测试并重载、重启容器"},
 		},
 		{
-			title: "站点管理",
-			items: []string{"站点管理"},
-			hints: []string{"管理容器内 HTTPS 站点与证书"},
+			title: "配置与维护",
+			items: []string{"全局配置", "检查配置", "查看日志", "配置挂载路径"},
+			hints: []string{
+				"查看完整配置、公共配置管理",
+				"执行 nginx -t 校验容器配置",
+				"查看容器最近 100 行日志",
+				"显示容器挂载目录映射",
+			},
 		},
 		{
-			title: "日志与信息",
-			items: []string{"查看容器日志", "查看配置挂载路径"},
-			hints: []string{"查看容器最近 100 行日志", "显示容器挂载目录映射"},
-		},
-		{
-			title: "容器操作",
-			items: []string{"重启容器", "切换容器"},
-			hints: []string{"重启当前 Nginx 容器", "选择其他运行中的 Nginx 容器"},
+			title: "快捷操作",
+			items: []string{"切换容器"},
+			hints: []string{"选择其他运行中的 Nginx 容器"},
 		},
 	}
 }
@@ -477,34 +477,135 @@ func containerMenuGroups() []menuGroup {
 func (c console) containerAction(index int, container nginxContainer) error {
 	switch index {
 	case 0:
-		return system.Run(container.engine, "exec", container.id, "nginx", "-T")
-	case 1:
-		return system.Run(container.engine, "exec", container.id, "nginx", "-t")
-	case 2:
-		if err := system.Run(container.engine, "exec", container.id, "nginx", "-t"); err != nil {
-			return err
-		}
-		if err := c.confirm("重载容器 " + container.name + " 中的 Nginx？"); err != nil {
-			return err
-		}
-		return system.Run(container.engine, "exec", container.id, "nginx", "-s", "reload")
-	case 3:
 		return c.containerSites(container)
+	case 1:
+		return c.containerServices(container)
+	case 2:
+		return c.containerGlobal(container)
+	case 3:
+		return c.containerCheck(container)
 	case 4:
-		return system.Run(container.engine, "logs", "--tail", "100", container.id)
+		return c.containerLogs(container)
 	case 5:
-		return system.Run(container.engine, "inspect", "--format", "{{range .Mounts}}{{println .Source \"->\" .Destination}}{{end}}", container.id)
-	case 6:
-		if err := c.confirm("重启容器 " + container.name + "？可能短暂中断容器内 Nginx 服务"); err != nil {
-			return err
-		}
-		if err := system.Run(container.engine, "restart", container.id); err != nil {
-			return err
-		}
-		fmt.Println("容器已重启")
-		return nil
+		return c.containerMounts(container)
 	}
 	return nil
+}
+
+func (c console) containerServices(container nginxContainer) error {
+	for !c.v.InputEnded() {
+		c.page("服务管理")
+		ui.PrintInfoCard("容器服务", containerInfoFields(container)...)
+		fmt.Println()
+		ui.MenuSection("服务控制")
+		ui.MenuOptionHint("1", "查看容器状态", "查看容器运行时状态、端口和挂载")
+		ui.MenuOptionHint("2", "测试配置", "执行 nginx -t 校验容器内配置")
+		ui.MenuOptionHint("3", "测试并重载", "校验后重载容器内 Nginx")
+		ui.MenuOptionHint("4", "重启容器", "重启当前 Nginx 容器")
+		ui.MenuExit("0/q", "返回")
+		choice, err := c.choose(4)
+		if err != nil {
+			return err
+		}
+		switch choice {
+		case 0:
+			ui.RunAction(c.v, "查看容器状态失败", func() error { return c.containerStatus(container) })
+		case 1:
+			ui.RunAction(c.v, "测试配置失败", func() error {
+				return system.Run(container.engine, "exec", container.id, "nginx", "-t")
+			})
+		case 2:
+			ui.RunAction(c.v, "测试并重载失败", func() error {
+				if err := system.Run(container.engine, "exec", container.id, "nginx", "-t"); err != nil {
+					return err
+				}
+				if err := c.confirm("重载容器 " + container.name + " 中的 Nginx？"); err != nil {
+					return err
+				}
+				return system.Run(container.engine, "exec", container.id, "nginx", "-s", "reload")
+			})
+		case 3:
+			ui.RunAction(c.v, "重启容器失败", func() error {
+				if err := c.confirm("重启容器 " + container.name + "？可能短暂中断容器内 Nginx 服务"); err != nil {
+					return err
+				}
+				if err := system.Run(container.engine, "restart", container.id); err != nil {
+					return err
+				}
+				fmt.Println("容器已重启")
+				return nil
+			})
+		}
+	}
+	return ui.ErrReturnToMenu
+}
+
+func (c console) containerStatus(container nginxContainer) error {
+	c.page("服务管理", "查看容器状态")
+	ui.PrintInfoCard("容器状态", containerInfoFields(container)...)
+	fmt.Println()
+	return system.Run(container.engine, "ps", "--filter", "id="+container.id)
+}
+
+func (c console) containerGlobal(container nginxContainer) error {
+	for !c.v.InputEnded() {
+		c.page("全局配置")
+		ui.PrintInfoCard("容器配置",
+			ui.CardField{Label: "容器", Value: container.name, Detail: container.id},
+			ui.CardField{Label: "配置目录", Value: filepath.Join(containerDataRoot, "conf.d")},
+			ui.CardField{Label: "公共配置目录", Value: sharedDir()},
+		)
+		fmt.Println()
+		ui.MenuSection("配置文件")
+		ui.MenuOptionHint("1", "查看完整配置", "执行 nginx -T 查看容器内完整配置")
+		ui.MenuOptionHint("2", "公共配置管理", "查看、编辑、恢复模板或接入已有反代")
+		ui.MenuExit("0/q", "返回")
+		choice, err := c.choose(2)
+		if err != nil {
+			return err
+		}
+		switch choice {
+		case 0:
+			ui.RunAction(c.v, "查看完整配置失败", func() error {
+				return system.Run(container.engine, "exec", container.id, "nginx", "-T")
+			})
+		case 1:
+			ui.RunAction(c.v, "公共配置管理失败", func() error {
+				return c.child("全局配置", "公共配置管理").sharedMenu(container)
+			})
+		}
+	}
+	return ui.ErrReturnToMenu
+}
+
+func (c console) containerCheck(container nginxContainer) error {
+	c.page("检查配置")
+	ui.PrintInfoCard("配置检查",
+		ui.CardField{Label: "容器", Value: container.name, Detail: container.id},
+		ui.CardField{Label: "运行时", Value: engineTitle(container.engine)},
+	)
+	fmt.Println()
+	return system.Run(container.engine, "exec", container.id, "nginx", "-t")
+}
+
+func (c console) containerLogs(container nginxContainer) error {
+	c.page("查看日志")
+	ui.PrintInfoCard("容器日志",
+		ui.CardField{Label: "容器", Value: container.name, Detail: container.id},
+		ui.CardField{Label: "读取行数", Value: "最近 100 行"},
+	)
+	fmt.Println()
+	return system.Run(container.engine, "logs", "--tail", "100", container.id)
+}
+
+func (c console) containerMounts(container nginxContainer) error {
+	c.page("配置挂载路径")
+	ui.PrintInfoCard("配置挂载路径",
+		ui.CardField{Label: "容器", Value: container.name, Detail: container.id},
+		ui.CardField{Label: "运行时", Value: engineTitle(container.engine)},
+	)
+	fmt.Println()
+	return system.Run(container.engine, "inspect", "--format", "{{range .Mounts}}{{println .Source \"->\" .Destination}}{{end}}", container.id)
 }
 
 func (c console) uninstallContainer(container nginxContainer) error {
@@ -637,7 +738,7 @@ func containerRun(v *ui.UI) error {
 				}
 				return ui.ErrReturnToMenu
 			}
-			if action == 7 {
+			if action == 6 {
 				picked, err := c.pickContainer(v, all)
 				if err != nil {
 					if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {

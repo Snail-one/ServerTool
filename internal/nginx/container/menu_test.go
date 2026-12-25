@@ -145,21 +145,19 @@ func TestContainerMenuRendersCategories(t *testing.T) {
 	}
 	text := string(data)
 	for _, want := range []string{
-		"配置与检查\n\n  1   查看完整配置",
-		"执行 nginx -T 查看完整配置",
-		"2   测试配置",
-		"执行 nginx -t 校验配置",
-		"3   测试并重载",
-		"校验后重载容器内 Nginx",
-		"站点管理\n\n  4   站点管理",
+		"站点与服务\n\n  1   站点管理",
 		"管理容器内 HTTPS 站点与证书",
-		"日志与信息\n\n  5   查看容器日志",
+		"2   服务管理",
+		"测试配置、测试并重载、重启容器",
+		"配置与维护\n\n  3   全局配置",
+		"查看完整配置、公共配置管理",
+		"4   检查配置",
+		"执行 nginx -t 校验容器配置",
+		"5   查看日志",
 		"查看容器最近 100 行日志",
-		"6   查看配置挂载路径",
+		"6   配置挂载路径",
 		"显示容器挂载目录映射",
-		"容器操作\n\n  7   重启容器",
-		"重启当前 Nginx 容器",
-		"8   切换容器",
+		"快捷操作\n\n  7   切换容器",
 		"选择其他运行中的 Nginx 容器",
 	} {
 		if !strings.Contains(text, want) {
@@ -319,7 +317,7 @@ esac
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
-	v := scripted(t, "8\nq\nq\nparent-next\n")
+	v := scripted(t, "7\nq\nq\nparent-next\n")
 	if err := Run(v); !errors.Is(err, ui.ErrReturnToMenu) {
 		t.Fatalf("Run error = %v", err)
 	}
