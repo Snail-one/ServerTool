@@ -694,6 +694,7 @@ func (c console) siteDetail(x file) error {
 			break
 		}
 		if layoutAction >= 0 && action == layoutAction {
+			c.page(filepath.Base(x.Path), layoutLabel)
 			ui.RunAction(c.v, "切换配置方式失败", func() error { return c.toggleSiteLayout(x, s) })
 			if updated, err := read(x.Path); err == nil {
 				x = updated
@@ -759,6 +760,7 @@ func (c console) siteDetail(x file) error {
 				return ui.ErrReturnToMenu
 			}
 		case 6:
+			c.page(filepath.Base(x.Path), "查看访问日志")
 			if !ok || s.stream() {
 				ui.RunAction(c.v, "查看日志失败", func() error {
 					return fmt.Errorf("请在日志菜单选择实际日志文件")

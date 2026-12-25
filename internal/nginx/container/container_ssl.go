@@ -286,11 +286,12 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 		ui.MenuOptionHint("1", "编辑 HTTPS 配置", "修改域名、代理目标和证书")
 		ui.MenuOptionHint("2", "删除 HTTPS 配置", "移除站点的 HTTPS 配置")
 		total := 2
+		layoutLabel := ""
 		if site.Target != "" {
 			total++
 			ui.MenuOptionHint("3", "站点独立参数", "上传限制、代理超时、响应缓冲")
 			total++
-			layoutLabel := "改为独立配置"
+			layoutLabel = "改为独立配置"
 			if site.Independent {
 				layoutLabel = "改为共享配置"
 			}
@@ -310,6 +311,7 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 				return c.child(site.Domain).configureContainerHTTPSFor(container, site)
 			})
 		case 3:
+			c.page(site.Domain, layoutLabel)
 			ui.RunAction(c.v, "切换配置方式失败", func() error {
 				return c.child(site.Domain).toggleContainerSiteLayout(container, site, confPath)
 			})
