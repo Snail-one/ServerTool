@@ -325,6 +325,9 @@ func InfoText(text string) string {
 	return paint(orange, text)
 }
 
+func WhiteBoldText(text string) string { return paint(bold+white, text) }
+func BlueText(text string) string      { return paint(blue, text) }
+
 func WhiteText(text string) string {
 	return paint(white, text)
 }

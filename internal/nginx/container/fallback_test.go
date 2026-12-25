@@ -129,8 +129,8 @@ func TestContainerProxyUsesOwnUpgradeMap(t *testing.T) {
 	if err != nil || string(ws) != "include /etc/nginx/conf.d/common/websocket.conf;\n" {
 		t.Fatal("missing container map", err)
 	}
-	sites, _, err := containerSiteConfigs()
-	if err != nil || len(sites) != 2 {
+	sites, err := containerSiteConfigs()
+	if err != nil || sites.managed != 2 {
 		t.Fatal("expected two container sites", err)
 	}
 }

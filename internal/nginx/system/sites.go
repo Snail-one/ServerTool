@@ -380,51 +380,14 @@ func (c console) sites() error {
 			return e
 		}
 		fallback := c.fallbackStatus(files, main.Text)
-		files = c.siteFiles(files)
-		labels := make([]string, len(files))
-		enabled, disabled, detached := 0, 0, 0
-		for index, x := range files {
-			state := "启用"
-			if !strings.Contains(main.Text, c.block(filepath.Base(filepath.Dir(x.Path)))) {
-				state = "未接入"
-			}
-			if strings.HasSuffix(x.Path, ".off") {
-				state = "停用"
-			}
-			switch state {
-			case "启用":
-				enabled++
-			case "停用":
-				disabled++
-			default:
-				detached++
-			}
-			label := filepath.Base(x.Path) + "  原文"
-			if s, ok := decode(x.Text); ok {
-				ports := strconv.Itoa(s.Port)
-				if s.Cert != "" {
-					ports += fmt.Sprintf(" / HTTPS %d", s.TLS)
-				}
-				label = fmt.Sprintf("%s  %s  %s → %s", s.Name, s.Kind, ports, s.Target)
-			}
-			labels[index] = state + "  " + label
-		}
-		ui.PrintInfoCard("站点与转发概览",
-			fallback,
-			ui.CardField{Label: "托管文件", Value: fmt.Sprintf("%d 个", len(files))},
-			ui.CardField{Label: "启用", Value: strconv.Itoa(enabled)},
-			ui.CardField{Label: "停用", Value: strconv.Itoa(disabled)},
-			ui.CardField{Label: "未接入", Value: strconv.Itoa(detached)},
-			ui.CardField{Label: "配置目录", Value: c.dir("")},
-		)
+		list := c.siteList(c.siteFiles(files), main.Text)
+		fields := append(list.summary, fallback, ui.CardField{Label: "配置目录", Value: c.dir("")})
+		ui.PrintInfoCard("站点与转发概览", fields...)
 		fmt.Println()
-		ui.MenuSection("站点与转发列表")
-		if len(files) == 0 {
+		if len(list.rows) == 0 {
 			fmt.Println("  暂无站点或 stream 转发")
 		} else {
-			for index, label := range labels {
-				ui.MenuOption(strconv.Itoa(index+1), label)
-			}
+			common.PrintSites(list.rows)
 		}
 		fmt.Println()
 		ui.MenuSection("站点操作")
@@ -444,9 +407,9 @@ func (c console) sites() error {
 			return ui.ErrReturnToMenu
 		}
 		choice = strings.ToLower(strings.TrimSpace(choice))
-		if index, convErr := strconv.Atoi(choice); convErr == nil && index >= 1 && index <= len(files) {
+		if index, convErr := strconv.Atoi(choice); convErr == nil && index >= 1 && index <= len(list.files) {
 			ui.RunAction(c.v, "站点操作失败", func() error {
-				return c.child("站点与转发").siteDetail(files[index-1])
+				return c.child("站点与转发").siteDetail(list.files[index-1])
 			})
 			continue
 		}
@@ -474,7 +437,7 @@ func (c console) sites() error {
 			})
 		case "t":
 			ui.RunAction(c.v, "批量切换启停失败", func() error {
-				return c.child("站点与转发").batchToggle(files)
+				return c.child("站点与转发").batchToggle(list)
 			})
 		case "i":
 			ui.RunAction(c.v, "导入已有配置失败", func() error {
@@ -494,12 +457,13 @@ func (c console) siteDetail(x file) error {
 		s, ok := decode(x.Text)
 		if ok {
 			target := s.Target
-			if target == "" {
-				target = "/usr/share/nginx/html"
+			if s.Kind == "proxy" {
+				target = common.ProxyTarget(target)
 			}
 			fields := []ui.CardField{
 				{Label: "名称", Value: s.Name},
-				{Label: "类型", Value: s.Kind},
+				{Label: "类型", Value: siteKinds[s.Kind]},
+				common.SourceField(x.Text),
 				{Label: "监听端口", Value: strconv.Itoa(s.Port)},
 				{Label: "目标", Value: target},
 				{Label: "配置文件", Value: x.Path},
@@ -515,6 +479,7 @@ func (c console) siteDetail(x file) error {
 			ui.PrintInfoCard("站点信息",
 				ui.CardField{Label: "文件", Value: x.Path},
 				ui.CardField{Label: "状态", Value: "原文配置，无法解析为表单站点"},
+				ui.CardField{Label: "配置来源", Value: "待核对"},
 			)
 		}
 		fmt.Println()
@@ -609,25 +574,14 @@ func (c console) siteDetail(x file) error {
 	return ui.ErrReturnToMenu
 }
 
-func (c console) chooseFiles(action string, files []file) ([]file, error) {
-	if len(files) == 0 {
-		return nil, fmt.Errorf("暂无可操作的站点文件")
+func (c console) batchToggle(list siteList) error {
+	if len(list.files) == 0 {
+		return fmt.Errorf("暂无可操作的站点文件")
 	}
-	c.page(action)
-	ui.MenuSection("选择文件")
-	for index, f := range files {
-		state := "启用"
-		if strings.HasSuffix(f.Path, ".off") {
-			state = "停用"
-		}
-		ui.MenuOption(strconv.Itoa(index+1), state+"  "+filepath.Base(f.Path)+"  "+f.Path)
-	}
+	c.page("批量切换启停")
+	common.PrintSites(list.rows)
 	ui.MenuExit("0/q", "返回")
-	return c.selectFiles(files)
-}
-
-func (c console) batchToggle(files []file) error {
-	picked, err := c.chooseFiles("批量切换启停", files)
+	picked, err := c.selectFiles(list.files)
 	if err != nil {
 		return err
 	}

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -141,30 +140,6 @@ func decodeContainerSite(text string) (containerSite, bool) {
 	return s, err == nil && out == text
 }
 
-func containerSiteConfigs() ([]containerSite, []string, error) {
-	paths, err := filepath.Glob(filepath.Join(containerDataRoot, "conf.d", "snail-*.conf"))
-	if err != nil {
-		return nil, nil, err
-	}
-	sort.Strings(paths)
-	var sites []containerSite
-	var sitePaths []string
-	for _, path := range paths {
-		data, exists, err := storage.ReadRegularFile(path)
-		if err != nil {
-			return nil, nil, err
-		}
-		if !exists {
-			continue
-		}
-		if site, ok := decodeContainerSite(string(data)); ok {
-			sites = append(sites, site)
-			sitePaths = append(sitePaths, path)
-		}
-	}
-	return sites, sitePaths, nil
-}
-
 func ensureContainerCompose443() error {
 	data, exists, err := storage.ReadRegularFile(filepath.Join(containerDataRoot, "docker-compose.yml"))
 	if err != nil {
@@ -185,7 +160,7 @@ func ensureContainerCompose443() error {
 func (c console) containerSites(container nginxContainer) error {
 	for !c.v.InputEnded() {
 		c.page("站点管理")
-		sites, paths, err := containerSiteConfigs()
+		list, err := containerSiteConfigs()
 		if err != nil {
 			return err
 		}
@@ -193,26 +168,24 @@ func (c console) containerSites(container nginxContainer) error {
 		if err != nil {
 			return err
 		}
-		ui.PrintInfoCard("站点概览",
-			ui.CardField{Label: "默认兜底", Value: fallback.fallbackStatus()},
-			ui.CardField{Label: "HTTPS 站点", Value: fmt.Sprintf("%d 个", len(sites))},
+		fields := []ui.CardField{
+			{Label: "默认兜底", Value: fallback.fallbackStatus()},
+			{Label: "HTTPS 站点", Value: fmt.Sprintf("%d 个", list.managed)},
+		}
+		if other := len(list.rows) - list.managed; other > 0 {
+			fields = append(fields, ui.CardField{Label: common.OtherGroup, Value: fmt.Sprintf("%d 个", other)})
+		}
+		fields = append(fields,
 			ui.CardField{Label: "配置目录", Value: filepath.Join(containerDataRoot, "conf.d")},
 			ui.CardField{Label: "证书库", Value: ssl.Root},
 			ui.CardField{Label: "网站目录", Value: filepath.Join(containerDataRoot, "html")},
 		)
+		ui.PrintInfoCard("站点概览", fields...)
 		fmt.Println()
-		ui.MenuSection("站点列表")
-		if len(sites) == 0 {
+		if len(list.rows) == 0 {
 			fmt.Println("  暂无 HTTPS 站点")
 		} else {
-			for index, site := range sites {
-				target := "静态首页"
-				if site.Target != "" {
-					target = "代理 " + site.Target
-				}
-				label := fmt.Sprintf("%s  %s  %s", site.Domain, target, common.Expiry(ssl.CertPath(site.certificateName())))
-				ui.MenuOption(strconv.Itoa(index+1), label)
-			}
+			common.PrintSites(list.rows)
 		}
 		fmt.Println()
 		ui.MenuSection("站点操作")
@@ -229,9 +202,9 @@ func (c console) containerSites(container nginxContainer) error {
 			return ui.ErrReturnToMenu
 		}
 		choice = strings.ToLower(strings.TrimSpace(choice))
-		if index, convErr := strconv.Atoi(choice); convErr == nil && index >= 1 && index <= len(sites) {
+		if index, convErr := strconv.Atoi(choice); convErr == nil && index >= 1 && index <= len(list.paths) {
 			ui.RunAction(c.v, "容器站点操作失败", func() error {
-				return c.child("站点管理").containerSiteDetail(container, sites[index-1], paths[index-1])
+				return c.child("站点管理").containerSiteDetail(container, list.paths[index-1])
 			})
 			continue
 		}
@@ -256,16 +229,31 @@ func (c console) containerSites(container nginxContainer) error {
 	return ui.ErrReturnToMenu
 }
 
-func (c console) containerSiteDetail(container nginxContainer, site containerSite, confPath string) error {
+func (c console) containerSiteDetail(container nginxContainer, confPath string) error {
 	for !c.v.InputEnded() {
+		data, exists, err := storage.ReadRegularFile(confPath)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return ui.ErrReturnToMenu
+		}
+		text := string(data)
+		site, ok := decodeContainerSite(text)
+		if !ok || !strings.HasPrefix(filepath.Base(confPath), "snail-") {
+			c.page(filepath.Base(confPath))
+			ui.PrintInfoCard("原文配置", ui.CardField{Label: "配置文件", Value: confPath}, ui.CardField{Label: "配置来源", Value: "待核对", Detail: "无法识别为托管站点，请核对原文件。"})
+			return nil
+		}
 		c.page(site.Domain)
 		target := "静态首页"
 		if site.Target != "" {
-			target = "代理 " + site.Target
+			target = "代理 " + common.ProxyTarget(site.Target)
 		}
 		ui.PrintInfoCard("站点信息",
 			ui.CardField{Label: "域名", Value: site.Domain},
 			ui.CardField{Label: "目标", Value: target},
+			common.SourceField(text),
 			ui.CardField{Label: "证书", Value: ssl.CertPath(site.certificateName())},
 			ui.CardField{Label: "证书状态", Value: common.Expiry(ssl.CertPath(site.certificateName()))},
 			ui.CardField{Label: "配置文件", Value: confPath},
@@ -292,14 +280,6 @@ func (c console) containerSiteDetail(container nginxContainer, site containerSit
 				}
 				return c.child(site.Domain).configureContainerHTTPSFor(container, site)
 			})
-			if sites, _, err := containerSiteConfigs(); err == nil {
-				for _, updated := range sites {
-					if updated.Domain == site.Domain {
-						site = updated
-						break
-					}
-				}
-			}
 		case 1:
 			if err := c.confirm("删除 " + site.Domain + " 的 HTTPS 配置文件？证书仍保留在统一证书库中"); err != nil {
 				if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {

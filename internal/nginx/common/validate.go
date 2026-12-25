@@ -58,28 +58,36 @@ func Split(s string) []string {
 	return strings.Split(s, ",")
 }
 
-func Expiry(path string) string {
+func certExpiry(path string) (time.Time, error) {
 	b, e := os.ReadFile(path)
 	if e != nil {
-		return e.Error()
+		return time.Time{}, e
 	}
 	p, _ := pem.Decode(b)
 	if p == nil {
-		return "PEM 无效"
+		return time.Time{}, fmt.Errorf("PEM 无效")
 	}
 	cert, e := x509.ParseCertificate(p.Bytes)
 	if e != nil {
+		return time.Time{}, e
+	}
+	return cert.NotAfter, nil
+}
+
+func Expiry(path string) string {
+	end, e := certExpiry(path)
+	if e != nil {
 		return e.Error()
 	}
-	days := int(time.Until(cert.NotAfter).Hours() / 24)
+	days := int(time.Until(end).Hours() / 24)
 	state := "正常"
 	if days < 30 {
 		state = "即将到期"
 	}
-	if time.Now().After(cert.NotAfter) {
+	if time.Now().After(end) {
 		state = "已过期"
 	}
-	return fmt.Sprintf("%s  %s  剩余 %d 天", state, cert.NotAfter.Format("2006-01-02"), days)
+	return fmt.Sprintf("%s  %s  剩余 %d 天", state, end.Format("2006-01-02"), days)
 }
 
 func ValidateCertData(name string, certPEM, keyPEM []byte) error {

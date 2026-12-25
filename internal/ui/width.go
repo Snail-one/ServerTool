@@ -15,3 +15,11 @@ func editorWidth(r string) int {
 	}
 	return cellWidths.StringWidth(r)
 }
+
+// TerminalWidth falls back to a standard terminal for redirected output.
+func TerminalWidth() int {
+	if n := columns(); n > 0 {
+		return n
+	}
+	return 80
+}

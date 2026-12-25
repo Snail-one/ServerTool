@@ -31,3 +31,5 @@ func (t *terminal) prepare(secret bool) (int, func(), error) {
 	}
 	return 0, nil, nil
 }
+
+func columns() int { return 0 }
