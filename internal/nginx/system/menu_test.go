@@ -98,7 +98,7 @@ func TestGlobalMenuRendersCategoriesAndMapsOptions(t *testing.T) {
 	text := string(data)
 	for _, want := range []string{
 		"配置查看\n\n  1   查看主配置\n  2   查看完整配置 nginx -T",
-		"配置修改\n\n  3   手动编辑 nginx.conf\n  4   修改常用全局指令\n  5   已有配置 / 默认站点 / 导入\n  6   重新接入托管目录",
+		"配置修改\n\n  3   手动编辑 nginx.conf\n  4   修改常用全局指令\n  5   管理已有站点配置\n  6   重新接入托管目录",
 		"配置恢复\n\n  7   恢复主配置",
 	} {
 		if !strings.Contains(text, want) {

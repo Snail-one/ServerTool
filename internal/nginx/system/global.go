@@ -16,7 +16,7 @@ import (
 func globalMenuGroups() []menuGroup {
 	return []menuGroup{
 		{title: "配置查看", items: []string{"查看主配置", "查看完整配置 nginx -T"}},
-		{title: "配置修改", items: []string{"手动编辑 nginx.conf", "修改常用全局指令", "已有配置 / 默认站点 / 导入", "重新接入托管目录"}},
+		{title: "配置修改", items: []string{"手动编辑 nginx.conf", "修改常用全局指令", "管理已有站点配置", "重新接入托管目录"}},
 		{title: "配置恢复", items: []string{"恢复主配置"}},
 	}
 }
