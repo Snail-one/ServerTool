@@ -120,6 +120,7 @@ func (c console) configure(old file, s site) error {
 		if s.Kind == "proxy" {
 			steps = append(steps,
 				ui.PromptStep{Run: func() error {
+					fmt.Println()
 					for {
 						common.ProxyTargetHintCard(true, false)
 						fmt.Println()
