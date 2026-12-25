@@ -120,24 +120,31 @@ func (c console) configure(old file, s site) error {
 		if s.Kind == "proxy" {
 			steps = append(steps,
 				ui.PromptStep{Run: func() error {
-					common.ProxyTargetHintCard(true, false)
-					fmt.Println()
-					return askStep(func(f *common.Form) error {
-						s.Target = f.Ask("代理目标（端口 / URL / 多目标用 | 分隔 / 输入 d 选择容器）", s.Target)
+					for {
+						common.ProxyTargetHintCard(true, false)
+						fmt.Println()
+						f := common.Form{V: c.v}
+						value := f.Ask("代理目标（端口 / URL / 多目标用 | 分隔 / 输入 d 选择容器）", s.Target)
 						if f.Err != nil {
+							return f.Err
+						}
+						if value != "d" {
+							s.Target = value
 							return nil
 						}
-						if s.Target == "d" {
-							path := append([]string{"系统 Nginx"}, c.path...)
-							path = append(path, title)
-							target, e := nginxcontainer.Published(c.v, path...)
-							if e != nil {
-								return e
+						path := append([]string{"系统 Nginx"}, c.path...)
+						path = append(path, title)
+						target, err := nginxcontainer.Published(c.v, path...)
+						if err != nil {
+							if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
+								c.page(title)
+								continue
 							}
-							s.Target = target
+							return err
 						}
+						s.Target = target
 						return nil
-					})
+					}
 				}},
 				ui.PromptStep{Run: func() error {
 					return askStep(func(f *common.Form) error {

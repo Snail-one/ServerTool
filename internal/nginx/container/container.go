@@ -710,7 +710,10 @@ func (c console) published() (string, error) {
 			j, err := c.pickGroups([]menuGroup{{title: "选择容器", items: rows, hints: hints}})
 			if err != nil {
 				if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
-					break
+					if len(engines) > 1 {
+						break
+					}
+					return "", err
 				}
 				return "", err
 			}

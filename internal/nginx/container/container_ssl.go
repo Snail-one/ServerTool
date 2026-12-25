@@ -353,28 +353,34 @@ func (c console) configureContainerHTTPSFor(container nginxContainer, preset con
 		return nil
 	}}
 	targetStep := ui.PromptStep{Run: func() error {
-		c.page("配置 HTTPS 站点")
-		common.ProxyTargetHintCard(false, true)
-		fmt.Println()
-		f := common.Form{V: c.v}
-		target = strings.TrimSpace(f.Ask("反向代理目标（端口 / URL / 输入 d 选择容器 / 留空使用静态首页）", target))
-		if f.Err != nil {
-			return f.Err
-		}
-		if target == "d" {
-			value, err := c.published()
-			if err != nil {
-				return err
+		for {
+			c.page("配置 HTTPS 站点")
+			common.ProxyTargetHintCard(false, true)
+			fmt.Println()
+			f := common.Form{V: c.v}
+			value := strings.TrimSpace(f.Ask("反向代理目标（端口 / URL / 输入 d 选择容器 / 留空使用静态首页）", target))
+			if f.Err != nil {
+				return f.Err
 			}
-			target = value
-		}
-		if target != "" {
-			if _, err := common.Normalize(target); err != nil {
-				f.Err = err
-				return err
+			if value == "d" {
+				selected, err := c.published()
+				if err != nil {
+					if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
+						continue
+					}
+					return err
+				}
+				target = selected
+			} else {
+				target = value
 			}
+			if target != "" {
+				if _, err := common.Normalize(target); err != nil {
+					return err
+				}
+			}
+			return nil
 		}
-		return nil
 	}}
 	if err := ui.RunPromptSteps(domainStep, certificateStep, targetStep); err != nil {
 		return err

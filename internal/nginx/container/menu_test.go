@@ -217,6 +217,50 @@ esac
 	}
 }
 
+func TestPublishedContainerListReturn(t *testing.T) {
+	bin := t.TempDir()
+	script := `#!/bin/sh
+case "$1" in
+ps) echo 'abc123 myapp image' ;;
+port) echo '80/tcp -> 0.0.0.0:4000' ;;
+*) exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	c := console{v: scripted(t, "q\nparent-next\n")}
+	if got, err := c.published(); got != "" || !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatalf("published = %q, %v", got, err)
+	}
+	if next, err := c.v.Ask("parent"); err != nil || next != "parent-next" {
+		t.Fatalf("return consumed wrong input: %q, %v", next, err)
+	}
+}
+
+func TestPublishedContainerListBackToEngineChoice(t *testing.T) {
+	bin := t.TempDir()
+	script := `#!/bin/sh
+case "$1" in
+ps) echo 'abc123 myapp image' ;;
+port) echo '80/tcp -> 0.0.0.0:4000' ;;
+*) exit 1 ;;
+esac
+`
+	for _, engine := range []string{"docker", "podman"} {
+		if err := os.WriteFile(filepath.Join(bin, engine), []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
+	c := console{v: scripted(t, "1\nq\n2\n1\n1\n")}
+	got, err := c.published()
+	if err != nil || got != "127.0.0.1:4000" {
+		t.Fatalf("published = %q, %v", got, err)
+	}
+}
+
 func TestPublishedPortBackReturnsToContainerList(t *testing.T) {
 	bin := t.TempDir()
 	for _, engine := range []string{"docker", "podman"} {

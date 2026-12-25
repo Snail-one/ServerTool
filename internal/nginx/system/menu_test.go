@@ -280,6 +280,42 @@ func TestCreateProxyForm(t *testing.T) {
 		}
 	}
 }
+func TestProxyTargetContainerPickerReturn(t *testing.T) {
+	bin := t.TempDir()
+	script := `#!/bin/sh
+case "$1" in
+ps) echo 'abc123 myapp image' ;;
+port) echo '80/tcp -> 0.0.0.0:4000' ;;
+*) exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	for _, tc := range []struct {
+		name    string
+		answers string
+		want    string
+	}{
+		{name: "return to target prompt", answers: "example.org\nd\n0\n3000\n\n\n\n\ny\n", want: "proxy_pass http://127.0.0.1:3000;"},
+		{name: "select container target", answers: "example.org\nd\n1\n1\n\n\n\n\ny\n", want: "proxy_pass http://127.0.0.1:4000;"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := fixture(t)
+			c := console{manager: m, v: scripted(t, tc.answers)}
+			if err := c.configure(file{}, site{Kind: "proxy"}); err != nil {
+				t.Fatal(err)
+			}
+			files, err := m.list()
+			files = m.siteFiles(files)
+			if err != nil || len(files) != 1 || !strings.Contains(files[0].Text, tc.want) {
+				t.Fatalf("saved site missing %q: %v %v", tc.want, files, err)
+			}
+		})
+	}
+}
+
 func TestConfigureFormBackPreservesValues(t *testing.T) {
 	m := fixture(t)
 	c := console{manager: m, v: scripted(t, "example.org\n3000\n\n0\ny\n8080\n\n\ny\n")}
