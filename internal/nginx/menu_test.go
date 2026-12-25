@@ -52,8 +52,8 @@ func TestMainMenuRendersCategoriesAndKeepsOptionOrder(t *testing.T) {
 	text := string(data)
 	for _, want := range []string{
 		"安装与服务\n\n  1   安装\n  2   服务管理",
-		"站点与证书\n\n  3   站点管理 / 批量启停\n  4   添加反向代理\n  5   添加静态网站\n  6   SSL 证书管理",
-		"配置与维护\n\n  7   全局配置 / 已有文件\n  8   检查配置 / 重新加载\n  9   查看日志\n  10  备份与恢复",
+		"站点与证书\n\n  3   站点管理\n  4   添加反向代理\n  5   添加静态网站\n  6   SSL 证书管理",
+		"配置与维护\n\n  7   全局配置\n  8   检查配置\n  9   查看日志\n  10  备份与恢复",
 		"转发与容器\n\n  11  TCP / UDP 转发\n  12  容器内 Nginx",
 	} {
 		if !strings.Contains(text, want) {
@@ -71,6 +71,23 @@ func TestMenuFieldsShowsNotInstalledPanel(t *testing.T) {
 	fields := menuFields(m)
 	if len(fields) != 2 || fields[0].Label != "本机 Nginx" || fields[0].Value != "未安装" || fields[1].Label != "主配置" || fields[1].Value != m.main {
 		t.Fatalf("unexpected fields: %+v", fields)
+	}
+}
+
+func TestContainerNginxDetectedInInfoPanel(t *testing.T) {
+	bin := t.TempDir()
+	script := "#!/bin/sh\nprintf '%s\\n' 'abc|web|nginx:1.27|nginx -g daemon off;' 'def|app|myapp|node server.js'\n"
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	containers := nginxContainers()
+	if len(containers) != 1 || containers[0].engine != "docker" || containers[0].name != "web" || containers[0].image != "nginx:1.27" {
+		t.Fatalf("unexpected containers: %+v", containers)
+	}
+	fields := menuFields(fixture(t))
+	if len(fields) != 3 || fields[1].Label != "容器内 Nginx" || fields[1].Value != "运行中" || !strings.Contains(fields[1].Detail, "Docker · web · nginx:1.27") {
+		t.Fatalf("unexpected container panel: %+v", fields)
 	}
 }
 

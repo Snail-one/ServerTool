@@ -6,7 +6,71 @@ import (
 	"strings"
 
 	"snail_tool/internal/system"
+	"snail_tool/internal/ui"
 )
+
+type nginxContainer struct {
+	engine string
+	id     string
+	name   string
+	image  string
+}
+
+func engineTitle(engine string) string {
+	switch engine {
+	case "docker":
+		return "Docker"
+	case "podman":
+		return "Podman"
+	default:
+		return engine
+	}
+}
+
+func nginxContainers() []nginxContainer {
+	var containers []nginxContainer
+	for _, engine := range []string{"docker", "podman"} {
+		if !system.CommandExists(engine) {
+			continue
+		}
+		out, err := output(engine, "ps", "--format", "{{.ID}}|{{.Names}}|{{.Image}}|{{.Command}}")
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(out, "\n") {
+			parts := strings.Split(line, "|")
+			if len(parts) < 3 || !domain(parts[0]) {
+				continue
+			}
+			if !strings.Contains(strings.ToLower(strings.Join(parts, " ")), "nginx") {
+				continue
+			}
+			containers = append(containers, nginxContainer{
+				engine: engine,
+				id:     parts[0],
+				name:   parts[1],
+				image:  parts[2],
+			})
+		}
+	}
+	return containers
+}
+
+func containerField(containers []nginxContainer) ui.CardField {
+	field := ui.CardField{Label: "容器内 Nginx", Value: fmt.Sprintf("运行中 %d 个", len(containers))}
+	if len(containers) == 1 {
+		c := containers[0]
+		field.Value = "运行中"
+		field.Detail = fmt.Sprintf("%s · %s · %s", engineTitle(c.engine), c.name, c.image)
+		return field
+	}
+	names := make([]string, 0, len(containers))
+	for _, c := range containers {
+		names = append(names, engineTitle(c.engine)+" "+c.name)
+	}
+	field.Detail = strings.Join(names, "、")
+	return field
+}
 
 func (c console) runtime() (string, string, error) {
 	engines := []string{"docker", "podman"}
