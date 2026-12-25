@@ -4,13 +4,13 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 
-	"snail_tool/internal/nginx/common"
 	"snail_tool/internal/nginx/ssl"
 	"snail_tool/internal/storage"
 )
@@ -19,6 +19,9 @@ import (
 // even if the user declines the subsequent nginx.conf update.
 type deployment struct{ Cert, Key string }
 
+func (m manager) certDir(name string) string {
+	return ssl.Dir(name)
+}
 func (m manager) deploymentFile(name string) string {
 	return filepath.Join(m.certDir(name), "deployment.json")
 }
@@ -55,29 +58,6 @@ func (m manager) validatePaths(d deployment) error {
 		}
 	}
 	return nil
-}
-func (c console) deploymentPrompt(name string) (deployment, error) {
-	prev, e := c.deploymentFor(name)
-	if e != nil {
-		return deployment{}, e
-	}
-	f := common.Form{V: c.v}
-	d := prev
-	d.Cert = f.Ask("证书链部署路径（绝对文件路径）", prev.Cert)
-	if filepath.Dir(d.Cert) != filepath.Dir(prev.Cert) && filepath.Dir(prev.Key) == filepath.Dir(prev.Cert) {
-		d.Key = filepath.Join(filepath.Dir(d.Cert), filepath.Base(prev.Key))
-	}
-	d.Key = f.Ask("私钥部署路径（绝对文件路径）", d.Key)
-	if f.Err != nil {
-		return deployment{}, f.Err
-	}
-	if e = c.validatePaths(d); e != nil {
-		return deployment{}, e
-	}
-	if d != prev {
-		fmt.Println("续签只更新本次指定的路径。旧文件会保留，请同步修改使用旧路径的服务。")
-	}
-	return d, nil
 }
 
 // acme.sh writes to these directories as root, including on later renewals.
@@ -130,4 +110,98 @@ func validatePair(name string, d deployment) error {
 		return err
 	}
 	return leaf.VerifyHostname(strings.Replace(name, "*.", "snail-check.", 1))
+}
+
+// installPair deploys a certificate pair with acme.sh and records the target
+// paths. bindOnly updates the hook binding without executing actions.
+func (m manager) installPair(s site, bindOnly bool) error {
+	d := deployment{s.Cert, s.Key}
+	if !domain(strings.TrimPrefix(s.Name, "*.")) {
+		return fmt.Errorf("域名无效")
+	}
+	if err := m.validatePaths(d); err != nil {
+		return err
+	}
+	if err := prepareTarget(s.Cert, false); err != nil {
+		return err
+	}
+	if err := prepareTarget(s.Key, true); err != nil {
+		return err
+	}
+	record := m.deploymentFile(s.Name)
+	if err := prepareTarget(record, true); err != nil {
+		return err
+	}
+	cert, err := read(s.Cert)
+	if err != nil {
+		return err
+	}
+	key, err := read(s.Key)
+	if err != nil {
+		return err
+	}
+	if cert.Exists || key.Exists {
+		existing := d
+		// Changing only one destination can reuse the other file from the previous pair.
+		if cert.Exists != key.Exists {
+			prev, e := m.deploymentFor(s.Name)
+			if e != nil {
+				return e
+			}
+			if cert.Exists && s.Cert == prev.Cert || key.Exists && s.Key == prev.Key {
+				existing = prev
+			}
+		}
+		if err = validatePair(s.Name, existing); err != nil {
+			return fmt.Errorf("已有文件并非该域名的完整证书和私钥，拒绝覆盖：%w", err)
+		}
+	}
+	actions, exists, err := m.readActions(s.Name)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		if err = m.writeActions(s.Name, actions); err != nil {
+			return err
+		}
+	} else if err = prepareTarget(m.actionPath(s.Name), true); err != nil {
+		return err
+	}
+	// acme.sh also invokes --reloadcmd on initial installation. Defer that
+	// invocation until the new key pair has been verified and recorded.
+	err = ssl.RunAcme([]string{"SNAIL_ACME_BIND_ONLY=1"}, "--install-cert", "-d", s.Name, "--ecc", "--fullchain-file", s.Cert, "--key-file", s.Key, "--reloadcmd", m.hookCommand(s.Name))
+	// A group-writable umask can leave newly created full chains writable
+	// by unrelated users and prevent safe re-deployment.
+	if err == nil && !cert.Exists {
+		err = os.Chmod(s.Cert, 0644)
+	}
+	if err == nil && !key.Exists {
+		err = os.Chmod(s.Key, 0600)
+	}
+	if err == nil {
+		err = validatePair(s.Name, d)
+	}
+	if err != nil {
+		restore := errors.Join(cert.write(), key.write())
+		if bindOnly && !exists {
+			restore = errors.Join(restore, storage.RemoveRegularFile(m.actionPath(s.Name)))
+		}
+		if restore != nil {
+			return fmt.Errorf("acme.sh 部署失败：%w，恢复原文件失败：%w", err, restore)
+		}
+		return fmt.Errorf("acme.sh 部署失败，已恢复原文件：%w", err)
+	}
+	data, err := json.Marshal(d)
+	if err != nil {
+		return err
+	}
+	if err = storage.AtomicWriteFile(record, data, storage.AtomicWriteOptions{Mode: 0600, ForceMode: true}); err != nil {
+		return fmt.Errorf("证书已部署，保存路径记录失败：%w", err)
+	}
+	if !bindOnly {
+		if err = runActions(actions); err != nil {
+			return fmt.Errorf("证书已部署，但执行动作失败，请检查服务并在证书动作菜单重试：%w", err)
+		}
+	}
+	return nil
 }

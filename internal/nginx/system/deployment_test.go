@@ -1,10 +1,8 @@
 package system
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"snail_tool/internal/nginx/ssl"
@@ -12,13 +10,8 @@ import (
 
 func TestDeploymentPaths(t *testing.T) {
 	m := fixture(t)
-	name := example().Name
 	shared := m.root() + "/shared"
-	c := console{manager: m, v: scripted(t, shared+"/tls.crt\n\n")}
-	d, e := c.deploymentPrompt(name)
-	if e != nil || d.Cert != shared+"/tls.crt" || d.Key != shared+"/privkey.pem" {
-		t.Fatal(d, e)
-	}
+	d := deployment{shared + "/tls.crt", shared + "/privkey.pem"}
 	for _, bad := range []string{"relative.pem", shared + "/../x", d.Cert, d.Cert + "/key", m.main, ssl.AcmeHome + "/account.conf", shared + "/bad;file"} {
 		if m.validatePaths(deployment{d.Cert, bad}) == nil {
 			t.Errorf("accepted %q", bad)
@@ -49,32 +42,24 @@ func TestDeploymentPaths(t *testing.T) {
 	}
 }
 
-func TestDeploymentRemovalChecksCustomReferences(t *testing.T) {
+func TestDeploymentRecordRequiresValidPaths(t *testing.T) {
 	m := fixture(t)
 	name := example().Name
-	bin := t.TempDir()
-	t.Setenv("PATH", bin)
-	if err := os.WriteFile(bin+"/nginx", []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+	d := deployment{"/srv/custom/full.pem", "/srv/private/server.key"}
+	if err := os.MkdirAll(m.certDir(name), 0700); err != nil {
 		t.Fatal(err)
 	}
-	d := deployment{"/srv/custom/full.pem", "/srv/private/server.key"}
-	data, e := json.Marshal(d)
-	if e != nil {
-		t.Fatal(e)
+	if err := os.WriteFile(m.deploymentFile(name), []byte(`{"Cert":"/srv/custom/full.pem","Key":"/srv/private/server.key"}`), 0600); err != nil {
+		t.Fatal(err)
 	}
-	if e = os.MkdirAll(m.certDir(name), 0700); e != nil {
-		t.Fatal(e)
+	got, err := m.deploymentFor(name)
+	if err != nil || got != d {
+		t.Fatal(got, err)
 	}
-	if e = os.WriteFile(m.deploymentFile(name), data, 0600); e != nil {
-		t.Fatal(e)
+	if err := os.WriteFile(m.deploymentFile(name), []byte(`{"Cert":"relative","Key":"/srv/private/server.key"}`), 0600); err != nil {
+		t.Fatal(err)
 	}
-	c := console{manager: m, v: scripted(t, "\n\n"+name+"\n")}
-	got, e := c.deploymentPrompt(name)
-	if e != nil || got != d {
-		t.Fatal(got, e)
-	}
-	e = c.removeCert([]file{{Path: "disabled.conf.off", Text: "ssl_certificate_key " + d.Key + ";"}})
-	if e == nil || !strings.Contains(e.Error(), "disabled.conf.off") {
-		t.Fatal(e)
+	if _, err := m.deploymentFor(name); err == nil {
+		t.Fatal("invalid deployment path record accepted")
 	}
 }

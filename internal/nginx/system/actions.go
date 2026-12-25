@@ -74,6 +74,7 @@ func (a certAction) label() string {
 // Keep the editable list and executable hook in one atomic file. The hook
 // continues to work even when the ServerTool binary is updated or removed.
 const actionHeader = "#!/bin/sh\n# ServerTool certificate actions "
+const reloadHook = "nginx -t && ( ! systemctl is-active --quiet nginx || systemctl reload nginx )"
 
 func renderActions(actions []certAction) ([]byte, error) {
 	raw, err := json.Marshal(actions)
