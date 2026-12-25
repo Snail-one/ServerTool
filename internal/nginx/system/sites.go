@@ -16,6 +16,34 @@ import (
 )
 
 func (c console) configure(old file, s site) error {
+	return c.configureMode(old, s, "")
+}
+
+func siteSettingLabel(mode string) string {
+	switch mode {
+	case "name":
+		return "修改规则名称"
+	case "kind":
+		return "修改协议"
+	case "domain":
+		return "修改域名"
+	case "port":
+		return "修改监听端口"
+	case "target":
+		return "修改代理目标"
+	case "static":
+		return "修改类型与网站目录"
+	case "https":
+		return "HTTPS 设置"
+	case "advanced":
+		return "高级参数"
+	case "timeout":
+		return "修改会话超时"
+	}
+	return "站点设置"
+}
+
+func (c console) configureMode(old file, s site, mode string) error {
 	title := "站点配置"
 	if !old.Exists {
 		switch s.Kind {
@@ -26,6 +54,9 @@ func (c console) configure(old file, s site) error {
 		case "tcp", "udp":
 			title = "stream 转发"
 		}
+	}
+	if mode != "" {
+		title = siteSettingLabel(mode)
 	}
 	group := "http"
 	if s.stream() {
@@ -64,10 +95,14 @@ func (c console) configure(old file, s site) error {
 			}
 		}
 	}
+	want := func(name string) bool { return mode == "" || mode == name }
 	useHTTPS := true
-	useAdvanced := false
+	if old.Exists && mode != "" {
+		useHTTPS = s.Cert != ""
+	}
+	useAdvanced := mode == "advanced"
 	selectedPort := 0
-	if old.Exists {
+	if old.Exists && (mode == "" || mode == "port") {
 		if parsed, err := common.InspectSource(old.Text, old.Path, group); err == nil && parsed != nil {
 			seen := map[int]bool{}
 			var ports []int
@@ -115,14 +150,16 @@ func (c console) configure(old file, s site) error {
 
 	var steps []ui.PromptStep
 	if s.stream() {
-		steps = []ui.PromptStep{
-			{Run: func() error {
+		if want("name") {
+			steps = append(steps, ui.PromptStep{Run: func() error {
 				return askStep(func(f *common.Form) error {
 					s.Name = f.Ask("规则名称", s.Name)
 					return nil
 				})
-			}},
-			{Run: func() error {
+			}})
+		}
+		if want("kind") {
+			steps = append(steps, ui.PromptStep{Run: func() error {
 				return askStep(func(f *common.Form) error {
 					s.Kind = f.Ask("协议 tcp / udp", s.Kind)
 					if !s.stream() {
@@ -130,8 +167,10 @@ func (c console) configure(old file, s site) error {
 					}
 					return nil
 				})
-			}},
-			{Run: func() error {
+			}})
+		}
+		if want("port") {
+			steps = append(steps, ui.PromptStep{Run: func() error {
 				return askStep(func(f *common.Form) error {
 					s.Port = f.Number("监听端口", s.Port)
 					if f.Err == nil && !port(s.Port) {
@@ -139,62 +178,68 @@ func (c console) configure(old file, s site) error {
 					}
 					return nil
 				})
-			}},
-			{Run: func() error {
+			}})
+		}
+		if want("target") {
+			steps = append(steps, ui.PromptStep{Run: func() error {
 				return askStep(func(f *common.Form) error {
 					s.Target = f.Ask("目标 host:port", s.Target)
 					return nil
 				})
-			}},
-			{Run: func() error {
+			}})
+		}
+		if want("timeout") {
+			steps = append(steps, ui.PromptStep{Run: func() error {
 				return askStep(func(f *common.Form) error {
 					s.Timeout = f.Number("会话超时（秒）", s.Timeout)
 					return nil
 				})
-			}},
+			}})
 		}
 	} else {
-		steps = append(steps, ui.PromptStep{Run: func() error {
-			common.DomainHintCard()
-			fmt.Println()
-			return askStep(func(f *common.Form) error {
-				previous := s.Name
-				value := strings.ToLower(f.Ask("域名", s.Name))
-				if f.Err != nil {
-					return nil
-				}
-				if !domain(strings.TrimPrefix(value, "*.")) {
-					f.Err = fmt.Errorf("域名无效")
-					return nil
-				}
-				if !old.Exists {
-					name := strings.ReplaceAll(value, "*.", "wildcard-")
-					for _, path := range []string{filepath.Join(c.dir("http"), name+".conf"), filepath.Join(c.dir("http"), name+".conf.off")} {
-						existing, err := read(path)
-						if err != nil {
-							f.Err = err
-							return nil
-						}
-						if existing.Exists {
-							f.Err = fmt.Errorf("站点配置已存在：%s", path)
-							return nil
+		if want("domain") {
+			steps = append(steps, ui.PromptStep{Run: func() error {
+				common.DomainHintCard()
+				fmt.Println()
+				return askStep(func(f *common.Form) error {
+					previous := s.Name
+					value := strings.ToLower(f.Ask("域名", s.Name))
+					if f.Err != nil {
+						return nil
+					}
+					if !domain(strings.TrimPrefix(value, "*.")) {
+						f.Err = fmt.Errorf("域名无效")
+						return nil
+					}
+					if !old.Exists {
+						name := strings.ReplaceAll(value, "*.", "wildcard-")
+						for _, path := range []string{filepath.Join(c.dir("http"), name+".conf"), filepath.Join(c.dir("http"), name+".conf.off")} {
+							existing, err := read(path)
+							if err != nil {
+								f.Err = err
+								return nil
+							}
+							if existing.Exists {
+								f.Err = fmt.Errorf("站点配置已存在：%s", path)
+								return nil
+							}
 						}
 					}
-				}
-				s.Name = value
-				if !old.Exists && !s.stream() && s.Name != previous {
-					s.Cert, s.Key = "", ""
-					if d, _, ok, err := c.matchCertificate(s.Name); err == nil && ok {
-						s.Cert, s.Key = d.Cert, d.Key
-						useHTTPS = true
+					s.Name = value
+					if !old.Exists && !s.stream() && s.Name != previous {
+						s.Cert, s.Key = "", ""
+						if d, _, ok, err := c.matchCertificate(s.Name); err == nil && ok {
+							s.Cert, s.Key = d.Cert, d.Key
+							useHTTPS = true
+						}
 					}
-				}
-				return nil
-			})
-		}})
+					return nil
+				})
+			}})
+		}
 		if s.Kind == "proxy" {
-			steps = append(steps,
-				ui.PromptStep{Run: func() error {
+			if want("target") {
+				steps = append(steps, ui.PromptStep{Run: func() error {
 					fmt.Println()
 					for {
 						common.ProxyTargetHintCard(true, false)
@@ -222,14 +267,15 @@ func (c console) configure(old file, s site) error {
 						return nil
 					}
 				}},
-				ui.PromptStep{Run: func() error {
-					return askStep(func(f *common.Form) error {
-						s.Socket = f.Yes("启用 WebSocket", s.Socket)
-						return nil
-					})
-				}},
-			)
-		} else {
+					ui.PromptStep{Run: func() error {
+						return askStep(func(f *common.Form) error {
+							s.Socket = f.Yes("启用 WebSocket", s.Socket)
+							return nil
+						})
+					}},
+				)
+			}
+		} else if want("static") {
 			steps = append(steps,
 				ui.PromptStep{Run: func() error {
 					return askStep(func(f *common.Form) error {
@@ -263,8 +309,8 @@ func (c console) configure(old file, s site) error {
 				}},
 			)
 		}
-		steps = append(steps,
-			ui.PromptStep{Run: func() error {
+		if want("port") {
+			steps = append(steps, ui.PromptStep{Run: func() error {
 				return askStep(func(f *common.Form) error {
 					s.Port = f.Number("HTTP 端口", s.Port)
 					if f.Err == nil && !port(s.Port) {
@@ -272,169 +318,179 @@ func (c console) configure(old file, s site) error {
 					}
 					return nil
 				})
-			}},
-			ui.PromptStep{Run: func() error {
-				return askStep(func(f *common.Form) error {
-					useHTTPS = f.Yes("使用已有 HTTPS 证书（按域名匹配统一证书库）", useHTTPS)
-					return nil
-				})
-			}},
-			ui.PromptStep{Enabled: func() bool { return useHTTPS }, Run: func() error {
-				if old.Exists && s.Cert != "" && s.Key != "" {
+			}})
+		}
+		if want("https") {
+			steps = append(steps,
+				ui.PromptStep{Run: func() error {
+					return askStep(func(f *common.Form) error {
+						useHTTPS = f.Yes("使用已有 HTTPS 证书（按域名匹配统一证书库）", useHTTPS)
+						return nil
+					})
+				}},
+				ui.PromptStep{Enabled: func() bool { return useHTTPS }, Run: func() error {
+					if old.Exists && s.Cert != "" && s.Key != "" {
+						fmt.Println()
+						ui.PrintInfoCard("使用现有 HTTPS 证书",
+							ui.CardField{Label: "证书链", Value: s.Cert},
+							ui.CardField{Label: "私钥", Value: s.Key},
+						)
+						fmt.Println()
+						return nil
+					}
+					d, matched, ok, err := c.matchCertificate(s.Name)
+					if err != nil {
+						return err
+					}
+					if ok {
+						s.Cert, s.Key = d.Cert, d.Key
+						fmt.Println()
+						ui.PrintInfoCard("已匹配 HTTPS 证书",
+							ui.CardField{Label: "匹配域名", Value: matched},
+							ui.CardField{Label: "证书链", Value: s.Cert},
+							ui.CardField{Label: "私钥", Value: s.Key},
+						)
+						fmt.Println()
+						return nil
+					}
+					f := common.Form{V: c.v}
+					certPath := f.Ask("证书链绝对路径（未匹配到域名证书，可手动指定）", s.Cert)
+					if f.Err != nil {
+						return f.Err
+					}
+					if !pathOK(certPath) || filepath.Dir(certPath) == "/" {
+						return fmt.Errorf("证书链路径无效")
+					}
+					keyPath := f.Ask("私钥绝对路径", s.Key)
+					if f.Err != nil {
+						return f.Err
+					}
+					if !pathOK(keyPath) || filepath.Dir(keyPath) == "/" {
+						return fmt.Errorf("私钥路径无效")
+					}
+					s.Cert, s.Key = certPath, keyPath
 					fmt.Println()
-					ui.PrintInfoCard("使用现有 HTTPS 证书",
+					ui.PrintInfoCard("使用手动 HTTPS 证书",
 						ui.CardField{Label: "证书链", Value: s.Cert},
 						ui.CardField{Label: "私钥", Value: s.Key},
 					)
 					fmt.Println()
 					return nil
-				}
-				d, matched, ok, err := c.matchCertificate(s.Name)
-				if err != nil {
-					return err
-				}
-				if ok {
-					s.Cert, s.Key = d.Cert, d.Key
-					fmt.Println()
-					ui.PrintInfoCard("已匹配 HTTPS 证书",
-						ui.CardField{Label: "匹配域名", Value: matched},
-						ui.CardField{Label: "证书链", Value: s.Cert},
-						ui.CardField{Label: "私钥", Value: s.Key},
-					)
-					fmt.Println()
-					return nil
-				}
-				f := common.Form{V: c.v}
-				certPath := f.Ask("证书链绝对路径（未匹配到域名证书，可手动指定）", s.Cert)
-				if f.Err != nil {
-					return f.Err
-				}
-				if !pathOK(certPath) || filepath.Dir(certPath) == "/" {
-					return fmt.Errorf("证书链路径无效")
-				}
-				keyPath := f.Ask("私钥绝对路径", s.Key)
-				if f.Err != nil {
-					return f.Err
-				}
-				if !pathOK(keyPath) || filepath.Dir(keyPath) == "/" {
-					return fmt.Errorf("私钥路径无效")
-				}
-				s.Cert, s.Key = certPath, keyPath
-				fmt.Println()
-				ui.PrintInfoCard("使用手动 HTTPS 证书",
-					ui.CardField{Label: "证书链", Value: s.Cert},
-					ui.CardField{Label: "私钥", Value: s.Key},
-				)
-				fmt.Println()
-				return nil
-			}},
-			ui.PromptStep{Enabled: func() bool { return useHTTPS }, Run: func() error {
-				return askStep(func(f *common.Form) error {
-					s.TLS = f.Number("HTTPS 端口", s.TLS)
-					if f.Err == nil && !port(s.TLS) {
-						f.Err = fmt.Errorf("HTTPS 端口无效，请输入 1-65535")
-					}
-					return nil
-				})
-			}},
-			ui.PromptStep{Enabled: func() bool { return useHTTPS }, Run: func() error {
-				return askStep(func(f *common.Form) error {
-					s.Redirect = f.Yes("强制跳转 HTTPS", !old.Exists || s.Redirect)
-					if useHTTPS && (s.Cert == "" || s.Key == "") {
-						f.Err = fmt.Errorf("请填写证书和私钥路径")
-					}
-					return nil
-				})
-			}},
-			ui.PromptStep{Run: func() error {
+				}},
+				ui.PromptStep{Enabled: func() bool { return useHTTPS }, Run: func() error {
+					return askStep(func(f *common.Form) error {
+						s.TLS = f.Number("HTTPS 端口", s.TLS)
+						if f.Err == nil && !port(s.TLS) {
+							f.Err = fmt.Errorf("HTTPS 端口无效，请输入 1-65535")
+						}
+						return nil
+					})
+				}},
+				ui.PromptStep{Enabled: func() bool { return useHTTPS }, Run: func() error {
+					return askStep(func(f *common.Form) error {
+						s.Redirect = f.Yes("强制跳转 HTTPS", !old.Exists || s.Redirect)
+						if useHTTPS && (s.Cert == "" || s.Key == "") {
+							f.Err = fmt.Errorf("请填写证书和私钥路径")
+						}
+						return nil
+					})
+				}},
+			)
+		}
+		if mode == "" {
+			steps = append(steps, ui.PromptStep{Run: func() error {
 				return askStep(func(f *common.Form) error {
 					useAdvanced = f.Yes("编辑高级参数", false)
 					return nil
 				})
-			}},
-			ui.PromptStep{Enabled: func() bool { return useAdvanced }, Run: func() error {
-				return askStep(func(f *common.Form) error {
-					if s.Kind == "proxy" && !s.Independent {
-						s.Size, s.Local.Size = common.OverrideNumber(f, "请求体上限 MB，=0 不限", s.Size, 1024, 0, 1000000, s.Local.Size)
-					} else {
-						label := "请求体上限 MB"
-						if s.Kind == "proxy" {
-							label = "请求体上限 MB，=0 不限"
-							s.Local.Size = false
-						}
-						s.Size = f.Number(label, s.Size)
-					}
-					return nil
-				})
-			}},
-			ui.PromptStep{Enabled: func() bool { return useAdvanced }, Run: func() error {
-				return askStep(func(f *common.Form) error {
-					s.Rate = f.Number("限流 次/秒（- 关闭）", s.Rate)
-					return nil
-				})
-			}},
-			ui.PromptStep{Enabled: func() bool { return useAdvanced }, Run: func() error {
-				return askStep(func(f *common.Form) error {
-					s.Allow = f.Ask("允许的 IP / CIDR（逗号分隔，其他来源拒绝）", s.Allow)
-					return nil
-				})
-			}},
-			ui.PromptStep{Enabled: func() bool { return useAdvanced }, Run: func() error {
-				return askStep(func(f *common.Form) error {
-					s.Auth = f.Ask("Basic Auth 的 htpasswd 文件路径", s.Auth)
-					return nil
-				})
-			}},
-			ui.PromptStep{Enabled: func() bool { return useAdvanced && s.Kind == "proxy" }, Run: func() error {
-				return askStep(func(f *common.Form) error {
-					if s.Independent {
-						s.Local.Timeout = false
-						s.Timeout = f.Number("代理读写超时（秒）", s.Timeout)
-						if f.Err == nil && (s.Timeout < 1 || s.Timeout > 86400) {
-							f.Err = fmt.Errorf("代理读写超时无效，请输入 1-86400")
+			}})
+		}
+		if want("advanced") {
+			steps = append(steps,
+				ui.PromptStep{Enabled: func() bool { return useAdvanced }, Run: func() error {
+					return askStep(func(f *common.Form) error {
+						if s.Kind == "proxy" && !s.Independent {
+							s.Size, s.Local.Size = common.OverrideNumber(f, "请求体上限 MB，=0 不限", s.Size, 1024, 0, 1000000, s.Local.Size)
+						} else {
+							label := "请求体上限 MB"
+							if s.Kind == "proxy" {
+								label = "请求体上限 MB，=0 不限"
+								s.Local.Size = false
+							}
+							s.Size = f.Number(label, s.Size)
 						}
 						return nil
-					}
-					s.Timeout, s.Local.Timeout = common.OverrideNumber(f, "代理读写超时（秒）", s.Timeout, 300, 1, 86400, s.Local.Timeout)
-					return nil
-				})
-			}},
-			ui.PromptStep{Enabled: func() bool { return useAdvanced && s.Kind == "proxy" }, Run: func() error {
-				return askStep(func(f *common.Form) error {
-					s.Host = f.Yes("保留请求 Host", s.Host)
-					return nil
-				})
-			}},
-			ui.PromptStep{Enabled: func() bool { return useAdvanced && s.Kind == "proxy" }, Run: func() error {
-				return askStep(func(f *common.Form) error {
-					if s.Independent {
-						s.Local.Buffer = false
-						s.Buffer = f.Yes("响应缓冲", s.Buffer)
+					})
+				}},
+				ui.PromptStep{Enabled: func() bool { return useAdvanced }, Run: func() error {
+					return askStep(func(f *common.Form) error {
+						s.Rate = f.Number("限流 次/秒（- 关闭）", s.Rate)
 						return nil
-					}
-					s.Buffer, s.Local.Buffer = common.OverrideBuffer(f, s.Buffer, s.Local.Buffer)
-					return nil
-				})
-			}},
-			ui.PromptStep{Enabled: func() bool { return useAdvanced && s.Kind == "proxy" }, Run: func() error {
-				return askStep(func(f *common.Form) error {
-					s.Headers = f.Ask("自定义请求头（X-Name=value，逗号分隔）", s.Headers)
-					return nil
-				})
-			}},
-			ui.PromptStep{Enabled: func() bool { return useAdvanced && s.Kind == "proxy" }, Run: func() error {
-				return askStep(func(f *common.Form) error {
-					s.Routes = f.Ask("额外路径（/api/=8080,/img/=9000，保留原 URI）", s.Routes)
-					return nil
-				})
-			}},
-			ui.PromptStep{Enabled: func() bool { return useAdvanced && s.Kind == "proxy" }, Run: func() error {
-				return askStep(func(f *common.Form) error {
-					s.Cache = f.Number("公开响应缓存分钟数（- 关闭，仅适合公开内容）", s.Cache)
-					return nil
-				})
-			}},
-		)
+					})
+				}},
+				ui.PromptStep{Enabled: func() bool { return useAdvanced }, Run: func() error {
+					return askStep(func(f *common.Form) error {
+						s.Allow = f.Ask("允许的 IP / CIDR（逗号分隔，其他来源拒绝）", s.Allow)
+						return nil
+					})
+				}},
+				ui.PromptStep{Enabled: func() bool { return useAdvanced }, Run: func() error {
+					return askStep(func(f *common.Form) error {
+						s.Auth = f.Ask("Basic Auth 的 htpasswd 文件路径", s.Auth)
+						return nil
+					})
+				}},
+				ui.PromptStep{Enabled: func() bool { return useAdvanced && s.Kind == "proxy" }, Run: func() error {
+					return askStep(func(f *common.Form) error {
+						if s.Independent {
+							s.Local.Timeout = false
+							s.Timeout = f.Number("代理读写超时（秒）", s.Timeout)
+							if f.Err == nil && (s.Timeout < 1 || s.Timeout > 86400) {
+								f.Err = fmt.Errorf("代理读写超时无效，请输入 1-86400")
+							}
+							return nil
+						}
+						s.Timeout, s.Local.Timeout = common.OverrideNumber(f, "代理读写超时（秒）", s.Timeout, 300, 1, 86400, s.Local.Timeout)
+						return nil
+					})
+				}},
+				ui.PromptStep{Enabled: func() bool { return useAdvanced && s.Kind == "proxy" }, Run: func() error {
+					return askStep(func(f *common.Form) error {
+						s.Host = f.Yes("保留请求 Host", s.Host)
+						return nil
+					})
+				}},
+				ui.PromptStep{Enabled: func() bool { return useAdvanced && s.Kind == "proxy" }, Run: func() error {
+					return askStep(func(f *common.Form) error {
+						if s.Independent {
+							s.Local.Buffer = false
+							s.Buffer = f.Yes("响应缓冲", s.Buffer)
+							return nil
+						}
+						s.Buffer, s.Local.Buffer = common.OverrideBuffer(f, s.Buffer, s.Local.Buffer)
+						return nil
+					})
+				}},
+				ui.PromptStep{Enabled: func() bool { return useAdvanced && s.Kind == "proxy" }, Run: func() error {
+					return askStep(func(f *common.Form) error {
+						s.Headers = f.Ask("自定义请求头（X-Name=value，逗号分隔）", s.Headers)
+						return nil
+					})
+				}},
+				ui.PromptStep{Enabled: func() bool { return useAdvanced && s.Kind == "proxy" }, Run: func() error {
+					return askStep(func(f *common.Form) error {
+						s.Routes = f.Ask("额外路径（/api/=8080,/img/=9000，保留原 URI）", s.Routes)
+						return nil
+					})
+				}},
+				ui.PromptStep{Enabled: func() bool { return useAdvanced && s.Kind == "proxy" }, Run: func() error {
+					return askStep(func(f *common.Form) error {
+						s.Cache = f.Number("公开响应缓存分钟数（- 关闭，仅适合公开内容）", s.Cache)
+						return nil
+					})
+				}},
+			)
+		}
 	}
 	if err := common.RunSteps(steps...); err != nil {
 		return err
@@ -673,6 +729,65 @@ func (c console) pickAddConfig(fallback fallbackState) (string, error) {
 	return "proxy-independent", nil
 }
 
+func (c console) siteSettings(x file) error {
+	for !c.v.InputEnded() {
+		current, err := read(x.Path)
+		if err != nil {
+			return err
+		}
+		if !current.Exists {
+			return ui.ErrReturnToMenu
+		}
+		s, ok := decode(current.Text)
+		if !ok {
+			return ui.ErrReturnToMenu
+		}
+		c.page(filepath.Base(current.Path), "站点设置")
+		ui.PrintInfoCard("站点设置",
+			ui.CardField{Label: "站点", Value: s.Name},
+			ui.CardField{Label: "类型", Value: siteKinds[s.Kind]},
+			ui.CardField{Label: "配置文件", Value: current.Path},
+		)
+		fmt.Println()
+		ui.MenuSection("站点设置")
+		var modes, labels, hints []string
+		add := func(mode, label, hint string) {
+			modes = append(modes, mode)
+			labels = append(labels, label)
+			hints = append(hints, hint)
+		}
+		if s.stream() {
+			add("name", "规则名称", "修改 stream 规则名称")
+			add("kind", "协议", "修改协议 TCP / UDP")
+			add("port", "监听端口", "修改监听端口")
+			add("target", "目标", "修改目标 host:port")
+			add("timeout", "会话超时", "修改会话超时")
+		} else {
+			add("domain", "域名", "修改站点域名")
+			add("port", "监听端口", "修改 HTTP 监听端口")
+			if s.Kind == "proxy" {
+				add("target", "代理目标", "修改代理目标与 WebSocket")
+			} else {
+				add("static", "类型与网站目录", "修改静态类型和网站目录")
+			}
+			add("https", "HTTPS 设置", "启用或关闭 HTTPS、证书、HTTPS 端口与跳转")
+			add("advanced", "高级参数", "请求体大小、限流、访问控制、超时、缓冲、请求头与路径")
+		}
+		for i := range modes {
+			ui.MenuOptionHint(strconv.Itoa(i+1), labels[i], hints[i])
+		}
+		ui.MenuExit("0/q", "返回")
+		index, err := c.choose(len(modes))
+		if err != nil {
+			return err
+		}
+		ui.RunAction(c.v, "修改站点设置失败", func() error {
+			return c.configureMode(current, s, modes[index])
+		})
+	}
+	return ui.ErrReturnToMenu
+}
+
 func (c console) siteDetail(x file) error {
 	for !c.v.InputEnded() {
 		c.page(filepath.Base(x.Path))
@@ -723,7 +838,7 @@ func (c console) siteDetail(x file) error {
 		}
 		ui.MenuSection("查看与修改")
 		ui.MenuOptionHint("1", "查看完整配置", "显示配置文件原文")
-		ui.MenuOptionHint("2", "站点设置", "修改域名、端口、代理目标、HTTPS 与高级参数")
+		ui.MenuOptionHint("2", "站点设置", "分项修改域名、端口、代理目标、HTTPS 与高级参数")
 		ui.MenuOptionHint("3", "手动编辑", "使用编辑器直接修改原文")
 		fmt.Println()
 		ui.MenuSection("启停与历史")
@@ -810,7 +925,7 @@ func (c console) siteDetail(x file) error {
 				})
 				continue
 			}
-			ui.RunAction(c.v, "修改站点失败", func() error { return c.configure(x, s) })
+			ui.RunAction(c.v, "修改站点设置失败", func() error { return c.siteSettings(x) })
 			if updated, err := read(x.Path); err == nil {
 				x = updated
 			}

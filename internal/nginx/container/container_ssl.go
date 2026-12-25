@@ -459,7 +459,7 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 		ui.MenuSection("查看与修改")
 		ui.MenuOptionHint("1", "查看完整配置", "显示配置文件原文")
 		if ok {
-			ui.MenuOptionHint("2", "站点设置", "修改域名、代理目标、证书与高级参数")
+			ui.MenuOptionHint("2", "站点设置", "分项修改域名、代理目标、证书与高级参数")
 		}
 		ui.MenuOptionHint("3", "手动编辑", "使用编辑器直接修改原文")
 		fmt.Println()
@@ -470,7 +470,6 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 		ui.MenuSection("快捷操作")
 		ui.MenuShortcutHint("d", "删除配置", "删除站点配置，保留网站文件和证书")
 		if ok && site.Target != "" {
-			ui.MenuShortcutHint("p", "站点独立参数", "上传限制、代理超时、响应缓冲")
 			layoutLabel := "改为独立配置"
 			if site.Independent {
 				layoutLabel = "改为共享配置"
@@ -493,7 +492,7 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 			}
 			choice := strings.ToLower(strings.TrimSpace(raw))
 			switch choice {
-			case "d", "p", "a", "r":
+			case "d", "a", "r":
 				shortcut = choice
 			default:
 				n, convErr := strconv.Atoi(choice)
@@ -516,14 +515,15 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 				continue
 			}
 			if disabled {
-				ui.RunAction(c.v, "编辑容器 HTTPS 配置失败", func() error {
+				ui.RunAction(c.v, "修改站点设置失败", func() error {
 					return fmt.Errorf("站点已停用，请先切换为启用")
 				})
 				continue
 			}
-			ui.RunAction(c.v, "编辑容器 HTTPS 配置失败", func() error {
-				return c.child(site.Domain).configureContainerHTTPSFor(container, site)
+			ui.RunAction(c.v, "修改站点设置失败", func() error {
+				return c.containerSiteSettings(container, confPath)
 			})
+			continue
 		case number == 3:
 			edited, err := common.EditDraft(confPath, text)
 			if err != nil {
@@ -579,14 +579,6 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 			if removed {
 				return ui.ErrReturnToMenu
 			}
-		case shortcut == "p":
-			if !ok || site.Target == "" {
-				ui.InvalidChoice()
-				continue
-			}
-			ui.RunAction(c.v, "设置站点独立参数失败", func() error {
-				return c.child(site.Domain).overrideProxy(container, site, confPath)
-			})
 		case shortcut == "a":
 			if !ok || site.Target == "" {
 				ui.InvalidChoice()
@@ -608,6 +600,231 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 		}
 	}
 	return ui.ErrReturnToMenu
+}
+
+func (c console) containerSiteSettings(container nginxContainer, confPath string) error {
+	for !c.v.InputEnded() {
+		data, exists, err := storage.ReadRegularFile(confPath)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return ui.ErrReturnToMenu
+		}
+		text := string(data)
+		site, ok := decodeContainerSite(text)
+		if !ok {
+			return ui.ErrReturnToMenu
+		}
+		c.page(filepath.Base(confPath), "站点设置")
+		target := "静态首页"
+		if site.Target != "" {
+			target = "代理 " + common.ProxyTarget(site.Target)
+		}
+		ui.PrintInfoCard("站点设置",
+			ui.CardField{Label: "域名", Value: site.Domain},
+			ui.CardField{Label: "目标", Value: target},
+			ui.CardField{Label: "证书", Value: ssl.CertPath(site.certificateName())},
+			ui.CardField{Label: "配置文件", Value: confPath},
+		)
+		fmt.Println()
+		ui.MenuSection("站点设置")
+		var modes, labels, hints []string
+		add := func(mode, label, hint string) {
+			modes = append(modes, mode)
+			labels = append(labels, label)
+			hints = append(hints, hint)
+		}
+		add("domain", "域名", "修改站点域名")
+		if site.Target != "" {
+			add("target", "代理目标", "修改反向代理目标与 WebSocket")
+		}
+		add("https", "HTTPS 设置", "选择统一证书库中的证书")
+		if site.Target != "" {
+			add("advanced", "高级参数", "请求体上限、代理超时、响应缓冲")
+		}
+		for i := range modes {
+			ui.MenuOptionHint(strconv.Itoa(i+1), labels[i], hints[i])
+		}
+		ui.MenuExit("0/q", "返回")
+		index, err := c.choose(len(modes))
+		if err != nil {
+			return err
+		}
+		switch modes[index] {
+		case "domain":
+			changed := false
+			ui.RunAction(c.v, "修改域名失败", func() error {
+				var err error
+				changed, err = c.editContainerSiteDomain(container, confPath, site, text)
+				return err
+			})
+			if changed {
+				return ui.ErrReturnToMenu
+			}
+		case "target":
+			ui.RunAction(c.v, "修改代理目标失败", func() error {
+				return c.configureContainerHTTPSFor(container, site)
+			})
+		case "https":
+			ui.RunAction(c.v, "修改 HTTPS 设置失败", func() error {
+				_, err := c.editContainerSiteCertificate(container, confPath, site, text)
+				return err
+			})
+		case "advanced":
+			ui.RunAction(c.v, "设置站点独立参数失败", func() error {
+				return c.child(site.Domain).overrideProxy(container, site, confPath)
+			})
+		}
+	}
+	return ui.ErrReturnToMenu
+}
+
+func containerSiteCertName(domainName, preferred string) (string, error) {
+	candidates := []string{}
+	seen := map[string]bool{}
+	add := func(name string) {
+		name = strings.ToLower(strings.TrimSpace(name))
+		if name == "" || seen[name] {
+			return
+		}
+		seen[name] = true
+		candidates = append(candidates, name)
+	}
+	add(preferred)
+	add(domainName)
+	if !strings.HasPrefix(domainName, "*.") {
+		if index := strings.IndexByte(domainName, '.'); index > 0 {
+			add("*." + domainName[index+1:])
+		}
+	}
+	for _, name := range candidates {
+		if !ssl.Has(name) {
+			continue
+		}
+		cert, _, err := storage.ReadRegularFile(ssl.CertPath(name))
+		if err != nil {
+			return "", err
+		}
+		key, _, err := storage.ReadRegularFile(ssl.KeyPath(name))
+		if err != nil {
+			return "", err
+		}
+		if common.ValidateCertData(domainName, cert, key) == nil {
+			if name == domainName {
+				return "", nil
+			}
+			return name, nil
+		}
+	}
+	return "", fmt.Errorf("请先在统一证书库中申请或导入可用于 %s 的证书", domainName)
+}
+
+func (c console) editContainerSiteDomain(container nginxContainer, confPath string, site containerSite, text string) (bool, error) {
+	c.page(filepath.Base(confPath), "站点设置", "修改域名")
+	f := common.Form{V: c.v}
+	value := strings.ToLower(strings.TrimSpace(f.Ask("域名", site.Domain)))
+	if f.Err != nil {
+		return false, f.Err
+	}
+	if !common.Domain(strings.TrimPrefix(value, "*.")) {
+		return false, fmt.Errorf("域名无效")
+	}
+	if value == site.Domain {
+		return false, nil
+	}
+	certName, err := containerSiteCertName(value, site.certificateName())
+	if err != nil {
+		return false, err
+	}
+	next := site
+	next.Domain = value
+	if certName == value {
+		next.CertDomain = ""
+	} else {
+		next.CertDomain = certName
+	}
+	newPath := containerConfPath(value)
+	if newPath != confPath {
+		for _, path := range []string{newPath, newPath + ".off"} {
+			if _, err := os.Lstat(path); err == nil {
+				return false, fmt.Errorf("目标站点配置已存在：%s", path)
+			} else if !os.IsNotExist(err) {
+				return false, err
+			}
+		}
+	}
+	nextText, err := next.render()
+	if err != nil {
+		return false, err
+	}
+	if newPath == confPath {
+		change := configChange{path: confPath, before: text, exists: true, after: nextText}
+		if err := c.confirmConfigs(container, []configChange{change}); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+	changes := []configChange{
+		{path: confPath, before: text, exists: true, after: "", remove: true},
+		{path: newPath, before: "", exists: false, after: nextText},
+	}
+	if err := c.confirmConfigs(container, changes); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (c console) editContainerSiteCertificate(container nginxContainer, confPath string, site containerSite, text string) (bool, error) {
+	current := site.certificateName()
+	c.page(filepath.Base(confPath), "站点设置", "HTTPS 设置")
+	ui.PrintInfoCard("HTTPS 设置",
+		ui.CardField{Label: "域名", Value: site.Domain},
+		ui.CardField{Label: "当前证书域名", Value: current},
+		ui.CardField{Label: "证书", Value: ssl.CertPath(current)},
+		ui.CardField{Label: "有效期", Value: common.Expiry(ssl.CertPath(current))},
+	)
+	fmt.Println()
+	f := common.Form{V: c.v}
+	certName := strings.ToLower(strings.TrimSpace(f.Ask("证书库中的证书域名（如 example.com 或 *.example.com）", current)))
+	if f.Err != nil {
+		return false, f.Err
+	}
+	if !common.Domain(strings.TrimPrefix(certName, "*.")) {
+		return false, fmt.Errorf("证书域名无效")
+	}
+	if !ssl.Has(certName) {
+		return false, fmt.Errorf("统一证书库中不存在该证书：%s", certName)
+	}
+	cert, _, err := storage.ReadRegularFile(ssl.CertPath(certName))
+	if err != nil {
+		return false, err
+	}
+	key, _, err := storage.ReadRegularFile(ssl.KeyPath(certName))
+	if err != nil {
+		return false, err
+	}
+	if err := common.ValidateCertData(site.Domain, cert, key); err != nil {
+		return false, fmt.Errorf("证书无法用于 %s：%w", site.Domain, err)
+	}
+	next := site
+	if certName == site.Domain {
+		next.CertDomain = ""
+	} else {
+		next.CertDomain = certName
+	}
+	if next.CertDomain == site.CertDomain {
+		return false, nil
+	}
+	nextText, err := next.render()
+	if err != nil {
+		return false, err
+	}
+	change := configChange{path: confPath, before: text, exists: true, after: nextText}
+	if err := c.confirmConfigs(container, []configChange{change}); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func outputName(ok bool, site containerSite, confPath string) string {
