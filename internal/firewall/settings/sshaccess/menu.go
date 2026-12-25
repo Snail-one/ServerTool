@@ -17,12 +17,12 @@ func Choose(view *ui.UI, ports string, public, private sshScopeStatus) (string, 
 		ui.CardField{Label: "不影响", Value: "其他业务端口、转发规则、来源放行，以及 SSH 服务本身"},
 	)
 	ui.MenuSection("公网访问")
-	ui.MenuOptionStatus("1", "开放公网 SSH", ui.CurrentBadge(public == ScopeOpen, true))
-	ui.MenuOptionStatus("2", "关闭公网 SSH", ui.CurrentBadge(public == ScopeClosed, false))
+	ui.MenuOptionStatusHint("1", "开放公网 SSH", ui.CurrentBadge(public == ScopeOpen, true), "所有公网来源可访问 SSH 端口")
+	ui.MenuOptionStatusHint("2", "关闭公网 SSH", ui.CurrentBadge(public == ScopeClosed, false), "仅局域网来源可访问 SSH 端口")
 	fmt.Println()
 	ui.MenuSection("局域网访问")
-	ui.MenuOptionStatus("3", "开放局域网 SSH", ui.CurrentBadge(private == ScopeOpen, true))
-	ui.MenuOptionStatus("4", "关闭局域网 SSH", ui.CurrentBadge(private == ScopeClosed, false))
+	ui.MenuOptionStatusHint("3", "开放局域网 SSH", ui.CurrentBadge(private == ScopeOpen, true), "内网 IP / 网段可访问 SSH 端口")
+	ui.MenuOptionStatusHint("4", "关闭局域网 SSH", ui.CurrentBadge(private == ScopeClosed, false), "停止放行局域网 SSH 访问")
 	ui.MenuExit("0/q", "返回常用功能设置")
 	return ui.AskChoice(view, "请选择", "", map[string]string{
 		"1": "public-on", "2": "public-off", "3": "private-on", "4": "private-off",

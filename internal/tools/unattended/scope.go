@@ -293,12 +293,12 @@ func (service manager) scopeMenu(view *ui.UI) error {
 				return ui.SoftwareBadge(value, strings.HasPrefix(value, "开启"))
 			}
 			ui.MenuSection("系统更新")
-			ui.MenuOptionStatus("1", scopeOptions["1"].label, badge(labels["1"]))
-			ui.MenuOptionStatus("2", scopeOptions["2"].label, badge(labels["2"]))
+			ui.MenuOptionStatusHint("1", scopeOptions["1"].label, badge(labels["1"]), "仅安装 Debian 安全仓库的更新")
+			ui.MenuOptionStatusHint("2", scopeOptions["2"].label, badge(labels["2"]), "安装普通仓库的安全与功能更新")
 			ui.MenuOptionStatusHint("3", scopeOptions["3"].label, badge(labels["3"]), "从已允许的来源选择内核更新")
 			fmt.Println()
 			ui.MenuSection("附加选项")
-			ui.MenuOptionStatus("4", "旧内核清理", badge(cleanup.Value))
+			ui.MenuOptionStatusHint("4", "旧内核清理", badge(cleanup.Value), "自动移除不再使用的内核包")
 			ui.MenuOptionStatusHint("5", scopeOptions["5"].label, badge(labels["5"]), "包含已配置的 Docker 官方稳定仓库")
 			ui.MenuOptionStatusHint("6", scopeOptions["6"].label, badge(labels["6"]), "检查 Debian 稳定版是否有新大版本")
 			if scope.Managed {

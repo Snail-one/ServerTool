@@ -124,8 +124,8 @@ func (a *App) runApplicationServices(menuStatus *status.Status) error {
 		ui.StartPage("应用服务")
 		runtimeConfigured := strings.TrimSpace(menuStatus.Runtime) != "" && menuStatus.Runtime != "未安装"
 		ui.MenuSection("选择管理对象")
-		ui.MenuOptionStatus("1", "容器管理", ui.SoftwareBadge(defaultStatus(menuStatus.Runtime, "未安装"), runtimeConfigured))
-		ui.MenuOptionStatus("2", "Nginx", nginx.Badge())
+		ui.MenuOptionStatusHint("1", "容器管理", ui.SoftwareBadge(defaultStatus(menuStatus.Runtime, "未安装"), runtimeConfigured), "管理容器、Compose 与运行时配置")
+		ui.MenuOptionStatusHint("2", "Nginx", nginx.Badge(), "管理站点、证书、日志与 stream 转发")
 		ui.MenuExit("0/q", "返回")
 		if invalidChoice {
 			ui.InvalidChoice()
@@ -182,14 +182,14 @@ func currentStatus(report *startup.Report) status.Status {
 func showMenu(status status.Status) {
 	ui.HomeTitle(version.Version)
 	ui.MenuSection("安全防护")
-	ui.MenuOption("1", "防火墙管理")
-	ui.MenuOptionStatus("2", "SSH 管理", ui.ConfiguredBadge(status.SSH))
+	ui.MenuOptionHint("1", "防火墙管理", "nftables 规则、端口映射与转发")
+	ui.MenuOptionStatusHint("2", "SSH 管理", ui.ConfiguredBadge(status.SSH), "公钥、登录策略与安全配置")
 	fmt.Println()
 	ui.MenuSection("系统管理")
-	ui.MenuOptionStatus("3", "应用服务", applicationServicesBadge(status))
-	ui.MenuOption("4", "配置管理")
-	ui.MenuOption("5", "系统工具")
-	ui.MenuOption("6", "网络管理")
+	ui.MenuOptionStatusHint("3", "应用服务", applicationServicesBadge(status), "容器管理与 Nginx")
+	ui.MenuOptionHint("4", "配置管理", "Bash、Vim、tmux 与代理配置")
+	ui.MenuOptionHint("5", "系统工具", "命令行工具、更新、Swap、UPS")
+	ui.MenuOptionHint("6", "网络管理", "WireGuard 接口与对端")
 	fmt.Println()
 	ui.MenuSection("开发工具")
 	goVersion := strings.TrimSpace(status.GoVersion)
@@ -198,9 +198,9 @@ func showMenu(status status.Status) {
 	if goInstalled {
 		goStatus = "已安装 " + goVersion
 	}
-	ui.MenuOptionStatus("7", "开发环境", ui.SoftwareBadge(goStatus, goInstalled))
+	ui.MenuOptionStatusHint("7", "开发环境", ui.SoftwareBadge(goStatus, goInstalled), "安装、切换与修复 Go 版本")
 	fmt.Println()
-	ui.MenuShortcutHint("c", "清理配置", "")
+	ui.MenuShortcutHint("c", "清理配置", "清理模块配置、备份与临时文件")
 	ui.MenuExit("0/q", "退出（Ctrl+C）")
 }
 

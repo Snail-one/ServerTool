@@ -69,7 +69,7 @@ func (inventory *Inventory) Run(view *ui.UI) error {
 		fmt.Println()
 		ui.MenuSection("快捷操作")
 		ui.MenuOptionHint("a", "安装全部缺失工具", "使用系统包管理器")
-		ui.MenuOption("r", "刷新安装状态")
+		ui.MenuOptionHint("r", "刷新安装状态", "重新检测工具是否已安装")
 		ui.MenuExit("0/q", "返回")
 
 		choice, err := view.Ask("请选择：")

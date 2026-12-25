@@ -40,7 +40,7 @@ func (service Service) Run(view *ui.UI) error {
 		ui.MenuSection("映射列表")
 		printEntries(mappings)
 		ui.MenuSection("快捷操作")
-		ui.MenuShortcutHint("n", "新建端口映射", "")
+		ui.MenuShortcutHint("n", "新建端口映射", "添加一条端口映射规则")
 		ui.MenuExit("0/q", "返回防火墙管理")
 		prompt := "请选择："
 		if len(mappings) > 0 {
@@ -152,10 +152,10 @@ func (service Service) runDetails(view *ui.UI, version configuration.Version, ma
 			toggle = "启用"
 		}
 		ui.MenuSection("映射操作")
-		ui.MenuOption("1", "编辑映射")
-		ui.MenuOptionStatus("2", toggle+"映射", ui.SoftwareBadge(mapping.statusLabel(), !mapping.disabled))
-		ui.MenuOptionStatus("3", "SNAT 设置", mapping.snatBadge())
-		ui.MenuOption("4", "删除映射")
+		ui.MenuOptionHint("1", "编辑映射", "修改端点、协议、网卡和来源")
+		ui.MenuOptionStatusHint("2", toggle+"映射", ui.SoftwareBadge(mapping.statusLabel(), !mapping.disabled), "切换映射启用或停用")
+		ui.MenuOptionStatusHint("3", "SNAT 设置", mapping.snatBadge(), "配置出站源地址转换")
+		ui.MenuOptionHint("4", "删除映射", "移除该端口映射规则")
 		ui.MenuExit("0/q", "返回映射列表")
 		action, err := ui.AskChoice(view, "请选择", "", map[string]string{"1": "编辑", "2": toggle, "3": "SNAT", "4": "删除"})
 		if err != nil {

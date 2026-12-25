@@ -489,9 +489,21 @@ func (c console) siteDetail(x file) error {
 		fmt.Println()
 		options := []string{"查看完整配置", "表单修改 / HTTPS / 高级设置", "手动编辑", "切换启停", "查看历史并恢复", "删除配置（保留网站文件和证书）", "查看访问日志"}
 		action, e := c.pickGroups([]menuGroup{
-			{title: "查看与修改", items: options[:3]},
-			{title: "启停与历史", items: options[3:5]},
-			{title: "删除与日志", items: options[5:]},
+			{
+				title: "查看与修改",
+				items: options[:3],
+				hints: []string{"显示配置文件原文", "使用表单修改站点参数", "使用编辑器直接修改原文"},
+			},
+			{
+				title: "启停与历史",
+				items: options[3:5],
+				hints: []string{"切换站点启用或停用", "查看并恢复该配置的历史备份"},
+			},
+			{
+				title: "删除与日志",
+				items: options[5:],
+				hints: []string{"删除站点配置，保留网站文件和证书", "实时跟踪该站点访问日志"},
+			},
 		})
 		if e != nil {
 			return e
@@ -633,9 +645,14 @@ func (c console) existing() error {
 		labels = append(labels, "手动输入配置目录内路径")
 		var groups []menuGroup
 		if len(labels) > 1 {
-			groups = append(groups, menuGroup{title: "已发现配置", items: labels[:len(labels)-1]})
+			discovered := labels[:len(labels)-1]
+			hints := make([]string, len(discovered))
+			for index := range hints {
+				hints[index] = "查看或导入此配置"
+			}
+			groups = append(groups, menuGroup{title: "已发现配置", items: discovered, hints: hints})
 		}
-		groups = append(groups, menuGroup{title: "手动输入", items: labels[len(labels)-1:]})
+		groups = append(groups, menuGroup{title: "手动输入", items: labels[len(labels)-1:], hints: []string{"填写 Nginx 配置目录内的绝对路径"}})
 		i, e := c.pickGroups(groups)
 		if e != nil {
 			return e
@@ -678,8 +695,16 @@ func (c console) existing() error {
 			)
 			fmt.Println()
 			a, e := detail.pickGroups([]menuGroup{
-				{title: "查看与编辑", items: []string{"查看", "编辑原文件", "历史恢复"}},
-				{title: "导入", items: []string{"导入独立 HTTP 站点（原文件保留占位注释）"}},
+				{
+					title: "查看与编辑",
+					items: []string{"查看", "编辑原文件", "历史恢复"},
+					hints: []string{"显示该配置原文", "直接编辑外部配置文件", "查看并恢复该文件的历史备份"},
+				},
+				{
+					title: "导入",
+					items: []string{"导入独立 HTTP 站点（原文件保留占位注释）"},
+					hints: []string{"迁移到托管目录，原文件改为占位注释"},
+				},
 			})
 			if e != nil {
 				break

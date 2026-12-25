@@ -36,15 +36,15 @@ func Run(view *ui.UI) error {
 		ui.PrintInfoCard("Go 环境状态", goStatusFields(active, len(installed), officialMigrationDetected())...)
 		fmt.Println()
 		ui.MenuSection("版本管理")
-		ui.MenuOption("1", "安装 Go")
-		ui.MenuOption("2", "更新到最新稳定版")
-		ui.MenuOption("3", "切换当前版本")
+		ui.MenuOptionHint("1", "安装 Go", "从官方稳定版本列表选择安装")
+		ui.MenuOptionHint("2", "更新到最新稳定版", "安装当前架构最新稳定版本")
+		ui.MenuOptionHint("3", "切换当前版本", "切换 current 软链接到已安装版本")
 		fmt.Println()
 		ui.MenuSection("环境与维护")
 		ui.MenuOptionHint("4", "创建 Go 命令软链接", "/usr/local/bin")
-		ui.MenuOption("5", "卸载 Go 版本")
+		ui.MenuOptionHint("5", "卸载 Go 版本", "删除已安装版本并可清理 PATH")
 		ui.MenuOptionHint("6", "修复当前 Go", "重新安装并修复 PATH")
-		ui.MenuOption("7", "清理 Go 安装残留")
+		ui.MenuOptionHint("7", "清理 Go 安装残留", "清理未完成的安装文件与残留目录")
 		ui.MenuExit("0/q", "返回")
 
 		choice, err := view.Ask("请选择：")
@@ -172,17 +172,17 @@ func selectRelease(view *ui.UI, releases []release, arch string) (release, error
 		fmt.Println(ui.PrimaryBoldText(fmt.Sprintf("可安装的 Go 稳定版本（linux/%s，第 %d/%d 页，共 %d 个）：", arch, page+1, pageCount, len(releases))))
 		ui.MenuSection("版本列表")
 		for i, item := range releases[start:end] {
-			ui.MenuOption(strconv.Itoa(i+1), item.Version)
+			ui.MenuOptionHint(strconv.Itoa(i+1), item.Version, "选择并安装此版本")
 		}
 		if page+1 < pageCount || page > 0 {
 			fmt.Println()
 			ui.MenuSection("翻页")
 		}
 		if page+1 < pageCount {
-			ui.MenuOption("n", "下一页")
+			ui.MenuOptionHint("n", "下一页", "查看下一页版本")
 		}
 		if page > 0 {
-			ui.MenuOption("p", "上一页")
+			ui.MenuOptionHint("p", "上一页", "返回上一页版本")
 		}
 		ui.MenuExit("0/q", "返回")
 

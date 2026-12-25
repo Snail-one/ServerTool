@@ -140,8 +140,8 @@ func configureAuthorizedKey(view *ui.UI, path, content string, entries []authori
 			)
 			fmt.Println()
 			ui.MenuSection("快捷操作")
-			ui.MenuShortcutHint("r", "替换公钥", "")
-			ui.MenuShortcutHint("d", "删除公钥", "")
+			ui.MenuShortcutHint("r", "替换公钥", "用新公钥替换当前公钥")
+			ui.MenuShortcutHint("d", "删除公钥", "从 authorized_keys 删除当前公钥")
 			ui.MenuExit("0/q", "返回公钥列表")
 		}
 

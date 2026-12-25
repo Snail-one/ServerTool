@@ -66,8 +66,11 @@ func (c console) actionMenu(sites []file) error {
 			}
 		}
 		fmt.Println("  请选择签发时的主域名，未部署的站点可预先设置")
-		ui.MenuSection("证书域名")
-		i, err := c.pick(names)
+		hints := make([]string, len(names))
+		for i := range hints {
+			hints[i] = "配置该域名的证书动作"
+		}
+		i, err := c.pickGroups([]menuGroup{{title: "证书域名", items: names, hints: hints}})
 		if err != nil {
 			return err
 		}
@@ -93,10 +96,10 @@ func (c console) editActions(name string) error {
 		showActions(name, draft)
 		fmt.Println()
 		ui.MenuSection("动作操作")
-		ui.MenuOption("a", "添加动作")
-		ui.MenuOption("d", "删除动作（可多选）")
-		ui.MenuOption("t", "实际测试当前列表")
-		ui.MenuOption("s", "保存")
+		ui.MenuOptionHint("a", "添加动作", "选择重载服务、重启容器或执行命令")
+		ui.MenuOptionHint("d", "删除动作（可多选）", "从列表中选择要移除的动作")
+		ui.MenuOptionHint("t", "实际测试当前列表", "立即以 root 执行当前动作列表")
+		ui.MenuOptionHint("s", "保存", "保存动作并在部署或续签后执行")
 		ui.MenuExit("0/q", "放弃修改并返回")
 		choice, err := c.v.Ask("请选择：")
 		if err != nil {
@@ -217,9 +220,21 @@ func (c console) addActions() ([]certAction, error) {
 	labels := []string{"检查并重载宿主机 Nginx", "重启 Docker 容器", "重启 Podman 容器", "重载 systemd 服务", "重启 systemd 服务", "执行自定义脚本", "执行自定义命令", "重载 Docker 容器内 Nginx", "重载 Podman 容器内 Nginx"}
 	c.child("添加动作").page()
 	i, e := c.pickGroups([]menuGroup{
-		{title: "服务与容器", items: labels[:5]},
-		{title: "自定义", items: labels[5:7]},
-		{title: "容器内 Nginx", items: labels[7:]},
+		{
+			title: "服务与容器",
+			items: labels[:5],
+			hints: []string{"校验后重载宿主机 nginx 服务", "重启指定 Docker 容器", "重启指定 Podman 容器", "重载指定 systemd 服务", "重启指定 systemd 服务"},
+		},
+		{
+			title: "自定义",
+			items: labels[5:7],
+			hints: []string{"执行指定的可执行脚本", "以 root 执行单行 shell 命令"},
+		},
+		{
+			title: "容器内 Nginx",
+			items: labels[7:],
+			hints: []string{"在指定 Docker 容器内重载 Nginx", "在指定 Podman 容器内重载 Nginx"},
+		},
 	})
 	if e != nil {
 		return nil, e
@@ -271,7 +286,7 @@ func (c console) addActions() ([]certAction, error) {
 	c.child("添加动作", "选择目标").page()
 	ui.MenuSection("选择目标")
 	for i, target := range targets {
-		ui.MenuOption(strconv.Itoa(i+1), target)
+		ui.MenuOptionHint(strconv.Itoa(i+1), target, "选择此目标")
 	}
 	indices, e := c.actionIndices(len(targets))
 	if e != nil {

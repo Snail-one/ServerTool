@@ -41,8 +41,8 @@ func uninstallFromManagement(v *ui.UI) error {
 		hasContainers := running || nginxcontainer.AnyUninstallable()
 		ui.StartPage("Nginx", "卸载 Nginx")
 		ui.MenuSection("选择卸载对象")
-		ui.MenuOptionStatus("1", "系统 Nginx", systemBadge)
-		ui.MenuOptionStatus("2", "容器 Nginx", containerBadge)
+		ui.MenuOptionStatusHint("1", "系统 Nginx", systemBadge, "卸载系统 nginx 软件包，保留配置")
+		ui.MenuOptionStatusHint("2", "容器 Nginx", containerBadge, "停止并删除容器 Nginx")
 		ui.MenuExit("0/q", "返回")
 		choice, err := common.Choose(v, 2)
 		if err != nil {
@@ -89,17 +89,17 @@ func Run(v *ui.UI) error {
 		fmt.Println()
 		certs, _ := ssl.List()
 		ui.MenuSection("管理方式")
-		ui.MenuOptionStatus("1", "系统 Nginx", systemBadge)
-		ui.MenuOptionStatus("2", "容器 Nginx", containerBadge)
+		ui.MenuOptionStatusHint("1", "系统 Nginx", systemBadge, "管理站点、服务、全局配置与 stream")
+		ui.MenuOptionStatusHint("2", "容器 Nginx", containerBadge, "管理容器内 Nginx 与 HTTPS 站点")
 		fmt.Println()
 		ui.MenuSection("证书管理")
-		ui.MenuOptionStatus("3", "SSL 证书管理", ui.SoftwareBadge(fmt.Sprintf("%d 张", len(certs)), len(certs) > 0))
+		ui.MenuOptionStatusHint("3", "SSL 证书管理", ui.SoftwareBadge(fmt.Sprintf("%d 张", len(certs)), len(certs) > 0), "统一证书库、申请与自动续签")
 		total := 3
 		if installed || hasContainers || nginxcontainer.AnyUninstallable() {
 			total = 4
 			fmt.Println()
 			ui.MenuSection("维护")
-			ui.MenuOption("4", "卸载 Nginx")
+			ui.MenuOptionHint("4", "卸载 Nginx", "卸载系统或容器 Nginx")
 		}
 		ui.MenuExit("0/q", "返回")
 		choice, err := common.Choose(v, total)

@@ -10,7 +10,7 @@ func Run(view *ui.UI) error {
 	for {
 		ui.StartPage("网络管理")
 		ui.MenuSection("网络工具")
-		ui.MenuOptionStatus("1", "WireGuard", wireguard.Badge())
+		ui.MenuOptionStatusHint("1", "WireGuard", wireguard.Badge(), "管理接口、对端与工具")
 		ui.MenuExit("0/q", "返回主菜单")
 		if invalidChoice {
 			ui.InvalidChoice()

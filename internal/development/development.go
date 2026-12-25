@@ -12,7 +12,7 @@ func Run(view *ui.UI) error {
 	for !view.InputEnded() {
 		ui.StartPage("开发环境")
 		ui.MenuSection("开发工具")
-		ui.MenuOptionStatus("1", "Go 语言环境", golang.Badge())
+		ui.MenuOptionStatusHint("1", "Go 语言环境", golang.Badge(), "安装、切换、修复和卸载 Go")
 		ui.MenuExit("0/q", "返回主菜单")
 		if invalidChoice {
 			ui.InvalidChoice()

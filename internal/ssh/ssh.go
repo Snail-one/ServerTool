@@ -20,13 +20,13 @@ func Run(view *ui.UI) error {
 		ui.PrintInfoCard("SSH 常用信息", status.fields...)
 		fmt.Println()
 		ui.MenuSection("访问与认证")
-		ui.MenuOptionStatus("1", "SSH 公钥", ui.ConfiguredBadge(status.keys))
+		ui.MenuOptionStatusHint("1", "SSH 公钥", ui.ConfiguredBadge(status.keys), "管理已授权登录的公钥")
 		rootLoginEnabled := status.rootLogin == "允许登录" || status.rootLogin == "仅允许密钥登录" || status.rootLogin == "仅允许强制命令"
-		ui.MenuOptionStatus("2", "Root SSH 登录策略", ui.SoftwareBadge(status.rootLogin, rootLoginEnabled))
+		ui.MenuOptionStatusHint("2", "Root SSH 登录策略", ui.SoftwareBadge(status.rootLogin, rootLoginEnabled), "选择 root 公钥登录或禁止登录")
 		fmt.Println()
 		ui.MenuSection("策略与诊断")
-		ui.MenuOptionStatus("3", "SSH 安全策略", ui.ConfiguredBadge(status.security))
-		ui.MenuOption("4", "查看生效配置")
+		ui.MenuOptionStatusHint("3", "SSH 安全策略", ui.ConfiguredBadge(status.security), "设置端口和认证方式")
+		ui.MenuOptionHint("4", "查看生效配置", "查看 sshd 当前生效的指令和值")
 		ui.MenuExit("0/q", "返回")
 
 		choice, err := view.Ask("请选择：")

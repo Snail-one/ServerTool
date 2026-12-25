@@ -246,11 +246,11 @@ func (c console) noNginxMenu(runningCount, engineCount int) (int, error) {
 		return 0, waitForReturn(c.v)
 	}
 	ui.MenuSection("容器操作")
-	ui.MenuOption("1", "安装 Nginx 容器")
+	ui.MenuOptionHint("1", "安装 Nginx 容器", "拉取镜像并创建 Nginx 容器")
 	total := 1
 	if runningCount > 0 {
 		total++
-		ui.MenuOption(strconv.Itoa(total), "从运行中的容器中选择")
+		ui.MenuOptionHint(strconv.Itoa(total), "从运行中的容器中选择", "选择已有容器作为 Nginx 管理对象")
 	}
 	ui.MenuExit("0/q", "返回")
 	return c.choose(total)
@@ -335,8 +335,7 @@ func (c console) installContainer() error {
 	c.page("安装 Nginx 容器")
 	engine := engines[0]
 	if len(engines) > 1 {
-		ui.MenuSection("选择运行时")
-		index, err := c.pick(engines)
+		index, err := c.pickEngine(engines)
 		if err != nil {
 			return err
 		}
@@ -449,10 +448,26 @@ func (c console) installContainer() error {
 
 func containerMenuGroups() []menuGroup {
 	return []menuGroup{
-		{title: "配置与检查", items: []string{"查看完整配置", "测试配置", "测试并重载"}},
-		{title: "站点管理", items: []string{"站点管理"}},
-		{title: "日志与信息", items: []string{"查看容器日志", "查看配置挂载路径"}},
-		{title: "容器操作", items: []string{"重启容器", "切换容器"}},
+		{
+			title: "配置与检查",
+			items: []string{"查看完整配置", "测试配置", "测试并重载"},
+			hints: []string{"执行 nginx -T 查看完整配置", "执行 nginx -t 校验配置", "校验后重载容器内 Nginx"},
+		},
+		{
+			title: "站点管理",
+			items: []string{"站点管理"},
+			hints: []string{"管理容器内 HTTPS 站点与证书"},
+		},
+		{
+			title: "日志与信息",
+			items: []string{"查看容器日志", "查看配置挂载路径"},
+			hints: []string{"查看容器最近 100 行日志", "显示容器挂载目录映射"},
+		},
+		{
+			title: "容器操作",
+			items: []string{"重启容器", "切换容器"},
+			hints: []string{"重启当前 Nginx 容器", "选择其他运行中的 Nginx 容器"},
+		},
 	}
 }
 
@@ -650,6 +665,14 @@ func (c console) engineChoices() []string {
 	return engines
 }
 
+func (c console) pickEngine(engines []string) (int, error) {
+	hints := make([]string, len(engines))
+	for i, engine := range engines {
+		hints[i] = "使用 " + engineTitle(engine)
+	}
+	return c.pickGroups([]menuGroup{{title: "选择运行时", items: engines, hints: hints}})
+}
+
 func (c console) published() (string, error) {
 	engines := c.engineChoices()
 	if len(engines) == 0 {
@@ -659,8 +682,7 @@ func (c console) published() (string, error) {
 		engine := "docker"
 		if len(engines) > 1 {
 			c.child("选择容器").page()
-			ui.MenuSection("选择运行时")
-			index, err := c.pick(engines)
+			index, err := c.pickEngine(engines)
 			if err != nil {
 				return "", err
 			}
@@ -678,8 +700,11 @@ func (c console) published() (string, error) {
 		rows := strings.Split(out, "\n")
 		for !c.v.InputEnded() {
 			c.child("选择容器", engineTitle(engine)).page()
-			ui.MenuSection("选择容器")
-			j, err := c.pick(rows)
+			hints := make([]string, len(rows))
+			for i := range hints {
+				hints[i] = "选择此容器"
+			}
+			j, err := c.pickGroups([]menuGroup{{title: "选择容器", items: rows, hints: hints}})
 			if err != nil {
 				if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
 					break
@@ -722,8 +747,11 @@ func (c console) published() (string, error) {
 			}
 			for !c.v.InputEnded() {
 				c.child("选择容器", engineTitle(engine), parts[0], "选择容器端口").page()
-				ui.MenuSection("选择容器端口")
-				index, err := c.pick(labels)
+				hints := make([]string, len(labels))
+				for i := range hints {
+					hints[i] = "使用此端口映射"
+				}
+				index, err := c.pickGroups([]menuGroup{{title: "选择容器端口", items: labels, hints: hints}})
 				if err != nil {
 					if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
 						break
@@ -743,8 +771,7 @@ func (c console) runtime() (string, string, error) {
 		return "", "", fmt.Errorf("未安装 Docker 或 Podman")
 	}
 	c.child("选择容器").page()
-	ui.MenuSection("选择运行时")
-	i, e := c.pick(engines)
+	i, e := c.pickEngine(engines)
 	if e != nil {
 		return "", "", e
 	}

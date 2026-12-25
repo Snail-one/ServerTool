@@ -222,10 +222,10 @@ func askToggle(view *ui.UI, current, on, off, fallback string, drawPage func()) 
 	return ui.AskMenuChoice(view, "请选择", fallback, map[string]string{"1": on, "2": off}, func() {
 		drawPage()
 		ui.MenuSection("选择状态")
-		ui.MenuOptionStatus("1", "开启", ui.CurrentBadge(current == "开启", true))
-		offHint := ""
+		ui.MenuOptionStatusHint("1", "开启", ui.CurrentBadge(current == "开启", true), "启用该设置")
+		offHint := "关闭该设置"
 		if fallback == "2" {
-			offHint = "回车选择"
+			offHint = "默认，回车选择"
 		}
 		ui.MenuOptionStatusHint("2", "关闭", ui.CurrentBadge(current == "关闭", false), offHint)
 		ui.MenuExit("0/q", "返回上一步")
@@ -241,9 +241,9 @@ func askOption(view *ui.UI, kind, current string, draw func()) (string, error) {
 	case "report":
 		draw()
 		ui.MenuSection("邮件报告")
-		ui.MenuOption("1", "始终发送")
-		ui.MenuOption("2", "有变更时发送")
-		ui.MenuOption("3", "仅错误时发送")
+		ui.MenuOptionHint("1", "始终发送", "每次任务后都发送邮件报告")
+		ui.MenuOptionHint("2", "有变更时发送", "仅在安装或移除软件包时发送")
+		ui.MenuOptionHint("3", "仅错误时发送", "仅任务出错时发送")
 		ui.MenuExit("0/q", "返回上一步")
 		return ui.AskChoice(view, "请选择：", "", map[string]string{
 			"1": "always", "2": "on-change", "3": "only-on-error",

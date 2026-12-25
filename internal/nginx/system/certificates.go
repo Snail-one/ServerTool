@@ -42,9 +42,27 @@ func (c console) certificates() error {
 	}
 	actions := []string{"为站点申请 / 部署证书", "导入已有证书或关闭 HTTPS", "查看 acme.sh 证书列表", "续签到期证书", "检查自动续签", "启用自动续签", "移出续签列表 / 删除部署文件", "关闭自动续签", "证书部署 / 续签后执行动作"}
 	i, e := c.pickGroups([]menuGroup{
-		{title: "证书操作", items: actions[:3]},
-		{title: "自动续签", items: actions[3:8]},
-		{title: "续签后动作", items: actions[8:]},
+		{
+			title: "证书操作",
+			items: actions[:3],
+			hints: []string{"为站点申请并部署 HTTPS 证书", "导入已有证书或关闭站点 HTTPS", "查看 acme.sh 已签发证书列表"},
+		},
+		{
+			title: "自动续签",
+			items: actions[3:8],
+			hints: []string{
+				"续签所有到期证书",
+				"检查自动续签任务状态",
+				"启用每日自动续签任务",
+				"移出续签列表并删除部署文件",
+				"关闭每日自动续签任务",
+			},
+		},
+		{
+			title: "续签后动作",
+			items: actions[8:],
+			hints: []string{"配置证书部署或续签后的动作"},
+		},
 	})
 	if e != nil {
 		return e
@@ -251,8 +269,11 @@ func (c console) removeCert(files []file) error {
 
 func (c console) issue(x file, s site) error {
 	c.page("SSL 证书管理", "申请 / 部署证书")
-	ui.MenuSection("验证方式")
-	i, e := c.pick([]string{"HTTP 验证（公网 80 端口）", "Cloudflare DNS 验证（支持泛域名）", "仅部署已签发的 acme.sh ECC 证书"})
+	i, e := c.pickGroups([]menuGroup{{
+		title: "验证方式",
+		items: []string{"HTTP 验证（公网 80 端口）", "Cloudflare DNS 验证（支持泛域名）", "仅部署已签发的 acme.sh ECC 证书"},
+		hints: []string{"需要公网 80 端口可用", "使用 Cloudflare API 验证，支持泛域名", "部署已签发的 acme.sh ECC 证书"},
+	}})
 	if e != nil {
 		return e
 	}

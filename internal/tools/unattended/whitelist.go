@@ -222,11 +222,11 @@ func (service manager) whitelistMenu(view *ui.UI) error {
 			fmt.Println()
 			ui.MenuSection("名单管理")
 			ui.MenuOptionHint("1", "添加规则", "软件包名或正则")
-			ui.MenuOptionHint("2", "删除规则", "")
+			ui.MenuOptionHint("2", "删除规则", "删除指定软件包名或正则")
 			ui.MenuOptionHint("3", "清空名单", state.clearHint())
 			fmt.Println()
 			ui.MenuSection("匹配设置")
-			ui.MenuOptionStatus("4", "严格匹配", ui.SwitchBadge(state.strict))
+			ui.MenuOptionStatusHint("4", "严格匹配", ui.SwitchBadge(state.strict), "按正则严格匹配允许名单")
 			if state.managed {
 				fmt.Println()
 				ui.MenuSection("快捷操作")

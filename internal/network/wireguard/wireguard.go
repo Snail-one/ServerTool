@@ -100,7 +100,7 @@ func Run(view *ui.UI) error {
 		if tools.wg || tools.quick {
 			ui.MenuShortcutHint("u", "卸载 WireGuard 工具", "停止接口并关闭自启，保留配置")
 		}
-		ui.MenuOption("r", "刷新状态")
+		ui.MenuOptionHint("r", "刷新状态", "重新检测工具、接口和配置状态")
 		ui.MenuExit("0/q", "返回网络管理")
 
 		if invalidChoice {

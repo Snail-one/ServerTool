@@ -58,9 +58,13 @@ func runMenu(view *ui.UI, account *system.Account, steps []cleanupStep) error {
 		fmt.Println()
 		ui.MenuSection("配置清理")
 		for index, step := range steps {
-			ui.MenuOption(strconv.Itoa(index+1), "清理 "+step.label)
+			hint := step.detail
+			if hint == "" {
+				hint = "清理本工具写入的配置"
+			}
+			ui.MenuOptionHint(strconv.Itoa(index+1), "清理 "+step.label, hint)
 		}
-		ui.MenuOption("n", "清理 Nginx 配置")
+		ui.MenuOptionHint("n", "清理 Nginx 配置", nginxStep.detail)
 		fmt.Println()
 		ui.MenuSection("备份与数据")
 		ui.MenuOptionHint(backupChoice, "清理备份", "按模块 / 全部")

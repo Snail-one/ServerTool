@@ -54,9 +54,20 @@ func TestSystemMenuRendersCategoriesAndKeepsOptionOrder(t *testing.T) {
 	}
 	text := string(data)
 	for _, want := range []string{
-		"站点与服务\n\n  1   站点与转发\n  2   服务管理",
-		"配置与维护\n\n  3   全局配置\n  4   检查配置\n  5   查看日志\n  6   备份与恢复",
+		"站点与服务\n\n  1   站点与转发",
+		"管理 HTTP 站点和 stream 转发",
+		"2   服务管理",
+		"启动、停止、重载与开机自启",
+		"配置与维护\n\n  3   全局配置",
+		"主配置、常用指令和外部配置",
+		"4   检查配置",
+		"检查配置并重新加载 Nginx",
+		"5   查看日志",
+		"查看站点和 Nginx 服务日志",
+		"6   备份与恢复",
+		"备份与恢复主配置及托管文件",
 		"快捷操作\n\n  u   更新",
+		"安装或更新系统 Nginx 与 stream 模块",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("menu missing %q in:\n%s", want, text)
@@ -175,8 +186,17 @@ func TestServiceMenuRendersCategoriesAndMapsOptions(t *testing.T) {
 	}
 	text := string(data)
 	for _, want := range []string{
-		"服务控制\n\n  1   查看状态\n  2   启动\n  3   停止\n  4   重启\n  5   重载",
-		"开机自启\n\n  6   开启自启\n  7   关闭自启",
+		"服务控制\n\n  1   查看状态",
+		"查看 systemctl 服务状态",
+		"2   启动",
+		"3   停止",
+		"4   重启",
+		"5   重载",
+		"重新加载 Nginx 配置",
+		"开机自启\n\n  6   开启自启",
+		"设置开机自动启动",
+		"7   关闭自启",
+		"取消开机自动启动",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("service menu missing %q in:\n%s", want, text)

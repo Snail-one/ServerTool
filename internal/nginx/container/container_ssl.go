@@ -218,8 +218,8 @@ func (c console) containerSiteDetail(container nginxContainer, site containerSit
 		)
 		fmt.Println()
 		ui.MenuSection("站点操作")
-		ui.MenuOption("1", "编辑 HTTPS 配置")
-		ui.MenuOption("2", "删除 HTTPS 配置")
+		ui.MenuOptionHint("1", "编辑 HTTPS 配置", "修改域名、代理目标和证书")
+		ui.MenuOptionHint("2", "删除 HTTPS 配置", "移除站点的 HTTPS 配置")
 		ui.MenuExit("0/q", "返回")
 		choice, err := c.choose(2)
 		if err != nil {

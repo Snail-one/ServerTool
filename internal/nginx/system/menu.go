@@ -110,11 +110,24 @@ func systemFields(m manager, installed bool) []ui.CardField {
 
 func systemMenuGroups(installed bool) []menuGroup {
 	if !installed {
-		return []menuGroup{{items: []string{"安装"}}}
+		return []menuGroup{{items: []string{"安装"}, hints: []string{"安装 Nginx 与 stream 模块"}}}
 	}
 	return []menuGroup{
-		{title: "站点与服务", items: []string{"站点与转发", "服务管理"}},
-		{title: "配置与维护", items: []string{"全局配置", "检查配置", "查看日志", "备份与恢复"}},
+		{
+			title: "站点与服务",
+			items: []string{"站点与转发", "服务管理"},
+			hints: []string{"管理 HTTP 站点和 stream 转发", "启动、停止、重载与开机自启"},
+		},
+		{
+			title: "配置与维护",
+			items: []string{"全局配置", "检查配置", "查看日志", "备份与恢复"},
+			hints: []string{
+				"主配置、常用指令和外部配置",
+				"检查配置并重新加载 Nginx",
+				"查看站点和 Nginx 服务日志",
+				"备份与恢复主配置及托管文件",
+			},
+		},
 	}
 }
 
@@ -128,15 +141,24 @@ func (c console) chooseSystemMenu(installed bool) (int, error) {
 		if group.title != "" {
 			ui.MenuSection(group.title)
 		}
-		for _, item := range group.items {
+		for itemIndex, item := range group.items {
 			total++
-			ui.MenuOption(strconv.Itoa(total), item)
+			key := strconv.Itoa(total)
+			hint := ""
+			if itemIndex < len(group.hints) {
+				hint = group.hints[itemIndex]
+			}
+			if hint != "" {
+				ui.MenuOptionHint(key, item, hint)
+			} else {
+				ui.MenuOption(key, item)
+			}
 		}
 	}
 	if installed {
 		fmt.Println()
 		ui.MenuSection("快捷操作")
-		ui.MenuShortcutHint("u", "更新", "")
+		ui.MenuShortcutHint("u", "更新", "安装或更新系统 Nginx 与 stream 模块")
 	}
 	ui.MenuExit("0/q", "返回")
 	for {
@@ -282,8 +304,13 @@ func (c console) install() error {
 			ui.PrintInfoCard("安装状态", fields...)
 		}
 		fmt.Println()
-		ui.MenuSection("安装项目")
-		i, e := c.pick(labels)
+		i, e := c.pickGroups([]menuGroup{
+			{
+				title: "安装项目",
+				items: labels,
+				hints: []string{"Nginx 主程序软件包", "提供 TCP / UDP stream 支持"},
+			},
+		})
 		if e != nil {
 			return e
 		}
@@ -299,8 +326,22 @@ func (c console) install() error {
 
 func serviceMenuGroups() []menuGroup {
 	return []menuGroup{
-		{title: "服务控制", items: []string{"查看状态", "启动", "停止", "重启", "重载"}},
-		{title: "开机自启", items: []string{"开启自启", "关闭自启"}},
+		{
+			title: "服务控制",
+			items: []string{"查看状态", "启动", "停止", "重启", "重载"},
+			hints: []string{
+				"查看 systemctl 服务状态",
+				"启动 nginx.service",
+				"停止 nginx.service",
+				"重启 nginx.service",
+				"重新加载 Nginx 配置",
+			},
+		},
+		{
+			title: "开机自启",
+			items: []string{"开启自启", "关闭自启"},
+			hints: []string{"设置开机自动启动", "取消开机自动启动"},
+		},
 	}
 }
 
@@ -467,14 +508,21 @@ func (c console) backups(filter string) error {
 				ui.InvalidChoice()
 			}
 		}
+		historyHints := func(entries []string) []string {
+			hints := make([]string, len(entries))
+			for index := range hints {
+				hints[index] = "查看并恢复此备份"
+			}
+			return hints
+		}
 		var groups []menuGroup
 		if filter == "" {
-			groups = append(groups, menuGroup{title: "备份操作", items: labels[:1]})
+			groups = append(groups, menuGroup{title: "备份操作", items: labels[:1], hints: []string{"创建新的备份快照"}})
 			if len(labels) > 1 {
-				groups = append(groups, menuGroup{title: "历史备份", items: labels[1:]})
+				groups = append(groups, menuGroup{title: "历史备份", items: labels[1:], hints: historyHints(labels[1:])})
 			}
 		} else {
-			groups = append(groups, menuGroup{title: "历史备份", items: labels})
+			groups = append(groups, menuGroup{title: "历史备份", items: labels, hints: historyHints(labels)})
 		}
 		i, e := c.pickGroups(groups)
 		if e != nil {

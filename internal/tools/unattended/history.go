@@ -249,9 +249,9 @@ func (service manager) logMenu(view *ui.UI) error {
 			ui.PrintInfoCard("最近更新结果", history.fields(true)...)
 			fmt.Println()
 			ui.MenuSection("日志列表")
-			ui.MenuOption("1", "查看更新主日志")
-			ui.MenuOption("2", "查看 dpkg 安装日志")
-			ui.MenuOption("3", "查看定时服务日志")
+			ui.MenuOptionHint("1", "查看更新主日志", "查看 unattended-upgrades 主日志末尾")
+			ui.MenuOptionHint("2", "查看 dpkg 安装日志", "查看软件包安装日志")
+			ui.MenuOptionHint("3", "查看定时服务日志", "查看 systemd 定时器与服务日志")
 			ui.MenuExit("0/q", "返回自动更新管理")
 		}
 		choice, err := ui.AskMenuChoice(view, "请选择", "", choices, draw)

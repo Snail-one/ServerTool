@@ -55,11 +55,14 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 	if strings.Contains(output, "\033[") {
 		t.Fatalf("NO_COLOR 模式不应包含 ANSI 转义序列：%q", output)
 	}
-	if !strings.Contains(output, "安全防护\n\n  1   防火墙管理\n  2   SSH 管理") ||
+	if !strings.Contains(output, "安全防护\n\n  1   防火墙管理") ||
+		!strings.Contains(output, "\n  2   SSH 管理") ||
 		!strings.Contains(output, "系统管理\n\n  3   应用服务") ||
-		!strings.Contains(output, "  4   配置管理\n  5   系统工具\n  6   网络管理") ||
+		!strings.Contains(output, "\n  4   配置管理") ||
+		!strings.Contains(output, "\n  5   系统工具") ||
+		!strings.Contains(output, "\n  6   网络管理") ||
 		!strings.Contains(output, "开发工具\n\n  7   开发环境") ||
-		!strings.Contains(output, "]\n\n  c   清理配置") {
+		!strings.Contains(output, "\n  c   清理配置") {
 		t.Fatalf("主菜单分类标题与分组显示异常：\n%s", output)
 	}
 	if toolbox := strings.Index(output, "5   系统工具"); toolbox < 0 {
@@ -67,7 +70,7 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 	} else if cleanup := strings.Index(output, "c   清理配置"); cleanup < 0 || cleanup < toolbox {
 		t.Fatalf("清理配置应在系统工具之后：\n%s", output)
 	}
-	for _, removed := range []string{"通用配置", "WireGuard"} {
+	for _, removed := range []string{"通用配置", "6   WireGuard"} {
 		if strings.Contains(output, removed) {
 			t.Fatalf("主菜单不应保留独立的%s入口：\n%s", removed, output)
 		}

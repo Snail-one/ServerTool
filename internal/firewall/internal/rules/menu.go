@@ -300,8 +300,8 @@ func (session Session) EditPolicyDraft(view *ui.UI, original string, generating 
 						ui.CardField{Label: "其他来源", Value: "使用公网端口策略"},
 					)
 					ui.MenuSection("IP 版本")
-					ui.MenuOption("1", "IPv4 内网范围")
-					ui.MenuOption("2", "IPv6 内网范围")
+					ui.MenuOptionHint("1", "IPv4 内网范围", "设置 IPv4 内网 IP / 网段列表")
+					ui.MenuOptionHint("2", "IPv6 内网范围", "设置 IPv6 内网 IP / 网段列表")
 					ui.MenuExit("0/q", "返回"+session.title)
 					var family string
 					family, err = ui.AskChoice(view, "请选择 IP 版本", "", map[string]string{"1": "ipv4", "2": "ipv6"})
@@ -363,8 +363,12 @@ func (session Session) PromptPolicyPortScope(view *ui.UI, scope string, edit fun
 			ui.MenuTitle("防火墙管理", session.title, policyScopeTitle(scope), option.title)
 			ui.PrintInfoCard(policyScopeTitle(scope), ui.CardField{Label: "当前步骤", Value: fmt.Sprintf("%d / 3 · %s", index+1, option.title)})
 			ui.MenuSection("选择范围")
+			hints := []string{"仅选择 IPv4", "仅选择 IPv6", "同时选择 IPv4 和 IPv6"}
+			if index == 1 {
+				hints = []string{"仅选择 TCP", "仅选择 UDP", "同时选择 TCP 和 UDP"}
+			}
 			for i, label := range []string{option.a, option.b, option.both} {
-				ruleChoiceOption(strconv.Itoa(i+1), label, "", selections[index+1])
+				ruleChoiceOption(strconv.Itoa(i+1), label, hints[i], selections[index+1])
 			}
 			ui.MenuExit("0/q", option.back)
 			choice, err := ui.AskChoice(view, "请选择", selections[index+1], map[string]string{"1": "1", "2": "2", "3": "3"})
@@ -456,26 +460,26 @@ func (session Session) changePolicyLists(view *ui.UI, content string, indices []
 				ui.MenuTitle("防火墙管理", session.title, title, "选择操作")
 				ui.PrintInfoCard("编辑所选列表", fields...)
 				ui.MenuSection("列表操作")
-				ui.MenuOption("1", "添加")
+				ui.MenuOptionHint("1", "添加", "向当前名单追加端口或地址")
 				if list.Family == 0 {
 					if list.KeepSSH {
 						ui.MenuOptionHint("2", "删除端口 / 范围", "从业务列表扣除，SSH 端口始终保留")
-						ui.MenuOption("3", "替换全部业务端口")
+						ui.MenuOptionHint("3", "替换全部业务端口", "用新端口替换整个业务端口列表")
 						ui.MenuOptionHint("4", "清空业务端口", "只保留 SSH 端口")
 					} else if session.forward {
 						ui.MenuOptionHint("2", "删除端口 / 范围", "从转发列表扣除")
-						ui.MenuOption("3", "替换全部转发端口")
+						ui.MenuOptionHint("3", "替换全部转发端口", "用新端口替换整个转发端口列表")
 						ui.MenuOptionHint("4", "清空转发端口", "清空后新的转发连接全部丢弃")
 					} else {
 						ui.MenuOptionHint("2", "删除端口 / 范围", "从该名单扣除，包括 SSH 端口")
-						ui.MenuOption("3", "替换全部端口")
+						ui.MenuOptionHint("3", "替换全部端口", "用新端口替换整个业务端口列表")
 						ui.MenuOptionHint("4", "清空端口", "清空后该名单不再放行新连接")
 					}
 				} else {
 					ui.MenuOptionHint("2", "删除地址 / 网段", "精确匹配规范化后的地址 / CIDR")
-					ui.MenuOption("3", "替换整个范围")
-					ui.MenuOption("4", "恢复默认内网 IP 范围")
-					ui.MenuOption("5", "按序号编辑单个条目")
+					ui.MenuOptionHint("3", "替换整个范围", "用新地址或 CIDR 替换整个内网范围")
+					ui.MenuOptionHint("4", "恢复默认内网 IP 范围", "恢复 IPv4 / IPv6 默认内网网段")
+					ui.MenuOptionHint("5", "按序号编辑单个条目", "修改列表中指定序号的单个地址")
 					ui.PrintField("范围说明", "支持单个 IP 和 CIDR，逗号分隔；自动规范化并合并重复及被包含条目；至少保留一项")
 				}
 				ui.MenuExit("0/q", "返回上一步")

@@ -68,28 +68,28 @@ func sslManagement(v *ui.UI) error {
 		ui.PrintInfoCard("SSL 证书管理", sslInfoFields(certs, enabled, cronExists, cronInstalled)...)
 		fmt.Println()
 		ui.MenuSection("证书操作")
-		ui.MenuOption("1", "申请 acme.sh 证书")
-		ui.MenuOption("2", "导入已有证书")
-		ui.MenuOptionHint("3", "证书管理", fmt.Sprintf("%d 张证书", len(certs)))
+		ui.MenuOptionHint("1", "申请 acme.sh 证书", "通过 HTTP 或 Cloudflare DNS 验证签发证书")
+		ui.MenuOptionHint("2", "导入已有证书", "从已有证书链和私钥导入统一证书库")
+		ui.MenuOptionHint("3", "证书管理", fmt.Sprintf("统一证书库，共 %d 张证书", len(certs)))
 		fmt.Println()
 		ui.MenuSection("自动续签")
 		if enabled {
-			ui.MenuOption("4", "关闭自动续签")
+			ui.MenuOptionHint("4", "关闭自动续签", "关闭每日自动续签任务")
 		} else {
-			ui.MenuOption("4", "启用自动续签")
+			ui.MenuOptionHint("4", "启用自动续签", "开启每日自动续签任务")
 		}
-		ui.MenuOption("5", "证书续签后动作")
+		ui.MenuOptionHint("5", "证书续签后动作", "部署或续签后重载服务、容器或执行命令")
 		fmt.Println()
 		ui.MenuSection("快捷操作")
 		acmeLabel := "安装 acme.sh"
 		if _, err := ssl.AcmeBinary(); err == nil {
 			acmeLabel = "更新 acme.sh"
 		}
-		ui.MenuShortcutHint("i", acmeLabel, "")
+		ui.MenuShortcutHint("i", acmeLabel, "从官方仓库安装或更新 acme.sh")
 		if !cronInstalled {
-			ui.MenuShortcutHint("c", "安装 cron 自动续签依赖", "")
+			ui.MenuShortcutHint("c", "安装 cron 自动续签依赖", "安装 cron / crond 作为自动续签依赖")
 		}
-		ui.MenuShortcutHint("d", "删除证书", "")
+		ui.MenuShortcutHint("d", "删除证书", "从统一证书库删除证书和私钥")
 		ui.MenuExit("0/q", "返回")
 		choice, err := sslMenuChoice(v, cronInstalled)
 		if err != nil {
@@ -196,8 +196,11 @@ func issueCertificate(v *ui.UI) error {
 	methods := []string{"HTTP 验证（公网 80 端口）", "Cloudflare DNS 验证（支持泛域名）"}
 	for !v.InputEnded() {
 		ui.StartPage("Nginx", "SSL 证书管理", "申请 acme.sh 证书")
-		ui.MenuSection("验证方式")
-		method, err := common.Pick(v, methods)
+		method, err := common.PickGroups(v, []common.MenuGroup{{
+			Title: "验证方式",
+			Items: methods,
+			Hints: []string{"需要公网 80 端口可用", "使用 Cloudflare API 验证，支持泛域名"},
+		}})
 		if err != nil {
 			return err
 		}

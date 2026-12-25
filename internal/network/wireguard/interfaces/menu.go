@@ -27,15 +27,15 @@ func Run(view *ui.UI, name string, load func() (Snapshot, error)) error {
 		ui.PrintInfoCard("WireGuard 接口", snapshot.Fields...)
 
 		actions := make(map[string]func() error)
-		add := func(key, label string, action func() error) {
-			ui.MenuOption(key, label)
+		add := func(key, label, hint string, action func() error) {
+			ui.MenuOptionHint(key, label, hint)
 			actions[key] = action
 		}
 		if snapshot.Saved {
 			ui.MenuSection("配置管理")
-			add("1", "管理对端", snapshot.Peers)
-			add("2", "查看配置", snapshot.Show)
-			add("3", "编辑配置", snapshot.Edit)
+			add("1", "管理对端", "添加、编辑或删除 WireGuard 对端", snapshot.Peers)
+			add("2", "查看配置", "查看接口地址、端口和公钥", snapshot.Show)
+			add("3", "编辑配置", "使用编辑器修改接口配置文件", snapshot.Edit)
 		}
 
 		if snapshot.CanChangeRuntime {
@@ -50,7 +50,7 @@ func Run(view *ui.UI, name string, load func() (Snapshot, error)) error {
 			ui.MenuShortcutStatusHint("r", label, ui.SoftwareBadge(state, snapshot.Running), "")
 			actions["r"] = func() error { return snapshot.Runtime(action) }
 			if snapshot.Running {
-				ui.MenuShortcutHint("d", "重启接口", "")
+				ui.MenuShortcutHint("d", "重启接口", "重启当前 WireGuard 接口")
 				actions["d"] = func() error { return snapshot.Runtime("restart") }
 			}
 		}
@@ -67,7 +67,7 @@ func Run(view *ui.UI, name string, load func() (Snapshot, error)) error {
 			if snapshot.AutostartEnabled {
 				label = "关闭开机自启"
 			}
-			ui.MenuShortcutStatusHint("a", label, snapshot.AutostartStatus, "")
+			ui.MenuShortcutStatusHint("a", label, snapshot.AutostartStatus, "切换开机自启状态")
 			actions["a"] = snapshot.Autostart
 		}
 		if snapshot.Running {
@@ -80,7 +80,7 @@ func Run(view *ui.UI, name string, load func() (Snapshot, error)) error {
 				actions["k"] = snapshot.Rotate
 			}
 			if snapshot.CanDelete {
-				ui.MenuShortcutHint("x", "删除配置", "")
+				ui.MenuShortcutHint("x", "删除配置", "删除接口配置及 systemd 自启")
 				actions["x"] = snapshot.Delete
 			}
 		}

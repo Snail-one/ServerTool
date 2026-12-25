@@ -215,12 +215,17 @@ func (c console) changeGlobalDirective(main file) error {
 
 func (c console) reattach() error {
 	c.page()
-	ui.MenuSection("托管目录")
 	var labels []string
 	for _, group := range managedGroups {
 		labels = append(labels, group.label)
 	}
-	g, e := c.pick(labels)
+	g, e := c.pickGroups([]menuGroup{
+		{
+			title: "托管目录",
+			items: labels,
+			hints: []string{"网站与反向代理配置入口", "TCP / UDP stream 配置入口"},
+		},
+	})
 	if e != nil {
 		return e
 	}
@@ -245,9 +250,17 @@ func (c console) logs() error {
 		fmt.Println()
 		var groups []menuGroup
 		if len(paths) > 0 {
-			groups = append(groups, menuGroup{title: "日志文件", items: paths})
+			pathHints := make([]string, len(paths))
+			for index := range pathHints {
+				pathHints[index] = "查看最近 100 行"
+			}
+			groups = append(groups, menuGroup{title: "日志文件", items: paths, hints: pathHints})
 		}
-		groups = append(groups, menuGroup{title: "其他日志", items: []string{"nginx.service 日志", "自定义日志路径"}})
+		groups = append(groups, menuGroup{
+			title: "其他日志",
+			items: []string{"nginx.service 日志", "自定义日志路径"},
+			hints: []string{"查看 nginx.service 的 systemd 日志", "输入绝对路径查看指定日志"},
+		})
 		i, e := c.pickGroups(groups)
 		if e != nil {
 			return e

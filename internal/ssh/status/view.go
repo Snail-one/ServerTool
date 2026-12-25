@@ -34,12 +34,12 @@ func Run(view *ui.UI, load func() (Report, error)) error {
 					label = "返回中文概览"
 				}
 				ui.MenuSection("快捷操作")
-				ui.MenuShortcutHint("d", label, "")
+				ui.MenuShortcutHint("d", label, "切换中文概览与原始指令值")
 			}
 			if loadErr != nil {
 				ui.MenuSection("快捷操作")
 			}
-			ui.MenuShortcutHint("r", "刷新配置", "")
+			ui.MenuShortcutHint("r", "刷新配置", "重新读取 sshd 生效配置")
 			ui.MenuExit("0/q", "返回 SSH 管理")
 		}
 		choice, err := ui.AskMenuChoice(view, "请选择", "", choices, draw)

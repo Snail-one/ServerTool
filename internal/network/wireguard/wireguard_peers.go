@@ -40,8 +40,8 @@ func manageWireGuardPeer(view *ui.UI, name string, before []byte, config wireGua
 		ui.PrintInfoCard("对端配置", wireGuardPeerFields(peer)...)
 		fmt.Println()
 		ui.MenuSection("操作")
-		ui.MenuOption("1", "编辑对端")
-		ui.MenuOption("2", "删除对端")
+		ui.MenuOptionHint("1", "编辑对端", "修改公钥、允许地址、端点等字段")
+		ui.MenuOptionHint("2", "删除对端", "从接口配置中移除该对端")
 		ui.MenuExit("0/q", "返回对端列表")
 		choice, err := view.Ask("请选择：")
 		if err != nil {
@@ -115,7 +115,7 @@ func editWireGuardPeer(view *ui.UI, name string, before []byte, config wireGuard
 		if len(changes) > 0 {
 			fmt.Println()
 			ui.MenuSection("快捷操作")
-			ui.MenuShortcutHint("s", "保存对端修改", "")
+			ui.MenuShortcutHint("s", "保存对端修改", "校验并写入接口配置")
 		}
 		ui.MenuExit("0/q", "返回对端详情")
 		choice, err := view.Ask("请选择：")

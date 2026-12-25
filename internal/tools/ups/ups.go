@@ -88,11 +88,11 @@ func ConfigureUPS(view *ui.UI) error {
 		printUPSStatus()
 		fmt.Println()
 		ui.MenuSection("配置")
-		ui.MenuOption("1", "配置或更新 UPS")
+		ui.MenuOptionHint("1", "配置或更新 UPS", "设置 NUT 监控设备与关机策略")
 		fmt.Println()
 		ui.MenuSection("备份")
 		ui.MenuOptionHint("2", "恢复首次备份", "官方默认配置")
-		ui.MenuOption("3", "删除 UPS 配置备份")
+		ui.MenuOptionHint("3", "删除 UPS 配置备份", "删除首次备份并保留当前配置")
 		ui.MenuExit("0/q", "返回")
 
 		if invalid {

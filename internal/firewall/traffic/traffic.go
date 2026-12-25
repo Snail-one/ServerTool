@@ -139,7 +139,7 @@ func chooseTrafficTable(view *ui.UI, current trafficTable) (trafficTable, error)
 		}
 		fmt.Println()
 		ui.MenuSection("快捷操作")
-		ui.MenuOption("r", "刷新表列表")
+		ui.MenuOptionHint("r", "刷新表列表", "重新读取当前 nftables 规则表")
 		ui.MenuExit("0/q", "返回当前规则表")
 		choice, err := view.Ask("请选择规则表（回车默认 inet snail）：")
 		if err != nil {

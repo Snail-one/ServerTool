@@ -176,24 +176,24 @@ func askTimezone(view *ui.UI, zones []string, system, entered string) (string, e
 		ui.MenuSection("时区列表")
 		for index, zone := range list[start:end] {
 			key := strconv.Itoa(index + 1)
-			if hint := timezoneHint(zone, system, matched); hint != "" {
-				ui.MenuOptionHint(key, zone, hint)
-			} else {
-				ui.MenuOption(key, zone)
+			hint := timezoneHint(zone, system, matched)
+			if hint == "" {
+				hint = "选择该时区"
 			}
+			ui.MenuOptionHint(key, zone, hint)
 		}
 		fmt.Println()
 		if page+1 < pageCount || page > 0 || query != "" {
 			ui.MenuSection("翻页与搜索")
 		}
 		if page+1 < pageCount {
-			ui.MenuOption("n", "下一页")
+			ui.MenuOptionHint("n", "下一页", "查看下一页时区")
 		}
 		if page > 0 {
-			ui.MenuOption("p", "上一页")
+			ui.MenuOptionHint("p", "上一页", "返回上一页时区")
 		}
 		if query != "" {
-			ui.MenuOption("c", "清除搜索")
+			ui.MenuOptionHint("c", "清除搜索", "清除搜索条件，恢复完整时区列表")
 		}
 		ui.MenuExit("0/q", "返回上一步")
 		raw, err := view.Ask(timezoneChoicePrompt(system, matched, query))

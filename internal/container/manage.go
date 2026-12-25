@@ -154,15 +154,16 @@ func runtimeDisplayName(name string) string {
 
 func showRuntimeOption(key, name string, installed, hasRuntime, preferred bool) {
 	badge := ui.InstallationBadge(installed)
-	if !installed && hasRuntime {
+	switch {
+	case !installed && hasRuntime:
 		ui.MenuOptionStatusHint(key, name, badge, "安装前需先卸载当前运行时")
-		return
-	}
-	if preferred {
+	case preferred:
 		ui.MenuOptionStatusHint(key, name, badge, "默认，直接回车")
-		return
+	case installed:
+		ui.MenuOptionStatusHint(key, name, badge, "选择后进入管理")
+	default:
+		ui.MenuOptionStatusHint(key, name, badge, "选择后安装此运行时")
 	}
-	ui.MenuOptionStatus(key, name, badge)
 }
 
 func runtimeByChoice(choice string) (string, bool) {

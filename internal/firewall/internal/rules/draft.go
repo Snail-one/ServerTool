@@ -99,10 +99,10 @@ func (session Session) editSourceRulesDraft(view *ui.UI, original, draft string,
 		ui.MenuSection("快捷操作")
 		ui.MenuShortcutHint("n", "新建规则", "默认放行，拒绝会插到最前面")
 		if len(rules) > 1 {
-			ui.MenuShortcutHint("o", "调整规则顺序", "")
+			ui.MenuShortcutHint("o", "调整规则顺序", "调整附加规则匹配顺序")
 		}
 		if len(rules) > 0 {
-			ui.MenuShortcutHint("f", "按端口查找并删除规则", "")
+			ui.MenuShortcutHint("f", "按端口查找并删除规则", "按目标端口筛选并删除规则")
 		}
 		ui.MenuExit("0/q", "返回"+session.title)
 		prompt := "请选择："
@@ -160,8 +160,8 @@ func (session Session) editSourceRuleDetails(view *ui.UI, draft string, index in
 		rule := rules[index]
 		session.sourceRulePage(fmt.Sprintf("规则 %d", index+1), rule)
 		ui.MenuSection("规则操作")
-		ui.MenuOption("1", "编辑规则")
-		ui.MenuOption("2", "删除规则")
+		ui.MenuOptionHint("1", "编辑规则", "修改来源、目标、端口和动作")
+		ui.MenuOptionHint("2", "删除规则", "仅从当前草稿移除该规则")
 		options := map[string]string{"1": "edit", "2": "delete"}
 		if rule.Kind == "port" && session.migrate != nil {
 			ui.MenuOptionHint("3", "旧规则转入基础端口", "将端口加入公网和内网列表，再移除此规则")

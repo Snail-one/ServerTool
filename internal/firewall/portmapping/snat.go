@@ -126,8 +126,8 @@ func askPortMappingSNAT(view *ui.UI, mapping Mapping) (portMappingSNAT, string, 
 			toggle = "启用"
 		}
 		ui.MenuSection("SNAT 操作")
-		ui.MenuOptionStatus("1", toggle+" SNAT", mapping.snatBadge())
-		ui.MenuOption("2", "修改 SNAT 参数")
+		ui.MenuOptionStatusHint("1", toggle+" SNAT", mapping.snatBadge(), "切换 SNAT 启用或停用")
+		ui.MenuOptionHint("2", "修改 SNAT 参数", "设置出站网卡和转换后的源 IP")
 		ui.MenuExit("0/q", "返回映射详情")
 		action, err := ui.AskChoice(view, "请选择", "", map[string]string{"1": "toggle", "2": "edit"})
 		if err != nil {

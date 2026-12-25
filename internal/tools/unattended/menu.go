@@ -79,16 +79,16 @@ func (service manager) menu(view *ui.UI) error {
 			fmt.Println()
 			ui.MenuSection("运行与日志")
 			ui.MenuOptionHint("6", "模拟运行", "查看当前策略会选择哪些更新")
-			ui.MenuOption("7", "立即执行一次更新")
-			ui.MenuOption("8", "查看最近更新日志")
+			ui.MenuOptionHint("7", "立即执行一次更新", "立即触发 unattended-upgrades 执行更新")
+			ui.MenuOptionHint("8", "查看最近更新日志", "查看最近一次更新结果和软件包")
 			fmt.Println()
 			ui.MenuSection("快捷操作")
 			ui.MenuShortcutStatusHint("a", toggleLabel, ui.SoftwareBadge(toggleStatus, toggleStatus == "已配置"), toggleHint)
 			if canRetry {
 				ui.MenuShortcutHint("t", "重试启动定时器", "启用并启动尚未就绪的定时器")
 			}
-			ui.MenuShortcutHint("c", "查看生效配置", "")
-			ui.MenuShortcutHint("r", "刷新状态", "")
+			ui.MenuShortcutHint("c", "查看生效配置", "查看 APT 与自动更新的生效策略")
+			ui.MenuShortcutHint("r", "刷新状态", "重新检测自动更新状态")
 			fmt.Println()
 			nativeHint := "软件源、软件包名单与其他参数"
 			if scope.Managed {

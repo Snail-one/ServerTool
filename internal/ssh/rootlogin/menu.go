@@ -23,8 +23,8 @@ func Run(view *ui.UI, current func() (string, error), update func(string) error)
 				ui.PrintInfoCard("当前 Root SSH 登录", ui.CardField{Label: "登录策略", Value: value})
 				fmt.Println()
 				ui.MenuSection("登录策略")
-				ui.MenuOptionStatus("1", "仅允许 root 公钥登录", ui.CurrentBadge(value == "仅允许密钥登录", true))
-				ui.MenuOptionStatus("2", "禁用 root SSH 登录（包括公钥）", ui.CurrentBadge(value == "已禁止", false))
+				ui.MenuOptionStatusHint("1", "仅允许 root 公钥登录", ui.CurrentBadge(value == "仅允许密钥登录", true), "关闭 root 密码登录，保留公钥登录")
+				ui.MenuOptionStatusHint("2", "禁用 root SSH 登录（包括公钥）", ui.CurrentBadge(value == "已禁止", false), "禁止 root 通过密码和公钥登录")
 			}
 			ui.MenuExit("0/q", "返回 SSH 管理")
 		}

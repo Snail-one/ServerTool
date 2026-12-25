@@ -411,9 +411,9 @@ func (session Session) askRuleFamily(view *ui.UI, current, rule Rule) (Rule, err
 		fallback = "1"
 	}
 	ui.MenuSection("IP 版本")
-	ruleChoiceOption("1", "IPv4", "", fallback)
-	ruleChoiceOption("2", "IPv6", "", fallback)
-	ruleChoiceOption("3", "IPv4 + IPv6", "", fallback)
+	ruleChoiceOption("1", "IPv4", "仅匹配 IPv4 规则", fallback)
+	ruleChoiceOption("2", "IPv6", "仅匹配 IPv6 规则", fallback)
+	ruleChoiceOption("3", "IPv4 + IPv6", "同时匹配 IPv4 和 IPv6 规则", fallback)
 	ui.MenuExit("0/q", "返回上一步")
 	family, err := ui.AskChoice(view, "请选择 IP 版本（回车默认 "+fallback+"，0/q 返回）：", fallback,
 		map[string]string{"1": "ipv4", "2": "ipv6", "3": "both", "ipv4": "ipv4", "ipv6": "ipv6", "ipv4+ipv6": "both", "both": "both"})
@@ -431,9 +431,9 @@ func (session Session) askRuleProtocol(view *ui.UI, current, rule Rule) (Rule, e
 		fallback = "1"
 	}
 	ui.MenuSection("协议")
-	ruleChoiceOption("1", "TCP", "", fallback)
-	ruleChoiceOption("2", "UDP", "", fallback)
-	ruleChoiceOption("3", "TCP + UDP", "", fallback)
+	ruleChoiceOption("1", "TCP", "仅匹配 TCP 流量", fallback)
+	ruleChoiceOption("2", "UDP", "仅匹配 UDP 流量", fallback)
+	ruleChoiceOption("3", "TCP + UDP", "同时匹配 TCP 和 UDP 流量", fallback)
 	ui.MenuExit("0/q", "返回上一步")
 	protocol, err := ui.AskChoice(view, "请选择协议（回车默认 "+fallback+"，0/q 返回）：", fallback, map[string]string{"1": "tcp", "2": "udp", "3": "both", "tcp": "tcp", "udp": "udp", "tcp+udp": "both"})
 	if err != nil {

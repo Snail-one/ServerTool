@@ -29,8 +29,8 @@ func run(view *ui.UI, actions Actions) error {
 			ui.CardField{Label: "前提", Value: "需要 Docker 的 iptables 后端"},
 		)
 		ui.MenuSection("标记开关")
-		ui.MenuOptionStatus("1", "开启", ui.CurrentBadge(state.Value == ui.PrimaryText("已生效"), true))
-		ui.MenuOptionStatus("2", "关闭", ui.CurrentBadge(state.Value == "已关闭", false))
+		ui.MenuOptionStatusHint("1", "开启", ui.CurrentBadge(state.Value == ui.PrimaryText("已生效"), true), "允许 Docker 接受带标记的转发连接")
+		ui.MenuOptionStatusHint("2", "关闭", ui.CurrentBadge(state.Value == "已关闭", false), "恢复 Docker 默认规则处理")
 		ui.MenuExit("0/q", "返回转发规则管理")
 		choice, err := ui.AskChoice(view, "请选择", "", map[string]string{"1": "on", "2": "off"})
 		if err != nil {
