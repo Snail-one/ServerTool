@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"snail_tool/internal/input"
+	"snail_tool/internal/network/wireguard/interfaces/peers"
 	"snail_tool/internal/ui"
-	"snail_tool/internal/wireguard/interfaces/peers"
 )
 
 const defaultWireGuardKeepalive = "0"
@@ -36,7 +36,7 @@ func manageWireGuardPeer(view *ui.UI, name string, before []byte, config wireGua
 	peer := config.peers[index]
 	for {
 		ui.ClearScreen()
-		ui.MenuTitle("WireGuard", name, "管理对端", fmt.Sprintf("对端 %d", index+1))
+		ui.MenuTitle("网络管理", "WireGuard", name, "管理对端", fmt.Sprintf("对端 %d", index+1))
 		ui.PrintInfoCard("对端配置", wireGuardPeerFields(peer)...)
 		fmt.Println()
 		ui.MenuOption("1", "编辑对端")
@@ -88,7 +88,7 @@ func editWireGuardPeer(view *ui.UI, name string, before []byte, config wireGuard
 	notice := ""
 	for {
 		ui.ClearScreen()
-		ui.MenuTitle("WireGuard", name, "管理对端", fmt.Sprintf("编辑对端 %d", index+1))
+		ui.MenuTitle("网络管理", "WireGuard", name, "管理对端", fmt.Sprintf("编辑对端 %d", index+1))
 		if notice != "" {
 			ui.PrintField("提示", notice)
 			notice = ""
@@ -135,7 +135,7 @@ func editWireGuardPeer(view *ui.UI, name string, before []byte, config wireGuard
 		if strings.EqualFold(choice, "s") && len(changes) > 0 {
 			updated := updateWireGuardPeer(before, config, index, changes)
 			ui.ClearScreen()
-			ui.MenuTitle("WireGuard", name, "管理对端", "保存对端修改")
+			ui.MenuTitle("网络管理", "WireGuard", name, "管理对端", "保存对端修改")
 			err := saveWireGuardProfile(view, name, before, updated,
 				ui.CardField{Label: "操作", Value: fmt.Sprintf("编辑对端 %d", index+1)})
 			if errors.Is(err, ui.ErrReturnToMenu) {
@@ -274,7 +274,7 @@ func removeWireGuardPeer(view *ui.UI, name string, before []byte, config wireGua
 		}
 	}
 	ui.ClearScreen()
-	ui.MenuTitle("WireGuard", name, "管理对端", "删除对端")
+	ui.MenuTitle("网络管理", "WireGuard", name, "管理对端", "删除对端")
 	ui.PrintWarningCard(fmt.Sprintf("删除对端 %d", index+1), wireGuardPeerFields(config.peers[index])...)
 	return saveWireGuardProfile(view, name, before, []byte(strings.Join(append(newLines, lines[end:]...), "\n")))
 }

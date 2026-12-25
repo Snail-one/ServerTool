@@ -23,7 +23,7 @@ func Run(view *ui.UI, name string, load func() (Snapshot, error)) error {
 			return err
 		}
 		ui.ClearScreen()
-		ui.MenuTitle("WireGuard", name)
+		ui.MenuTitle("网络管理", "WireGuard", name)
 		ui.PrintInfoCard("WireGuard 接口", snapshot.Fields...)
 
 		actions := make(map[string]func() error)

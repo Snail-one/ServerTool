@@ -43,11 +43,6 @@ type sshdPortDirective struct {
 	text string
 }
 
-type EffectiveConfig struct {
-	Source string
-	Port   string
-}
-
 var managedSSHDConfigMarkers = storage.ConfigMarker("SSHD", "TOOL SERVERTOOL SSHD CONFIG")
 var managedSSHDConfigBegin, managedSSHDConfigEnd = managedSSHDConfigMarkers.Pair()
 
@@ -95,18 +90,6 @@ func SummaryFields() []ui.CardField {
 		fields = append(fields, ui.CardField{Label: "配置读取", Value: "失败", Detail: err.Error()})
 	}
 	return fields
-}
-
-func LoadEffectiveConfig() (EffectiveConfig, error) {
-	settings, source, err := loadSSHDSettings()
-	if err != nil {
-		return EffectiveConfig{}, err
-	}
-	port := firstSSHDSetting(settings, "Port")
-	if port == "" {
-		port = "未检测到"
-	}
-	return EffectiveConfig{Source: source, Port: port}, nil
 }
 
 func IsConfigured() bool {

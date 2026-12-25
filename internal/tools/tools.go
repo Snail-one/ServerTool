@@ -10,6 +10,7 @@ import (
 	"snail_tool/internal/tools/commands"
 	"snail_tool/internal/tools/golang"
 	"snail_tool/internal/tools/startupinfo"
+	"snail_tool/internal/tools/swap"
 	"snail_tool/internal/tools/unattended"
 	"snail_tool/internal/tools/ups"
 	"snail_tool/internal/ui"
@@ -42,17 +43,16 @@ func Run(view *ui.UI, report *startup.Report) error {
 		ui.PrintInfoCard("当前系统",
 			ui.CardField{Label: "发行版", Value: distribution},
 			ui.CardField{Label: "包管理器", Value: packageManager},
-			ui.CardField{Label: "常用命令行工具", Value: toolStatus},
-			ui.CardField{Label: "Go 语言环境", Value: goBadge},
-			updates,
-			ui.CardField{Label: "UPS（NUT）", Value: upsBadge},
 		)
 		fmt.Println()
+		ui.MenuSection("软件管理")
 		ui.MenuOptionStatus("1", "常用命令行工具", toolStatus)
 		ui.MenuOptionStatus("2", "Go 语言环境", goBadge)
 		ui.MenuOptionStatus("3", unattended.Title, ui.SoftwareBadge(updates.Value, updatesActive))
 		fmt.Println()
-		ui.MenuOptionStatus("4", "UPS（NUT）", upsBadge)
+		ui.MenuSection("系统管理")
+		ui.MenuOptionStatus("4", "Swap 管理", swap.StatusBadge())
+		ui.MenuOptionStatus("5", "UPS（NUT）", upsBadge)
 		fmt.Println()
 		ui.MenuShortcutHint("c", "查看本次启动信息", "")
 		ui.MenuExit("0/q", "返回")
@@ -80,6 +80,8 @@ func Run(view *ui.UI, report *startup.Report) error {
 				return unattended.Run(view)
 			})
 		case "4":
+			ui.RunAction(view, "Swap 管理失败，已返回系统工具菜单", func() error { return swap.Run(view) })
+		case "5":
 			ui.RunAction(view, "UPS 配置失败，已返回系统工具菜单", func() error {
 				return ups.Run(view)
 			})

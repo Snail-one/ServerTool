@@ -25,7 +25,7 @@ func Run(view *ui.UI, name string, interval time.Duration, read func(context.Con
 		}
 		view.Refresh(func() {
 			ui.ClearScreen()
-			ui.MenuTitle("WireGuard", name, "查看运行状态")
+			ui.MenuTitle("网络管理", "WireGuard", name, "查看运行状态")
 			fmt.Println(ui.MutedText("每秒刷新 · " + time.Now().Format("15:04:05")))
 			fmt.Println()
 			if err == nil {

@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
+	"snail_tool/internal/network/wireguard/interfaces"
+	interfaceruntime "snail_tool/internal/network/wireguard/interfaces/runtime"
 	"snail_tool/internal/storage"
 	"snail_tool/internal/system/packagemanager"
 	"snail_tool/internal/ui"
-	"snail_tool/internal/wireguard/interfaces"
-	interfaceruntime "snail_tool/internal/wireguard/interfaces/runtime"
 )
 
 var wireGuardQuick = func(args ...string) error { return exec.Command("wg-quick", args...).Run() }

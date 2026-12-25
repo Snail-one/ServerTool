@@ -74,9 +74,9 @@ snail --version
 | --- | --- |
 | 防火墙管理 | 统一管理 nftables 访问规则：公网 / 内网端口、IPv4 / IPv6 内网 IP 范围及规则配置（来源、目标、网卡、端口，放行或拒绝），支持批量编辑、排序、精确删除、草稿预览及一次保存加载，合并相同策略摘要并兼容旧任意来源规则转换，重建时未转换的旧规则不保留；控制外部 ICMP / ICMPv6 回显请求（Ping）；实时查看完整规则及流量计数，支持切换规则表；支持开关规则中的数据包及字节统计；汇总已加载端口及规则配置；自动联动 SSH 端口放行；一键移除本工具规则并恢复首次快照中的配置和开机自启 |
 | SSH 管理 | 查看、添加和删除公钥，配置随机端口、禁用密码登录，单独管理 Root SSH 登录策略，查看生效配置 |
-| 配置管理 | 一键初始化 SSH 公钥、安全策略、Vim 和 Bash；单独管理 Vim、Bash、Bash 自动补全、HTTP/HTTPS 代理和 tmux 状态栏；选项 7 可预览并批量升级旧配置标记 |
-| 系统工具 | 单独或批量安装常用命令行工具，安装、更新、切换、修复和卸载 Go 官方稳定版本并管理用户 PATH，配置 UPS（NUT），查看本次启动信息 |
-| WireGuard | 安装工具，新建和编辑配置，管理对端、接口启停和开机自启，查看握手和流量 |
+| 配置管理 | 管理 Bash、Bash 自动补全、Vim、tmux 状态栏和用户 HTTP/HTTPS 代理，按 `m` 预览并批量升级旧配置标记 |
+| 系统工具 | 单独或批量安装常用命令行工具，安装、更新、切换、修复和卸载 Go 官方稳定版本并管理用户 PATH，管理软件包自动更新、Swap 和 UPS（NUT），查看本次启动信息 |
+| 网络管理 | 安装 WireGuard 工具，新建和编辑配置，管理对端、接口启停和开机自启，查看握手和流量 |
 | 容器管理 | 管理 Docker/Podman 容器和 Compose 项目，配置或单独移除 Docker 服务代理、构建与容器代理及日志轮转，清理资源 |
 | [Nginx 管理](docs/USAGE.md#nginx-管理) | 主菜单第 7 项，管理站点、反向代理、静态网站、acme.sh 证书签发、自动续签及按证书重载服务和容器、TCP/UDP 转发、全局配置和日志，支持容器端口选择、批量编辑、配置检查及失败回滚 |
 | 清理配置 | 按项或全部清理 SSH、Vim、Bash、代理、tmux、防火墙、UPS、Docker、Nginx、Go 环境配置，支持备份清理和独立卸载 VS Code Server |
@@ -107,10 +107,9 @@ sudo snail uninstall
 
 ## 使用说明
 
-- **一键初始化**：没有已有 SSH 公钥时，必须成功添加一把公钥才会继续安全加固。
 - **容器运行时**：在容器管理页选择 Docker 或 Podman 后进入对应菜单。已安装任一运行时时，工具会提示先卸载当前运行时再安装另一种。资源清理逐次确认，数据卷需单独选择清理并确认永久删除卷内数据；完全卸载运行时并删除数据需要强确认。Docker 完全卸载会删除 docker 用户组及成员关系，保留用户账号、containerd 软件包及 `/var/lib/containerd`。仅卸载 Docker 运行时时也会保留 docker 用户组。
 - **Go 环境**：各版本保存在 `/opt/go/goX.Y.Z`，由 `/opt/go/current` 指向当前版本，旧版本会保留。安装或切换后需重新登录或执行 `source ~/.bashrc`；命令软链接可在 Go 菜单中手动创建。
-- **状态检测**：启动检测仅执行一次，首页的 SSH 和容器状态使用启动时结果，WireGuard 安装状态随菜单刷新。“系统工具 → 查看本次启动信息”可查看检测结果与耗时；工具安装页面提供独立的安装状态刷新。
+- **状态检测**：启动检测仅执行一次，首页的 SSH 和容器状态使用启动时结果，WireGuard 安装状态在网络管理菜单中刷新。“系统工具 → 查看本次启动信息”可查看检测结果与耗时；工具安装页面提供独立的安装状态刷新。
 
 Go 迁移、PATH、软链接、工具安装状态及无色输出等细节见 [使用指南](docs/USAGE.md)。
 
@@ -194,15 +193,18 @@ internal/
     security/             SSH 安全策略
     status/               查看生效配置
     rootlogin/            Root SSH 登录策略
-  configuration/          一键初始化、Bash、补全、Vim、tmux 和用户代理
+  configuration/          Bash、补全、Vim、tmux、用户代理和配置标记升级
   tools/                  系统工具菜单
     commands/             常用命令行工具
     golang/               Go 环境管理
+    unattended/           软件包自动更新
+    swap/                 Swap 管理
     ups/                  NUT 安装、配置、服务及备份恢复
     startupinfo/          查看本次启动信息
-  wireguard/              WireGuard 管理
-    interfaces/           接口菜单，含 runtime/ 运行状态和 peers/ 对端管理
-      peers/quickconfig/  对端快速配置
+  network/                网络管理菜单
+    wireguard/            WireGuard 管理
+      interfaces/         接口菜单、运行状态及对端管理
+        peers/quickconfig/ 对端快速配置
   container/              Docker / Podman 检测和选择菜单
     docker/               Docker 安装、卸载和配置
     podman/               Podman 安装和卸载

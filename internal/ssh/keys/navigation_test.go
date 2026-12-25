@@ -128,26 +128,13 @@ func TestInterruptedEditorReturnsToKeyMenu(t *testing.T) {
 		t.Fatalf("expected interrupted editor exit: %v", interrupted)
 	}
 	restoreEditors(t, func(string) bool { return true }, func(string, ...string) error { return interrupted })
-	for _, setup := range []bool{false, true} {
-		t.Run(map[bool]string{false: "keys", true: "setup"}[setup], func(t *testing.T) {
-			account := &system.Account{Home: t.TempDir(), UID: os.Getuid(), GID: os.Getgid()}
-			choice := "v"
-			if setup {
-				choice = "2"
-			}
-			view := newUIWithInput(t, choice+"\nq\nparent-next\n")
-			var err error
-			if setup {
-				err = ensureSSHAuthorizedKeys(view, account)
-			} else {
-				err = configureSSHAuthorizedKeys(view, account)
-			}
-			if !errors.Is(err, ui.ErrReturnToMenu) {
-				t.Fatalf("expected menu return: %v", err)
-			}
-			if next, err := view.Ask("父菜单："); err != nil || next != "parent-next" {
-				t.Fatalf("编辑器取消跨层返回：next=%q err=%v", next, err)
-			}
-		})
+	account := &system.Account{Home: t.TempDir(), UID: os.Getuid(), GID: os.Getgid()}
+	view := newUIWithInput(t, "v\nq\nparent-next\n")
+	err := configureSSHAuthorizedKeys(view, account)
+	if !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatalf("expected menu return: %v", err)
+	}
+	if next, err := view.Ask("父菜单："); err != nil || next != "parent-next" {
+		t.Fatalf("编辑器取消跨层返回：next=%q err=%v", next, err)
 	}
 }

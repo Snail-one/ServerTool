@@ -23,7 +23,7 @@ func Run(view *ui.UI, name string, load func() (Snapshot, error), quickConfig fu
 			return err
 		}
 		ui.ClearScreen()
-		ui.MenuTitle("WireGuard", name, "管理对端")
+		ui.MenuTitle("网络管理", "WireGuard", name, "管理对端")
 		ui.PrintInfoCard("对端概况",
 			ui.CardField{Label: "已保存对端", Value: fmt.Sprintf("%d 个", len(snapshot.AllowedIPs))},
 			ui.CardField{Label: "已配置预共享密钥", Value: fmt.Sprintf("%d 个", snapshot.WithPSK)},

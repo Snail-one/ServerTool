@@ -143,10 +143,6 @@ func isRootAccount(account *system.Account) bool {
 }
 
 func Run() error {
-	return ConfigureBash()
-}
-
-func ConfigureBash() error {
 	account, err := system.CurrentTargetUser()
 	if err != nil {
 		return err

@@ -145,7 +145,7 @@ func wireGuardPublicKey(settings []wireGuardSetting) string {
 
 func showWireGuardProfile(name string) error {
 	ui.ClearScreen()
-	ui.MenuTitle("WireGuard", name, "查看配置")
+	ui.MenuTitle("网络管理", "WireGuard", name, "查看配置")
 	data, err := readWireGuardProfile(name)
 	if err != nil {
 		return err
@@ -191,7 +191,7 @@ func createWireGuardProfile(view *ui.UI) error {
 	defaults := func() bool { return useDefaults }
 	err := ui.RunPromptSteps(
 		ui.PromptStep{Run: func() error {
-			ui.StartPage("WireGuard", "新建配置", "接口名")
+			ui.StartPage("网络管理", "WireGuard", "新建配置", "接口名")
 			ui.PrintField("配置方式", "回车逐步配置 wg0，输入接口名使用编辑器")
 			var err error
 			name, err = view.Ask("请输入接口名（回车使用 wg0，0/q 返回）：")
@@ -219,14 +219,14 @@ func createWireGuardProfile(view *ui.UI) error {
 			return nil
 		}},
 		ui.PromptStep{Enabled: defaults, Run: func() error {
-			ui.StartPage("WireGuard", "新建配置", name, "隧道地址")
+			ui.StartPage("网络管理", "WireGuard", "新建配置", name, "隧道地址")
 			var err error
 			device = nil
 			address, err = askWireGuardAddress(view)
 			return err
 		}},
 		ui.PromptStep{Enabled: defaults, Run: func() error {
-			ui.StartPage("WireGuard", "新建配置", name, "首个对端")
+			ui.StartPage("网络管理", "WireGuard", "新建配置", name, "首个对端")
 			ui.PrintField("本机隧道地址", address)
 			peer, err := askFirstWireGuardPeer(view)
 			if err != nil {
@@ -242,7 +242,7 @@ func createWireGuardProfile(view *ui.UI) error {
 			return nil
 		}},
 		ui.PromptStep{Enabled: func() bool { return !useDefaults }, Run: func() error {
-			ui.StartPage("WireGuard", "新建配置", name, "编辑配置")
+			ui.StartPage("网络管理", "WireGuard", "新建配置", name, "编辑配置")
 			var err error
 			if data == nil {
 				data, err = newWireGuardDevice(defaultWireGuardAddress)
@@ -259,7 +259,7 @@ func createWireGuardProfile(view *ui.UI) error {
 			return err
 		}},
 		ui.PromptStep{Run: func() error {
-			ui.StartPage("WireGuard", "新建配置", name, "确认保存")
+			ui.StartPage("网络管理", "WireGuard", "新建配置", name, "确认保存")
 			config, err := parseWireGuardConfig(data)
 			if err != nil {
 				return err
@@ -704,7 +704,7 @@ func rotateWireGuardKeys(view *ui.UI, name string) error {
 		return fmt.Errorf("更换 WireGuard 密钥需要 root 权限")
 	}
 	ui.ClearScreen()
-	ui.MenuTitle("WireGuard", name, "更换密钥")
+	ui.MenuTitle("网络管理", "WireGuard", name, "更换密钥")
 	before, err := readWireGuardProfile(name)
 	if err != nil {
 		return err

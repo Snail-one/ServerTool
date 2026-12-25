@@ -13,20 +13,6 @@ import (
 	"snail_tool/internal/ui"
 )
 
-func TestEnsureSSHAuthorizedKeysAllowsQToReturn(t *testing.T) {
-	home := t.TempDir()
-	account := &system.Account{Name: "test", Home: home}
-	view := newUIWithInput(t, "q\n")
-
-	err := ensureSSHAuthorizedKeys(view, account)
-	if !errors.Is(err, ui.ErrReturnToMenu) {
-		t.Fatalf("输入 q 应返回菜单，得到：%v", err)
-	}
-	if system.DirExists(filepath.Join(home, ".ssh")) {
-		t.Fatal("取消一键初始化时不应创建 .ssh 目录")
-	}
-}
-
 func TestDeleteSelectedKeysPreservesConcurrentChanges(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "authorized_keys")
 	original := "ssh-ed25519 original old-key\n"
@@ -39,26 +25,6 @@ func TestDeleteSelectedKeysPreservesConcurrentChanges(t *testing.T) {
 	}
 	if storage.ReadFileString(path) != updated {
 		t.Fatal("concurrent SSH key removed")
-	}
-}
-
-func TestEnsureSSHAuthorizedKeysOpensEditor(t *testing.T) {
-	home := t.TempDir()
-	account := &system.Account{Name: "test", Home: home, UID: os.Getuid(), GID: os.Getgid()}
-	validKey := generateTestPublicKey(t)
-	restoreEditors(t, func(name string) bool { return name == "vim" }, func(name string, args ...string) error {
-		if name != "vim" || len(args) != 1 {
-			t.Fatalf("unexpected editor launch: %s %v", name, args)
-		}
-		return os.WriteFile(args[0], []byte(validKey+"\n"), 0600)
-	})
-	view := newUIWithInput(t, "2\n")
-
-	if err := ensureSSHAuthorizedKeys(view, account); err != nil {
-		t.Fatalf("使用 vim 添加公钥失败：%v", err)
-	}
-	if !IsConfigured(account) {
-		t.Fatal("编辑器保存的公钥未被识别")
 	}
 }
 

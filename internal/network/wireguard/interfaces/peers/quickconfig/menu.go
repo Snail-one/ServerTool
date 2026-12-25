@@ -21,7 +21,7 @@ func Run(view *ui.UI, name string, profile Profile, endpointValid func(string) b
 	selected := -1
 	for {
 		ui.ClearScreen()
-		ui.MenuTitle("WireGuard", name, "管理对端", "快速配置")
+		ui.MenuTitle("网络管理", "WireGuard", name, "管理对端", "快速配置")
 		ui.PrintInfoCard("本机配置",
 			ui.CardField{Label: "隧道地址", Value: profile.Addresses},
 			ui.CardField{Label: "监听端口", Value: profile.ListenPort},

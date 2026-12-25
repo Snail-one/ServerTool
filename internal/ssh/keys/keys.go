@@ -47,116 +47,12 @@ var authorizedKeyTypes = map[string]struct{}{
 }
 
 func Run(view *ui.UI) error {
-	return ConfigureSSH(view)
-}
-
-func ConfigureSSH(view *ui.UI) error {
 	account, err := system.CurrentTargetUser()
 	if err != nil {
 		return err
 	}
 
 	return configureSSHAuthorizedKeys(view, account)
-}
-
-// EnsureSSHAuthorizedKeys requires at least one authorized key before a setup
-// workflow is allowed to continue to SSH hardening.
-func EnsureSSHAuthorizedKeys(view *ui.UI) error {
-	account, err := system.CurrentTargetUser()
-	if err != nil {
-		return err
-	}
-	return ensureSSHAuthorizedKeys(view, account)
-}
-
-func ensureSSHAuthorizedKeys(view *ui.UI, account *system.Account) error {
-	log.Info("当前配置用户：", account.Name)
-	if err := printAuthorizedKeys(account); err != nil {
-		return err
-	}
-	fmt.Println()
-
-	if IsConfigured(account) {
-		log.Info("已存在 SSH 公钥，可安全进入下一步")
-		return nil
-	}
-
-	notice := "一键初始化必须先添加至少一把有效 SSH 公钥"
-	for {
-		if IsConfigured(account) {
-			return nil
-		}
-
-		ui.StartPage("配置管理", "一键初始化", "添加 SSH 公钥")
-		ui.PrintField("配置用户", account.Name)
-		if notice != "" {
-			log.Warn(notice)
-			notice = ""
-		}
-		ui.MenuSection("请选择添加方式")
-		ui.MenuOption("1", "粘贴公钥")
-		ui.MenuOptionHint("2", "使用编辑器打开", "自动选择 vim / vi / nano")
-		ui.MenuExit("0/q", "返回")
-
-		choice, err := view.Ask("请选择：")
-		if err != nil {
-			return err
-		}
-		fmt.Println()
-		if ui.IsReturnChoice(choice) {
-			log.Info("已取消一键初始化")
-			return ui.ErrReturnToMenu
-		}
-
-		switch strings.ToLower(choice) {
-		case "1":
-			if err := pasteRequiredSSHAuthorizedKey(view, account); err != nil {
-				return err
-			}
-		case "2":
-			if _, err := openAuthorizedKeysWithPreferredEditor(view, account); err != nil {
-				if errors.Is(err, ui.ErrReturnToMenu) {
-					continue
-				}
-				return err
-			}
-			if !IsConfigured(account) {
-				notice = "仍未检测到有效 SSH 公钥"
-			}
-		default:
-			notice = "无效选项，请重新输入"
-		}
-		fmt.Println()
-	}
-}
-
-func pasteRequiredSSHAuthorizedKey(view *ui.UI, account *system.Account) error {
-	ui.StartPage("配置管理", "一键初始化", "添加 SSH 公钥", "粘贴公钥")
-	ui.PrintField("配置用户", account.Name)
-	for {
-		pubkey, err := view.Ask("请粘贴 SSH 公钥（必填，0/q 返回）：")
-		if err != nil {
-			return err
-		}
-		if ui.IsReturnChoice(pubkey) {
-			return nil
-		}
-		if strings.TrimSpace(pubkey) == "" {
-			log.Warn("SSH 公钥不能为空；未添加公钥不会继续配置 SSH 安全策略")
-			continue
-		}
-		if err := system.ValidateSSHPublicKey(pubkey); err != nil {
-			log.Warn(err)
-			continue
-		}
-		if err := installAuthorizedKey(account, pubkey); err != nil {
-			return err
-		}
-		if !IsConfigured(account) {
-			return fmt.Errorf("SSH 公钥写入后校验失败")
-		}
-		return nil
-	}
 }
 
 func IsConfigured(account *system.Account) bool {
@@ -422,28 +318,6 @@ func checkAuthorizedKeysVersion(path, original string) error {
 	if !exists || string(latest) != original {
 		return fmt.Errorf("SSH 公钥文件在选择期间已变化，请重新选择")
 	}
-	return nil
-}
-
-func printAuthorizedKeys(account *system.Account) error {
-	authKeys := authorizedKeysPath(account)
-	if !system.FileExists(authKeys) {
-		log.Info("未发现 SSH authorized_keys")
-		return nil
-	}
-
-	data, err := os.ReadFile(authKeys)
-	if err != nil {
-		return err
-	}
-
-	entries := authorizedKeyEntries(string(data))
-	if len(entries) == 0 {
-		log.Info("未发现 SSH 公钥")
-		return nil
-	}
-
-	printAuthorizedKeyEntries(entries)
 	return nil
 }
 

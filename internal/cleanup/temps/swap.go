@@ -9,8 +9,8 @@ import (
 	"strings"
 	"syscall"
 
-	"snail_tool/internal/configuration/swap"
 	"snail_tool/internal/storage"
+	"snail_tool/internal/tools/swap"
 )
 
 var (

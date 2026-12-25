@@ -48,7 +48,7 @@ func Run(view *ui.UI) error {
 	invalidChoice := false
 	for {
 		ui.ClearScreen()
-		ui.MenuTitle("WireGuard")
+		ui.MenuTitle("网络管理", "WireGuard")
 		tools := detectWireGuardTools()
 		fields := []ui.CardField{{Label: "工具状态", Value: tools.badge()}}
 		if tools.wg {
@@ -97,7 +97,7 @@ func Run(view *ui.UI) error {
 			ui.MenuShortcutHint("u", "卸载 WireGuard 工具", "停止接口并关闭自启，保留配置")
 		}
 		ui.MenuOption("r", "刷新状态")
-		ui.MenuExit("0/q", "返回主菜单")
+		ui.MenuExit("0/q", "返回网络管理")
 
 		if invalidChoice {
 			ui.InvalidChoice()
@@ -138,7 +138,7 @@ func Run(view *ui.UI) error {
 }
 
 func installWireGuard(view *ui.UI) error {
-	ui.StartPage("WireGuard", "安装工具")
+	ui.StartPage("网络管理", "WireGuard", "安装工具")
 	if !isRoot() {
 		return fmt.Errorf("安装 WireGuard 需要 root 权限，请使用 sudo 运行本工具")
 	}
@@ -164,7 +164,7 @@ func installWireGuard(view *ui.UI) error {
 }
 
 func uninstallWireGuard(view *ui.UI) error {
-	ui.StartPage("WireGuard", "卸载工具")
+	ui.StartPage("网络管理", "WireGuard", "卸载工具")
 	if !isRoot() {
 		return fmt.Errorf("卸载 WireGuard 需要 root 权限，请使用 sudo 运行本工具")
 	}

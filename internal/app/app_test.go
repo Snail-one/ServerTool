@@ -35,7 +35,7 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 		"2   SSH 管理",
 		"3   配置管理",
 		"4   系统工具",
-		"5   WireGuard",
+		"5   网络管理",
 		"6   容器管理",
 		"7   Nginx 管理",
 		"c   清理配置",
@@ -49,7 +49,7 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 		t.Fatalf("NO_COLOR 模式不应包含 ANSI 转义序列：%q", output)
 	}
 	if !strings.Contains(output, "防火墙管理\n\n  2   SSH 管理") ||
-		!strings.Contains(output, "配置管理\n\n  4   系统工具\n  5   WireGuard") ||
+		!strings.Contains(output, "配置管理\n\n  4   系统工具\n  5   网络管理") ||
 		!strings.Contains(output, "]\n\n  c   清理配置") {
 		t.Fatalf("主菜单分组之间应空一行：\n%s", output)
 	}
@@ -58,14 +58,14 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 	} else if cleanup := strings.Index(output, "c   清理配置"); cleanup < 0 || cleanup < toolbox {
 		t.Fatalf("清理配置应在系统工具之后：\n%s", output)
 	}
-	for _, removed := range []string{"开发环境", "通用配置", "一键配置", "一键初始化"} {
+	for _, removed := range []string{"开发环境", "通用配置", "WireGuard"} {
 		if strings.Contains(output, removed) {
 			t.Fatalf("主菜单不应保留独立的%s入口：\n%s", removed, output)
 		}
 	}
 	badgeColumn := -1
 	for _, line := range strings.Split(output, "\n") {
-		for _, label := range []string{"1   防火墙管理", "3   配置管理", "4   系统工具"} {
+		for _, label := range []string{"1   防火墙管理", "3   配置管理", "4   系统工具", "5   网络管理"} {
 			if strings.Contains(line, label) && strings.Contains(line, "[") {
 				t.Fatalf("主菜单 %s 不应显示状态徽标：%q", label, line)
 			}
@@ -87,7 +87,7 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 }
 
 func isMainStatusRow(line string) bool {
-	for _, label := range []string{"2   SSH 管理", "5   WireGuard", "6   容器管理", "7   Nginx 管理"} {
+	for _, label := range []string{"2   SSH 管理", "6   容器管理", "7   Nginx 管理"} {
 		if strings.Contains(line, label) {
 			return true
 		}

@@ -5,8 +5,8 @@ import (
 	"net/netip"
 	"strings"
 
+	"snail_tool/internal/network/wireguard/interfaces/peers/quickconfig"
 	"snail_tool/internal/ui"
-	"snail_tool/internal/wireguard/interfaces/peers/quickconfig"
 )
 
 func wireGuardInterfacePrefixes(settings []wireGuardSetting) (string, error) {

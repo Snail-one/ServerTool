@@ -60,11 +60,7 @@ func IsManagedVimConfigContent(content string) bool {
 	return strings.TrimSpace(content) == strings.TrimSpace(legacyVimrcContent)
 }
 
-func Run(view *ui.UI) error {
-	return ConfigureVim(view)
-}
-
-func ConfigureVim(_ *ui.UI) error {
+func Run(_ *ui.UI) error {
 	account, err := system.CurrentTargetUser()
 	if err != nil {
 		return err

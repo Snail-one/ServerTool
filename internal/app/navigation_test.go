@@ -1,0 +1,65 @@
+package app
+
+import (
+	"errors"
+	"os"
+	"strings"
+	"testing"
+
+	"snail_tool/internal/configuration"
+	"snail_tool/internal/network"
+	"snail_tool/internal/tools"
+	"snail_tool/internal/ui"
+)
+
+func TestModuleMenus(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	t.Setenv("PATH", t.TempDir())
+	for _, tt := range []struct {
+		name, answers string
+		run           func(*ui.UI) error
+		want, absent  []string
+	}{
+		{"configuration", "q\n", configuration.Run, []string{"终端环境", "1   Bash 配置", "2   Bash 自动补全", "3   Vim 配置", "4   tmux 配置", "网络环境", "5   HTTP/HTTPS 代理", "m   升级配置标记"}, []string{"Swap 管理", "SSH 公钥"}},
+		{"tools", "4\nq\nq\n", func(v *ui.UI) error { return tools.Run(v, nil) }, []string{"软件管理", "1   常用命令行工具", "2   Go 语言环境", "3   软件包自动更新", "系统管理", "4   Swap 管理", "5   UPS（NUT）", "系统工具  ›  Swap 管理", "软件管理"}, []string{"WireGuard", "配置管理  ›  Swap 管理"}},
+		{"network", "1\nq\nq\n", network.Run, []string{"1   WireGuard", "网络管理  ›  WireGuard", "返回网络管理", "1   WireGuard"}, []string{"Swap 管理"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			input, err := os.CreateTemp(t.TempDir(), "input")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer input.Close()
+			if _, err = input.WriteString(tt.answers + "parent-next\n"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = input.Seek(0, 0); err != nil {
+				t.Fatal(err)
+			}
+			prev := os.Stdin
+			os.Stdin = input
+			v := ui.New()
+			os.Stdin = prev
+			output := captureStdout(t, func() { err = tt.run(v) })
+			if !errors.Is(err, ui.ErrReturnToMenu) {
+				t.Fatal(err)
+			}
+			if next, e := v.ReadLine(); e != nil || next != "parent-next" {
+				t.Fatalf("unexpected parent input %q: %v", next, e)
+			}
+			rest := output
+			for _, label := range tt.want {
+				_, after, ok := strings.Cut(rest, label)
+				if !ok {
+					t.Fatalf("缺少菜单项 %q 或顺序错误：\n%s", label, output)
+				}
+				rest = after
+			}
+			for _, label := range tt.absent {
+				if strings.Contains(output, label) {
+					t.Fatalf("多余菜单项 %q", label)
+				}
+			}
+		})
+	}
+}

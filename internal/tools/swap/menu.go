@@ -23,7 +23,11 @@ func StatusBadge() string {
 		return ui.SoftwareBadge("检测失败", false)
 	}
 	if len(active) != 0 {
-		return ui.SoftwareBadge("已启用", true)
+		var total uint64
+		for _, entry := range active {
+			total += entry.totalKiB
+		}
+		return ui.SoftwareBadge(formatSwapSize(total), true)
 	}
 	return ui.SoftwareBadge("未启用", false)
 }
@@ -31,7 +35,7 @@ func StatusBadge() string {
 func Run(view *ui.UI) error {
 	for {
 		ui.ClearScreen()
-		ui.MenuTitle("配置管理", "Swap 管理")
+		ui.MenuTitle("系统工具", "Swap 管理")
 		active, err := activeSwaps()
 		if err != nil {
 			ui.PrintWarningCard("Swap 信息", ui.CardField{Label: "当前状态", Value: "检测失败", Detail: err.Error()})
@@ -73,7 +77,7 @@ func promptCreate(view *ui.UI) error {
 		return err
 	}
 	ui.ClearScreen()
-	ui.MenuTitle("配置管理", "Swap 管理", "创建 Swap")
+	ui.MenuTitle("系统工具", "Swap 管理", "创建 Swap")
 	ui.PrintInfoCard("Swap 容量示例",
 		ui.CardField{Label: "默认容量", Value: fmt.Sprintf("%d MiB（直接回车）", defaultSwapMiB)},
 		ui.CardField{Label: "常用容量", Value: "2G、4G、8G、16G"},
@@ -155,7 +159,7 @@ func showSwapTarget(title string) (swapTarget, error) {
 		return swapTarget{}, err
 	}
 	ui.ClearScreen()
-	ui.MenuTitle("配置管理", "Swap 管理", title)
+	ui.MenuTitle("系统工具", "Swap 管理", title)
 	fields := []ui.CardField{
 		{Label: "文件", Value: target.path},
 		{Label: "文件大小", Value: formatSwapSize(uint64(target.info.Size()) / 1024)},
