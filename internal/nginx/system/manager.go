@@ -28,6 +28,34 @@ func output(cmd string, args ...string) (string, error) {
 	return out, nil
 }
 func active() bool { _, err := output("systemctl", "is-active", "--quiet", "nginx"); return err == nil }
+
+func stateText() string {
+	if active() {
+		return "运行中"
+	}
+	return "已停止"
+}
+
+func versionText() string {
+	version, _ := output("nginx", "-v")
+	version = strings.TrimSpace(strings.TrimPrefix(version, "nginx version:"))
+	if version == "" {
+		return "未知"
+	}
+	return version
+}
+
+func autostartText() string {
+	enabled, _ := output("systemctl", "is-enabled", "nginx")
+	switch enabled {
+	case "enabled":
+		return "已开启"
+	case "disabled":
+		return "已关闭"
+	default:
+		return "未知"
+	}
+}
 func detect() (manager, error) {
 	m := manager{cronPath: ssl.CronPath, main: "/etc/nginx/nginx.conf", store: storage.BackupStore{Root: storage.DataDir, Module: "nginx"}}
 	if platform.CommandExists("nginx") {

@@ -116,7 +116,6 @@ func systemMenuGroups(installed bool) []menuGroup {
 		{title: "站点管理", items: []string{"站点管理", "添加反向代理", "添加静态网站"}},
 		{title: "配置与维护", items: []string{"全局配置", "检查配置", "查看日志", "备份与恢复"}},
 		{title: "网络转发", items: []string{"TCP / UDP 转发"}},
-		{title: "卸载", items: []string{"卸载 System Nginx"}},
 	}
 }
 
@@ -157,21 +156,13 @@ func systemRun(v *ui.UI, m manager) error {
 			case 5:
 				return c.global()
 			case 6:
-				if e := m.check(); e != nil {
-					return e
-				}
-				if e := c.confirm("重新加载 nginx.service？"); e != nil {
-					return e
-				}
-				return reload()
+				return c.checkConfig(m)
 			case 7:
 				return c.logs()
 			case 8:
 				return c.backups("")
 			case 9:
 				return c.configure(file{}, site{Kind: "tcp"})
-			case 10:
-				return c.uninstallSystem()
 			}
 			return nil
 		})
@@ -203,6 +194,14 @@ func (c console) uninstallSystem() error {
 	default:
 		return fmt.Errorf("不支持自动卸载 %s 上的 nginx", pm.Name)
 	}
+	ui.StartPage("Nginx", "System Nginx", "卸载 System Nginx")
+	ui.PrintInfoCard("卸载信息",
+		ui.CardField{Label: "软件包", Value: "nginx"},
+		ui.CardField{Label: "包管理器", Value: pm.Name},
+		ui.CardField{Label: "服务状态", Value: stateText()},
+		ui.CardField{Label: "保留内容", Value: "/etc/nginx 配置、统一证书库、acme.sh、stream 模块和容器数据"},
+	)
+	fmt.Println()
 	if err := c.confirm("停止 nginx.service 并使用 " + pm.Name + " 卸载 nginx 软件包？站点配置、证书、acme.sh、stream 模块和容器数据不会自动删除"); err != nil {
 		return err
 	}
@@ -262,6 +261,20 @@ func (c console) install() error {
 func (c console) service() error {
 	verbs := []string{"status", "start", "stop", "restart", "reload", "enable", "disable"}
 	ui.StartPage("Nginx", "System Nginx", "服务管理")
+	if platform.CommandExists("nginx") {
+		ui.PrintInfoCard("服务状态",
+			ui.CardField{Label: "运行状态", Value: stateText()},
+			ui.CardField{Label: "开机自启", Value: autostartText()},
+			ui.CardField{Label: "版本", Value: versionText()},
+			ui.CardField{Label: "主配置", Value: c.main},
+		)
+	} else {
+		ui.PrintInfoCard("服务状态",
+			ui.CardField{Label: "状态", Value: "未安装"},
+			ui.CardField{Label: "主配置", Value: c.main},
+		)
+	}
+	fmt.Println()
 	i, e := c.pick([]string{"查看状态", "启动", "停止", "重启", "重载", "开启自启", "关闭自启"})
 	if e != nil {
 		return e
@@ -280,6 +293,23 @@ func (c console) service() error {
 		return reload()
 	}
 	return platform.Run("systemctl", "--no-pager", verbs[i], "nginx")
+}
+
+func (c console) checkConfig(m manager) error {
+	ui.StartPage("Nginx", "System Nginx", "检查配置")
+	ui.PrintInfoCard("配置检查",
+		ui.CardField{Label: "主配置", Value: m.main},
+		ui.CardField{Label: "运行状态", Value: stateText()},
+		ui.CardField{Label: "开机自启", Value: autostartText()},
+	)
+	fmt.Println()
+	if e := m.check(); e != nil {
+		return e
+	}
+	if e := c.confirm("重新加载 nginx.service？"); e != nil {
+		return e
+	}
+	return reload()
 }
 
 func (c console) save(batch []change) error {
@@ -327,6 +357,17 @@ func (c console) backups(filter string) error {
 	if e != nil {
 		return e
 	}
+	backupDir := filepath.Join(c.store.Root, "backups", "nginx")
+	fields := []ui.CardField{
+		{Label: "备份目录", Value: backupDir},
+		{Label: "历史记录", Value: fmt.Sprintf("%d 份", len(list))},
+		{Label: "保留策略", Value: fmt.Sprintf("每个来源最多 %d 份", storage.MaxBackupSnapshots)},
+	}
+	if filter != "" {
+		fields = append(fields, ui.CardField{Label: "备份对象", Value: filter})
+	}
+	ui.PrintInfoCard("备份状态", fields...)
+	fmt.Println()
 	var labels, paths []string
 	if filter == "" {
 		labels = append(labels, "立即备份主配置与全部托管文件")

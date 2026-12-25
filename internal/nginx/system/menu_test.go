@@ -30,7 +30,7 @@ func scripted(t *testing.T, answers string) *ui.UI {
 }
 func TestSystemMenuRendersCategoriesAndKeepsOptionOrder(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
-	c := console{fixture(t), scripted(t, "11\n")}
+	c := console{fixture(t), scripted(t, "10\n")}
 	output, err := os.CreateTemp(t.TempDir(), "nginx-menu-output")
 	if err != nil {
 		t.Fatal(err)
@@ -43,8 +43,8 @@ func TestSystemMenuRendersCategoriesAndKeepsOptionOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if index != 10 {
-		t.Fatalf("option 11 mapped to index %d", index)
+	if index != 9 {
+		t.Fatalf("option 10 mapped to index %d", index)
 	}
 	data, err := os.ReadFile(output.Name())
 	if err != nil {
@@ -56,7 +56,6 @@ func TestSystemMenuRendersCategoriesAndKeepsOptionOrder(t *testing.T) {
 		"站点管理\n\n  3   站点管理\n  4   添加反向代理\n  5   添加静态网站",
 		"配置与维护\n\n  6   全局配置\n  7   检查配置\n  8   查看日志\n  9   备份与恢复",
 		"网络转发\n\n  10  TCP / UDP 转发",
-		"卸载\n\n  11  卸载 System Nginx",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("menu missing %q in:\n%s", want, text)

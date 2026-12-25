@@ -412,7 +412,7 @@ func containerMenuGroups() []menuGroup {
 	return []menuGroup{
 		{title: "配置与检查", items: []string{"查看完整配置", "测试配置", "测试并重载", "配置 HTTPS 站点"}},
 		{title: "日志与信息", items: []string{"查看容器日志", "查看配置挂载路径"}},
-		{title: "容器操作", items: []string{"重启容器", "切换容器", "卸载容器"}},
+		{title: "容器操作", items: []string{"重启容器", "切换容器"}},
 	}
 }
 
@@ -445,8 +445,6 @@ func (c console) containerAction(index int, container nginxContainer) error {
 		}
 		fmt.Println("容器已重启")
 		return nil
-	case 8:
-		return c.uninstallContainer(container)
 	}
 	return nil
 }
@@ -583,12 +581,6 @@ func containerRun(v *ui.UI) error {
 			}
 			if action == 7 {
 				forceAll = true
-				break
-			}
-			if action == 8 {
-				ui.RunAction(v, "卸载容器失败", func() error {
-					return c.containerAction(action, selected)
-				})
 				break
 			}
 			ui.RunAction(v, "容器内 Nginx 操作未完成", func() error {

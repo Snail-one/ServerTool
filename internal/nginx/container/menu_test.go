@@ -144,7 +144,7 @@ func TestContainerMenuRendersCategories(t *testing.T) {
 	for _, want := range []string{
 		"配置与检查\n\n  1   查看完整配置\n  2   测试配置\n  3   测试并重载\n  4   配置 HTTPS 站点",
 		"日志与信息\n\n  5   查看容器日志\n  6   查看配置挂载路径",
-		"容器操作\n\n  7   重启容器\n  8   切换容器\n  9   卸载容器",
+		"容器操作\n\n  7   重启容器\n  8   切换容器",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("container menu missing %q in:\n%s", want, text)

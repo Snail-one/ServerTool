@@ -15,16 +15,35 @@ import (
 
 func (c console) global() error {
 	ui.StartPage("Nginx", "System Nginx", "全局配置")
-	i, e := c.pick([]string{"查看主配置", "手动编辑 nginx.conf", "已有配置 / 默认站点 / 导入", "修改常用全局指令", "查看完整配置 nginx -T", "恢复主配置", "重新接入托管目录"})
-	if e != nil {
-		return e
-	}
 	main, e := read(c.main)
 	if e != nil {
 		return e
 	}
+	fields := []ui.CardField{{Label: "主配置", Value: c.main}}
+	if main.Exists {
+		httpStatus, streamStatus := "未接入", "未接入"
+		if strings.Contains(main.Text, c.block("http")) {
+			httpStatus = "已接入"
+		}
+		if strings.Contains(main.Text, c.block("stream")) {
+			streamStatus = "已接入"
+		}
+		fields = append(fields,
+			ui.CardField{Label: "HTTP 接入", Value: httpStatus},
+			ui.CardField{Label: "Stream 接入", Value: streamStatus},
+			ui.CardField{Label: "配置大小", Value: fmt.Sprintf("%d 字节", len(main.Text))},
+		)
+	} else {
+		fields = append(fields, ui.CardField{Label: "状态", Value: "未找到主配置"})
+	}
+	ui.PrintInfoCard("全局配置", fields...)
+	fmt.Println()
 	if !main.Exists {
 		return fmt.Errorf("未找到 %s", c.main)
+	}
+	i, e := c.pick([]string{"查看主配置", "手动编辑 nginx.conf", "已有配置 / 默认站点 / 导入", "修改常用全局指令", "查看完整配置 nginx -T", "恢复主配置", "重新接入托管目录"})
+	if e != nil {
+		return e
 	}
 	switch i {
 	case 0:
@@ -107,6 +126,13 @@ func (c console) logs() error {
 	ui.StartPage("Nginx", "System Nginx", "查看日志")
 	paths, _ := filepath.Glob("/var/log/nginx/*.log")
 	sort.Strings(paths)
+	ui.PrintInfoCard("日志信息",
+		ui.CardField{Label: "日志目录", Value: "/var/log/nginx"},
+		ui.CardField{Label: "日志文件", Value: fmt.Sprintf("%d 个", len(paths))},
+		ui.CardField{Label: "服务日志", Value: "nginx.service（systemd journal）"},
+		ui.CardField{Label: "读取行数", Value: "最近 100 行"},
+	)
+	fmt.Println()
 	i, e := c.pick(append(paths, "nginx.service 日志", "自定义日志路径"))
 	if e != nil {
 		return e

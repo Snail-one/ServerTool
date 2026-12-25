@@ -26,6 +26,20 @@ func (c console) configure(old file, s site) error {
 		}
 	}
 	ui.StartPage("Nginx", "System Nginx", title)
+	group := "http"
+	if s.stream() {
+		group = "stream"
+	}
+	card := []ui.CardField{
+		{Label: "配置类型", Value: title},
+		{Label: "托管目录", Value: c.dir(group)},
+		{Label: "主配置", Value: c.main},
+	}
+	if old.Exists {
+		card = append(card, ui.CardField{Label: "配置文件", Value: old.Path})
+	}
+	ui.PrintInfoCard(title, card...)
+	fmt.Println()
 	f := common.Form{V: c.v}
 	fmt.Println("留空保留默认值，- 清空可选项，0/q 取消")
 	if !old.Exists {
@@ -36,7 +50,6 @@ func (c console) configure(old file, s site) error {
 		s.Size = 100
 		s.Buffer = true
 	}
-	group := "http"
 	if s.stream() {
 		group = "stream"
 		s.Name = f.Ask("规则名称", s.Name)
@@ -199,6 +212,7 @@ func (c console) sites() error {
 		return e
 	}
 	var labels []string
+	enabled, disabled, detached := 0, 0, 0
 	for _, x := range files {
 		state := "启用"
 		if !strings.Contains(main.Text, c.block(filepath.Base(filepath.Dir(x.Path)))) {
@@ -206,6 +220,14 @@ func (c console) sites() error {
 		}
 		if strings.HasSuffix(x.Path, ".off") {
 			state = "停用"
+		}
+		switch state {
+		case "启用":
+			enabled++
+		case "停用":
+			disabled++
+		default:
+			detached++
 		}
 		label := filepath.Base(x.Path) + "  原文"
 		if s, ok := decode(x.Text); ok {
@@ -217,6 +239,14 @@ func (c console) sites() error {
 		}
 		labels = append(labels, state+"  "+label)
 	}
+	ui.PrintInfoCard("站点概览",
+		ui.CardField{Label: "托管文件", Value: fmt.Sprintf("%d 个", len(files))},
+		ui.CardField{Label: "启用", Value: strconv.Itoa(enabled)},
+		ui.CardField{Label: "停用", Value: strconv.Itoa(disabled)},
+		ui.CardField{Label: "未接入", Value: strconv.Itoa(detached)},
+		ui.CardField{Label: "配置目录", Value: c.dir("http")},
+	)
+	fmt.Println()
 	i, e := c.pick(append(labels, "批量切换启停", "批量原文编辑", "已有配置 / 导入"))
 	if e != nil {
 		return e
@@ -240,14 +270,39 @@ func (c console) sites() error {
 	}
 	x := files[i]
 	ui.StartPage("Nginx", "System Nginx", "站点管理", filepath.Base(x.Path))
-	fmt.Println(x.Path)
+	s, ok := decode(x.Text)
+	if ok {
+		kind := s.Kind
+		target := s.Target
+		if target == "" {
+			target = "/usr/share/nginx/html"
+		}
+		fields := []ui.CardField{
+			{Label: "名称", Value: s.Name},
+			{Label: "类型", Value: kind},
+			{Label: "监听端口", Value: strconv.Itoa(s.Port)},
+			{Label: "目标", Value: target},
+			{Label: "配置文件", Value: x.Path},
+		}
+		if s.Cert != "" {
+			fields = append(fields,
+				ui.CardField{Label: "HTTPS", Value: fmt.Sprintf("%d · %s", s.TLS, expiry(s.Cert))},
+				ui.CardField{Label: "证书", Value: s.Cert},
+			)
+		}
+		ui.PrintInfoCard("站点信息", fields...)
+	} else {
+		ui.PrintInfoCard("站点信息",
+			ui.CardField{Label: "文件", Value: x.Path},
+			ui.CardField{Label: "状态", Value: "原文配置，无法解析为表单站点"},
+		)
+	}
 	fmt.Println()
 	options := []string{"查看完整配置", "表单修改 / HTTPS / 高级设置", "手动编辑", "切换启停", "查看历史并恢复", "删除配置（保留网站文件和证书）", "查看访问日志"}
 	action, e := c.pick(options)
 	if e != nil {
 		return e
 	}
-	s, ok := decode(x.Text)
 	switch action {
 	case 0:
 		fmt.Print(x.Text)
@@ -280,7 +335,7 @@ func (c console) sites() error {
 	return nil
 }
 func (c console) existing() error {
-	ui.StartPage("Nginx", "System Nginx", "全局配置", "已有配置 / 导入")
+	ui.StartPage("Nginx", "System Nginx", "已有配置 / 导入")
 	paths := map[string]bool{}
 	for _, pattern := range []string{"conf.d/*.conf", "sites-enabled/*", "sites-available/*", "http.d/*.conf"} {
 		found, _ := filepath.Glob(filepath.Join(c.root(), pattern))
@@ -306,6 +361,12 @@ func (c console) existing() error {
 		labels = append(labels, p)
 	}
 	sort.Strings(labels)
+	ui.PrintInfoCard("已有配置",
+		ui.CardField{Label: "配置来源目录", Value: c.root()},
+		ui.CardField{Label: "已发现配置", Value: fmt.Sprintf("%d 个", len(labels))},
+		ui.CardField{Label: "主配置", Value: c.main},
+	)
+	fmt.Println()
 	labels = append(labels, "手动输入配置目录内路径")
 	i, e := c.pick(labels)
 	if e != nil {
