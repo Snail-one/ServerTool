@@ -20,26 +20,12 @@ func sslManagement(v *ui.UI) error {
 		if err != nil {
 			return err
 		}
-		if len(certs) == 0 {
-			fmt.Println("  暂无证书")
-		} else {
-			for _, cert := range certs {
-				source := "acme.sh"
-				if cert.Source == "imported" {
-					source = "导入"
-				}
-				fmt.Printf("  %s  %s  %s\n", cert.Domain, source, common.Expiry(cert.Cert))
-			}
-		}
-		enabled, _, err := ssl.RenewalStatus()
+		enabled, cronExists, err := ssl.RenewalStatus()
 		if err != nil {
 			return err
 		}
-		renewal := "未启用"
-		if enabled {
-			renewal = "已启用"
-		}
-		fmt.Printf("  自动续签：%s\n\n", renewal)
+		ui.PrintInfoCard("SSL 证书管理", sslInfoFields(certs, enabled, cronExists)...)
+		fmt.Println()
 		ui.MenuOption("1", "申请 acme.sh 证书")
 		ui.MenuOption("2", "导入已有证书")
 		ui.MenuOption("3", "应用到系统 Nginx 站点")
@@ -74,6 +60,45 @@ func sslManagement(v *ui.UI) error {
 		}
 	}
 	return ui.ErrReturnToMenu
+}
+
+func sslInfoFields(certs []ssl.Certificate, renewalEnabled, cronExists bool) []ui.CardField {
+	renewal := "未启用"
+	renewalDetail := ssl.CronPath
+	switch {
+	case renewalEnabled:
+		renewal = "已启用"
+		renewalDetail = ssl.CronPath + " · 每天 03:23"
+	case cronExists:
+		renewalDetail = ssl.CronPath + " · 已手动关闭"
+	}
+	acmeStatus := "未安装"
+	acmeDetail := "可在 Nginx → 系统 Nginx → 安装 / 更新 中安装"
+	if path, err := ssl.AcmeBinary(); err == nil {
+		acmeStatus = "已安装"
+		acmeDetail = path + " · 工作目录 " + ssl.AcmeHome
+	}
+	fields := []ui.CardField{
+		{Label: "证书数量", Value: fmt.Sprintf("%d 张", len(certs))},
+		{Label: "acme.sh", Value: acmeStatus, Detail: acmeDetail},
+		{Label: "自动续签", Value: renewal, Detail: renewalDetail},
+		{Label: "证书目录", Value: ssl.Root},
+	}
+	if len(certs) == 0 {
+		fields = append(fields, ui.CardField{Label: "证书", Value: "暂无证书"})
+		return fields
+	}
+	for _, cert := range certs {
+		source := "acme.sh"
+		if cert.Source == "imported" {
+			source = "导入"
+		}
+		fields = append(fields, ui.CardField{
+			Label: cert.Domain,
+			Value: source + " · " + common.Expiry(cert.Cert),
+		})
+	}
+	return fields
 }
 
 func issueCertificate(v *ui.UI) error {

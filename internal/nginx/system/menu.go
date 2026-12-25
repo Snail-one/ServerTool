@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"snail_tool/internal/nginx/ssl"
 	"snail_tool/internal/storage"
 	platform "snail_tool/internal/system"
 	"snail_tool/internal/system/packagemanager"
@@ -226,22 +227,29 @@ func (c console) install() error {
 		stream = "nginx"
 	}
 	packages := []string{"nginx", "acme.sh", cron, stream}
-	labels := []string{"Nginx", "acme.sh（含 Cloudflare DNS）", "cron 自动续签依赖", "stream 模块（按发行版提供）"}
+	labels := []string{"Nginx", "acme.sh（官方仓库，含 Cloudflare DNS）", "cron 自动续签依赖", "stream 模块（按发行版提供）"}
 	for !c.v.InputEnded() {
 		c.page("安装 / 更新")
 		installed, detectErr := packagemanager.Installed(pm, packagemanager.QueryOutput)
-		if detectErr != nil {
-			ui.PrintWarningCard("安装状态检测失败", ui.CardField{Label: "原因", Value: detectErr.Error()})
-		} else {
-			var fields []ui.CardField
-			for index, label := range labels {
-				status := "未安装"
-				if installed[packages[index]] {
+		var fields []ui.CardField
+		for index, label := range labels {
+			status := "未安装"
+			detail := "软件包 " + packages[index]
+			if packages[index] == "acme.sh" {
+				detail = "官方仓库 · " + ssl.AcmeHome
+				if path, err := ssl.AcmeBinary(); err == nil {
 					status = "已安装"
+					detail = path
 				}
-				fields = append(fields, ui.CardField{Label: label, Value: status, Detail: "软件包 " + packages[index]})
+			} else if detectErr == nil && installed[packages[index]] {
+				status = "已安装"
 			}
-			ui.PrintInfoCard("安装状态", fields...)
+			fields = append(fields, ui.CardField{Label: label, Value: status, Detail: detail})
+		}
+		ui.PrintInfoCard("安装状态", fields...)
+		if detectErr != nil {
+			fmt.Println()
+			ui.PrintWarningCard("软件包状态检测失败", ui.CardField{Label: "原因", Value: detectErr.Error()})
 		}
 		fmt.Println()
 		i, e := c.pick(labels)
@@ -249,6 +257,23 @@ func (c console) install() error {
 			return e
 		}
 		ui.RunAction(c.v, "安装 / 更新失败，已返回安装菜单", func() error {
+			if packages[i] == "acme.sh" {
+				if e := c.confirm("从 acme.sh 官方仓库下载并安装到 " + ssl.AcmeHome + "？"); e != nil {
+					return e
+				}
+				if err := ssl.InstallAcme(); err != nil {
+					return err
+				}
+				path, err := ssl.AcmeBinary()
+				if err != nil {
+					return fmt.Errorf("安装后仍未找到 acme.sh: %w", err)
+				}
+				ui.PrintSuccessCard("acme.sh 安装完成",
+					ui.CardField{Label: "程序", Value: path},
+					ui.CardField{Label: "工作目录", Value: ssl.AcmeHome},
+				)
+				return nil
+			}
 			if e := c.confirm("使用 " + pm.Name + " 安装或更新 " + packages[i] + "，可能启动或重启服务？"); e != nil {
 				return e
 			}

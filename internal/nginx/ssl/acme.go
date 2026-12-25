@@ -1,31 +1,231 @@
 package ssl
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"snail_tool/internal/nginx/common"
 	"snail_tool/internal/storage"
+	"snail_tool/internal/tempguard"
 )
 
 const (
 	cronMarker   = "# ServerTool nginx acme.sh\n"
 	disabledCron = cronMarker + "# disabled\n"
+
+	maxAcmeArchiveSize = 16 << 20
+	maxAcmeExtractSize = 64 << 20
+	acmeSubfolders     = "dnsapi deploy notify"
+)
+
+var (
+	acmeArchiveURL = "https://github.com/acmesh-official/acme.sh/archive/refs/heads/master.tar.gz"
+	acmeHTTPClient = &http.Client{Timeout: 2 * time.Minute}
 )
 
 func AcmeBinary() (string, error) {
-	bin, err := exec.LookPath("acme.sh")
-	if err != nil {
-		bin, err = exec.LookPath("/root/.acme.sh/acme.sh")
+	candidates := []string{filepath.Join(AcmeHome, "acme.sh"), "acme.sh", "/root/.acme.sh/acme.sh"}
+	for _, candidate := range candidates {
+		bin, err := exec.LookPath(candidate)
+		if err != nil {
+			continue
+		}
+		return filepath.EvalSymlinks(bin)
 	}
+	return "", fmt.Errorf("请先安装 acme.sh（可在 Nginx 安装菜单中安装，或使用 PATH / /root/.acme.sh/acme.sh）")
+}
+
+// InstallAcme downloads the official acme.sh repository into AcmeHome.
+// Existing account files and certificates in AcmeHome are preserved.
+func InstallAcme() error {
+	release, err := tempguard.Use()
 	if err != nil {
-		return "", fmt.Errorf("请先安装 acme.sh（系统软件源或 /root/.acme.sh/acme.sh）")
+		return err
 	}
-	return filepath.EvalSymlinks(bin)
+	defer release()
+
+	req, err := http.NewRequest(http.MethodGet, acmeArchiveURL, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := acmeHTTPClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("下载 acme.sh 失败: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("下载 acme.sh 失败: HTTP %s", resp.Status)
+	}
+	if resp.ContentLength > maxAcmeArchiveSize {
+		return fmt.Errorf("acme.sh 归档超过大小限制")
+	}
+	archive, err := io.ReadAll(io.LimitReader(resp.Body, maxAcmeArchiveSize+1))
+	if err != nil {
+		return fmt.Errorf("下载 acme.sh 失败: %w", err)
+	}
+	if len(archive) > maxAcmeArchiveSize {
+		return fmt.Errorf("acme.sh 归档超过大小限制")
+	}
+
+	staging, err := os.MkdirTemp("", "servertool-acme-*")
+	if err != nil {
+		return fmt.Errorf("创建 acme.sh 临时目录失败: %w", err)
+	}
+	defer os.RemoveAll(staging)
+
+	root, err := extractAcmeArchive(archive, staging)
+	if err != nil {
+		return err
+	}
+	return publishAcme(root)
+}
+
+func extractAcmeArchive(archive []byte, staging string) (string, error) {
+	gz, err := gzip.NewReader(bytes.NewReader(archive))
+	if err != nil {
+		return "", fmt.Errorf("解析 acme.sh 归档失败: %w", err)
+	}
+	defer gz.Close()
+	reader := tar.NewReader(gz)
+	root := ""
+	written := int64(0)
+	for {
+		header, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return "", fmt.Errorf("解析 acme.sh 归档失败: %w", err)
+		}
+		name := filepath.Clean(strings.TrimPrefix(header.Name, "./"))
+		if name == "." || name == "" || filepath.IsAbs(name) || name == ".." || strings.HasPrefix(name, ".."+string(os.PathSeparator)) {
+			return "", fmt.Errorf("acme.sh 归档包含不安全路径：%s", header.Name)
+		}
+		parts := strings.Split(name, string(os.PathSeparator))
+		if root == "" {
+			root = filepath.Join(staging, parts[0])
+		}
+		target := filepath.Join(staging, name)
+		if target != staging && !strings.HasPrefix(target, staging+string(os.PathSeparator)) {
+			return "", fmt.Errorf("acme.sh 归档包含不安全路径：%s", header.Name)
+		}
+		switch header.Typeflag {
+		case tar.TypeDir:
+			if err := os.MkdirAll(target, 0755); err != nil {
+				return "", fmt.Errorf("创建 acme.sh 目录失败: %w", err)
+			}
+		case tar.TypeReg, tar.TypeRegA:
+			written += header.Size
+			if written > maxAcmeExtractSize {
+				return "", fmt.Errorf("acme.sh 解压内容超过大小限制")
+			}
+			if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+				return "", fmt.Errorf("创建 acme.sh 目录失败: %w", err)
+			}
+			mode := os.FileMode(0644)
+			if header.FileInfo().Mode().Perm()&0111 != 0 || name == filepath.Join(parts[0], "acme.sh") {
+				mode = 0755
+			}
+			file, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+			if err != nil {
+				return "", fmt.Errorf("解压 acme.sh 文件失败: %w", err)
+			}
+			_, copyErr := io.Copy(file, io.LimitReader(reader, header.Size))
+			closeErr := file.Close()
+			if copyErr != nil {
+				return "", fmt.Errorf("解压 acme.sh 文件失败: %w", copyErr)
+			}
+			if closeErr != nil {
+				return "", fmt.Errorf("解压 acme.sh 文件失败: %w", closeErr)
+			}
+			if err := os.Chmod(target, mode); err != nil {
+				return "", fmt.Errorf("设置 acme.sh 文件权限失败: %w", err)
+			}
+		default:
+			return "", fmt.Errorf("acme.sh 归档包含不支持的文件类型：%s", header.Name)
+		}
+	}
+	if root == "" {
+		return "", fmt.Errorf("acme.sh 归档为空")
+	}
+	if info, err := os.Stat(filepath.Join(root, "acme.sh")); err != nil || !info.Mode().IsRegular() {
+		return "", fmt.Errorf("acme.sh 归档中未找到 acme.sh 脚本")
+	}
+	return root, nil
+}
+
+func publishAcme(root string) error {
+	if err := storage.EnsurePrivateDir(AcmeHome); err != nil {
+		return err
+	}
+	entries := []string{"acme.sh", "acme.sh.completion"}
+	for _, name := range strings.Fields(acmeSubfolders) {
+		entries = append(entries, name)
+	}
+	for _, name := range entries {
+		source := filepath.Join(root, name)
+		info, err := os.Lstat(source)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("检查 acme.sh 文件失败: %w", err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("acme.sh 归档包含软链接，已停止安装: %s", name)
+		}
+		if err := copyAcmeEntry(source, filepath.Join(AcmeHome, name)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func copyAcmeEntry(source, target string) error {
+	info, err := os.Lstat(source)
+	if err != nil {
+		return fmt.Errorf("读取 acme.sh 文件失败: %w", err)
+	}
+	if info.IsDir() {
+		if err := storage.EnsurePrivateDir(target); err != nil {
+			return err
+		}
+		entries, err := os.ReadDir(source)
+		if err != nil {
+			return fmt.Errorf("读取 acme.sh 目录失败: %w", err)
+		}
+		for _, entry := range entries {
+			if err := copyAcmeEntry(filepath.Join(source, entry.Name()), filepath.Join(target, entry.Name())); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("acme.sh 文件类型不受支持: %s", source)
+	}
+	data, _, err := storage.ReadRegularFile(source)
+	if err != nil {
+		return err
+	}
+	mode := os.FileMode(0644)
+	if info.Mode().Perm()&0111 != 0 || filepath.Base(target) == "acme.sh" {
+		mode = 0755
+	}
+	if err := storage.EnsurePrivateDir(filepath.Dir(target)); err != nil {
+		return err
+	}
+	return storage.AtomicWriteFile(target, data, storage.AtomicWriteOptions{Mode: mode, ForceMode: true})
 }
 
 func RunAcme(env []string, args ...string) error {
