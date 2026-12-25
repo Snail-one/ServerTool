@@ -329,6 +329,8 @@ func (c console) configureContainerHTTPSFor(container nginxContainer, preset con
 	name, target, certName := preset.Domain, preset.Target, preset.CertDomain
 	domainStep := ui.PromptStep{Enabled: func() bool { return preset.Domain == "" }, Run: func() error {
 		c.page("配置 HTTPS 站点")
+		common.DomainHintCard()
+		fmt.Println()
 		f := common.Form{V: c.v}
 		name = strings.ToLower(strings.TrimSpace(f.Ask("域名", name)))
 		if f.Err != nil {

@@ -89,6 +89,15 @@ func TestProxyTargetHintCard(t *testing.T) {
 	}
 }
 
+func TestDomainHintCard(t *testing.T) {
+	text := captureStdout(t, func() { DomainHintCard() })
+	for _, want := range []string{"╭─ 域名规则", "普通域名", "www.example.com", "泛域名", "*.example.com", "格式限制"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("domain hint card missing %q:\n%s", want, text)
+		}
+	}
+}
+
 func TestRunStepsBackAndCancel(t *testing.T) {
 	var prompts []string
 	step := func(name string, err error) func() error {

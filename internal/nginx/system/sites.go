@@ -107,6 +107,8 @@ func (c console) configure(old file, s site) error {
 		}
 	} else {
 		steps = append(steps, ui.PromptStep{Run: func() error {
+			common.DomainHintCard()
+			fmt.Println()
 			return askStep(func(f *common.Form) error {
 				previous := s.Name
 				value := strings.ToLower(f.Ask("域名", s.Name))

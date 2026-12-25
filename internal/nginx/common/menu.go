@@ -122,6 +122,15 @@ func ProxyTargetHintCard(multiple, allowStatic bool) {
 	ui.PrintInfoCard("代理目标提示", fields...)
 }
 
+// DomainHintCard prints accepted domain forms above the domain prompt.
+func DomainHintCard() {
+	ui.PrintInfoCard("域名规则",
+		ui.CardField{Label: "普通域名", Value: "www.example.com", Detail: "只填域名，不含 http://、路径和端口"},
+		ui.CardField{Label: "泛域名", Value: "*.example.com", Detail: "匹配所有子域名，HTTPS 需泛域名证书"},
+		ui.CardField{Label: "格式限制", Value: "字母、数字、连字符", Detail: "自动转小写；不支持下划线、空格和连续点"},
+	)
+}
+
 func Confirm(view *ui.UI, label string) error {
 	for {
 		value, err := view.Ask(label + " (y/N)：")
