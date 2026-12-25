@@ -64,7 +64,7 @@ func TestInstallNginxContainerRunsPullAndRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"compose pull\n", "compose up -d\n"} {
+	for _, want := range []string{"compose pull\n", "compose run --rm --no-deps nginx nginx -t\n", "compose up -d\n"} {
 		if !strings.Contains(string(data), want) {
 			t.Fatalf("trace missing %q: %q", want, string(data))
 		}
@@ -86,6 +86,9 @@ func TestInstallNginxContainerRunsPullAndRun(t *testing.T) {
 		if !strings.Contains(compose, want) {
 			t.Fatalf("compose file missing %q:\n%s", want, compose)
 		}
+	}
+	if f, err := containerFallback(); err != nil || f.fallbackStatus() != "已配置" {
+		t.Fatalf("missing default fallback: %v", err)
 	}
 	for _, file := range []string{filepath.Join(root, "conf.d", "default.conf"), filepath.Join(root, "html", "index.html")} {
 		if _, err := os.Stat(file); err != nil {

@@ -93,6 +93,12 @@ snail --version
 - 兜底监听 IPv4 和 IPv6 的 80、443 端口。未匹配的 HTTP 请求会被直接关闭，未知或缺失 SNI 的 TLS 握手会被拒绝。兜底无需证书，业务站点仍需自行配置 HTTPS 和相应的监听地址。
 - 模板需要 IPv6、SSL、HTTP/2 和 `http2 on` 指令支持。若已有站点使用相同监听的 `default_server`，请先核对其用途。工具不会自动移除现有默认站点，配置检查失败会尝试回滚整批变更。
 
+### 容器 Nginx 默认兜底
+
+Docker 和 Podman 新安装时默认创建同一份兜底，启动前用所选镜像执行 `nginx -t`。宿主机文件 `/var/lib/snailtool/nginx/conf.d/default.conf` 映射到容器内的 `/etc/nginx/conf.d/default.conf`。桥接网络下，只有已发布的端口才对外提供相应的监听。
+
+已有容器可在「站点管理」输入 `d`，或在配置 HTTPS 站点时一起创建。工具会核对配置目录挂载，确认后可替换原版 ServerTool 欢迎页配置，保留静态首页文件。遇到自定义 `default.conf` 时会停止写入。运行中的容器检查或重载失败时会尝试恢复本次修改的文件。
+
 ### 系统 Nginx 全局配置
 
 在「应用服务 → Nginx → 系统 Nginx → 3 全局配置」中，可按性能与连接、HTTP 设置、安全设置修改 14 项参数，也可以查看或编辑主配置，分别管理 HTTP 和 Stream 托管目录的接入。

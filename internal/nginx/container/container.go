@@ -26,7 +26,7 @@ var containerName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
 func domain(s string) bool { return common.Domain(s) }
 
 const (
-	containerDefaultConfig = `server {
+	legacyWelcomeConfig = `server {
     listen 80;
     server_name _;
     root /usr/share/nginx/html;
@@ -315,7 +315,7 @@ func prepareContainerData(name, image string, port, httpsPort int, hostNetwork b
 			return "", "", "", "", err
 		}
 	}
-	if err = writeIfMissing(filepath.Join(conf, "default.conf"), containerDefaultConfig, 0644); err != nil {
+	if err = writeIfMissing(filepath.Join(conf, "default.conf"), common.FallbackConfig, 0644); err != nil {
 		return "", "", "", "", err
 	}
 	if err = writeIfMissing(filepath.Join(html, "index.html"), containerDefaultIndex, 0644); err != nil {
@@ -436,6 +436,9 @@ func (c console) installContainer() error {
 	}
 	if err := composeupdate.RunCompose(compose, containerDataRoot, "pull"); err != nil {
 		return err
+	}
+	if err := composeupdate.RunCompose(compose, containerDataRoot, "run", "--rm", "--no-deps", "nginx", "nginx", "-t"); err != nil {
+		return fmt.Errorf("容器 Nginx 配置检查失败，未启动服务：%w", err)
 	}
 	if err := composeupdate.RunCompose(compose, containerDataRoot, "up", "-d"); err != nil {
 		return err

@@ -41,28 +41,26 @@ func (s containerSite) render() (string, error) {
 	certPath := ssl.ContainerCertPath(name)
 	keyPath := ssl.ContainerKeyPath(name)
 	meta, _ := json.Marshal(s)
-	var body string
-	if s.Target == "" {
-		body = `    root /usr/share/nginx/html;
+	if s.Target != "" {
+		target, err := common.Normalize(s.Target)
+		if err != nil {
+			return "", err
+		}
+		proxy := common.Proxy{Name: name, Cert: certPath, Key: keyPath, Webroot: "/var/lib/nginx/snail-acme",
+			Port: 80, TLS: 443, SizeMB: 1024, Timeout: 300, Redirect: true, Socket: true, Host: true}
+		var b strings.Builder
+		fmt.Fprintln(&b, containerSiteMarker+string(meta))
+		proxy.StartServer(&b)
+		proxy.StartLocation(&b, "/", target)
+		b.WriteString("    }\n}\n")
+		return b.String(), nil
+	}
+	body := `    root /usr/share/nginx/html;
     index index.html;
 
     location / {
         try_files $uri $uri/ =404;
     }`
-	} else {
-		target, err := common.Normalize(s.Target)
-		if err != nil {
-			return "", err
-		}
-		body = fmt.Sprintf(`    location / {
-        proxy_pass %s;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }`, target)
-	}
 	return fmt.Sprintf(`%s%s
 server {
     listen 80;
@@ -150,7 +148,12 @@ func (c console) containerSites(container nginxContainer) error {
 		if err != nil {
 			return err
 		}
+		fallback, err := containerFallback()
+		if err != nil {
+			return err
+		}
 		ui.PrintInfoCard("站点概览",
+			ui.CardField{Label: "默认兜底", Value: fallback.fallbackStatus()},
 			ui.CardField{Label: "HTTPS 站点", Value: fmt.Sprintf("%d 个", len(sites))},
 			ui.CardField{Label: "配置目录", Value: filepath.Join(containerDataRoot, "conf.d")},
 			ui.CardField{Label: "证书库", Value: ssl.Root},
@@ -172,6 +175,7 @@ func (c console) containerSites(container nginxContainer) error {
 		}
 		fmt.Println()
 		ui.MenuSection("站点操作")
+		ui.MenuShortcutHint("d", "创建默认兜底配置", "拒绝未匹配的 HTTP 请求与 TLS 握手")
 		ui.MenuShortcutHint("a", "配置 HTTPS 站点", "从统一证书库选择证书")
 		ui.MenuExit("0/q", "返回")
 		choice, err := c.v.Ask("请选择：")
@@ -190,6 +194,10 @@ func (c console) containerSites(container nginxContainer) error {
 			continue
 		}
 		switch choice {
+		case "d":
+			ui.RunAction(c.v, "创建默认兜底配置失败", func() error {
+				return c.child("站点管理").createContainerFallback(container)
+			})
 		case "a":
 			ui.RunAction(c.v, "配置容器 HTTPS 站点失败", func() error {
 				return c.child("站点管理").configureContainerHTTPS(container)
@@ -335,29 +343,11 @@ func (c console) configureContainerHTTPSFor(container nginxContainer, presetDoma
 		targetLabel = "代理 " + target
 	}
 	fmt.Printf("域名：%s\n目标：%s\n配置：%s\n证书：%s\n私钥：%s\n", name, targetLabel, confPath, ssl.CertPath(name), ssl.KeyPath(name))
-	if err := common.Confirm(c.v, "写入以上 HTTPS 配置并重载容器内 Nginx？"); err != nil {
-		return err
-	}
-	prevConf, confExists, err := storage.ReadRegularFile(confPath)
+	change, err := readChange(confPath, text)
 	if err != nil {
 		return err
 	}
-	if err := storage.AtomicWriteFile(confPath, []byte(text), storage.AtomicWriteOptions{Mode: 0644, ForceMode: true}); err != nil {
-		return err
-	}
-	if err := system.Run(container.engine, "exec", container.id, "nginx", "-t"); err != nil {
-		if confExists {
-			_ = storage.AtomicWriteFile(confPath, prevConf, storage.AtomicWriteOptions{Mode: 0644, ForceMode: true})
-		} else {
-			_ = storage.RemoveRegularFile(confPath)
-		}
-		return fmt.Errorf("容器内 Nginx 配置检查失败，已恢复原配置：%w", err)
-	}
-	if err := system.Run(container.engine, "exec", container.id, "nginx", "-s", "reload"); err != nil {
-		return err
-	}
-	fmt.Println("HTTPS 站点已配置：" + name)
-	return nil
+	return c.saveContainerConfigs(container, &change)
 }
 
 func CertificateReferences(domainName string) ([]string, error) {

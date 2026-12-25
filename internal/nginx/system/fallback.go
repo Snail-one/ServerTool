@@ -1,16 +1,15 @@
 package system
 
 import (
-	_ "embed"
 	"fmt"
 	"path/filepath"
 	"strings"
 
+	"snail_tool/internal/nginx/common"
 	"snail_tool/internal/ui"
 )
 
-//go:embed default.conf
-var fallbackConfig string
+var fallbackConfig = common.FallbackConfig
 
 const fallbackName = "00-default"
 

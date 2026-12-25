@@ -49,6 +49,9 @@ func (c console) configure(old file, s site) error {
 		s.Timeout = 60
 		s.Size = 100
 		s.Buffer = true
+		if s.Kind == "proxy" {
+			s.Size, s.Timeout, s.Socket, s.Buffer = 1024, 300, true, false
+		}
 	}
 	useHTTPS := s.Cert != ""
 	useAdvanced := false
@@ -249,7 +252,7 @@ func (c console) configure(old file, s site) error {
 			}},
 			ui.PromptStep{Enabled: func() bool { return useAdvanced && s.Kind == "proxy" }, Run: func() error {
 				return askStep(func(f *common.Form) error {
-					s.Timeout = f.Number("连接及读取超时（秒）", s.Timeout)
+					s.Timeout = f.Number("代理读写超时（秒）", s.Timeout)
 					return nil
 				})
 			}},

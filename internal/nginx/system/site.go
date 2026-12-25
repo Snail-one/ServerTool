@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"snail_tool/internal/nginx/common"
 	"snail_tool/internal/nginx/ssl"
 )
 
@@ -53,24 +54,33 @@ func (s site) render() (string, error) {
 	if s.Cache > 0 {
 		fmt.Fprintf(&pre, "proxy_cache_path /var/cache/%s keys_zone=%s:10m max_size=512m inactive=1h;\n", id, id)
 	}
-	http := fmt.Sprintf("    listen %d;\n    server_name %s;\n    location ^~ /.well-known/acme-challenge/ { root %s; auth_basic off; allow all; }\n", s.Port, s.Name, ssl.AcmeWebroot)
-	fmt.Fprintln(&b, "server {")
-	fmt.Fprint(&b, http)
 	if s.Cert != "" {
 		if !pathOK(s.Cert) || !pathOK(s.Key) || !port(s.TLS) || s.TLS == s.Port {
 			return "", fmt.Errorf("证书、私钥路径或 HTTPS 端口无效")
 		}
-		if s.Redirect {
-			suffix := ""
-			if s.TLS != 443 {
-				suffix = fmt.Sprintf(":%d", s.TLS)
+	}
+	proxy := common.Proxy{Name: s.Name, Cert: s.Cert, Key: s.Key, Webroot: ssl.AcmeWebroot,
+		Port: s.Port, TLS: s.TLS, SizeMB: s.Size, Timeout: s.Timeout,
+		Redirect: s.Redirect, Socket: s.Socket, Host: s.Host, Buffer: s.Buffer}
+	if s.Kind == "proxy" {
+		proxy.StartServer(&b)
+	} else {
+		http := fmt.Sprintf("    listen %d;\n    server_name %s;\n    location ^~ /.well-known/acme-challenge/ { root %s; auth_basic off; allow all; }\n", s.Port, s.Name, ssl.AcmeWebroot)
+		fmt.Fprintln(&b, "server {")
+		fmt.Fprint(&b, http)
+		if s.Cert != "" {
+			if s.Redirect {
+				suffix := ""
+				if s.TLS != 443 {
+					suffix = fmt.Sprintf(":%d", s.TLS)
+				}
+				fmt.Fprintf(&b, "    location / { return 301 https://$host%s$request_uri; }\n}\nserver {\n    server_name %s;\n", suffix, s.Name)
 			}
-			fmt.Fprintf(&b, "    location / { return 301 https://$host%s$request_uri; }\n}\nserver {\n    server_name %s;\n", suffix, s.Name)
+			fmt.Fprintf(&b, "    listen %d ssl;\n    ssl_certificate %s;\n    ssl_certificate_key %s;\n", s.TLS, s.Cert, s.Key)
 		}
-		fmt.Fprintf(&b, "    listen %d ssl;\n    ssl_certificate %s;\n    ssl_certificate_key %s;\n", s.TLS, s.Cert, s.Key)
+		fmt.Fprintf(&b, "    client_max_body_size %dm;\n", s.Size)
 	}
 	fmt.Fprintf(&b, "    access_log /var/log/nginx/snail-%s.log;\n", strings.ReplaceAll(s.Name, "*.", "wildcard-"))
-	fmt.Fprintf(&b, "    client_max_body_size %dm;\n", s.Size)
 	if s.Rate > 0 {
 		fmt.Fprintf(&b, "    limit_req zone=%s_rate burst=10 nodelay;\n", id)
 	}
@@ -127,7 +137,7 @@ func (s site) render() (string, error) {
 			} else if e != nil {
 				return "", e
 			}
-			fmt.Fprintf(&b, "    location %s {\n        proxy_pass %s;\n        proxy_http_version 1.1;\n", path, upstream)
+			proxy.StartLocation(&b, path, upstream)
 			if strings.HasPrefix(upstream, "https://") {
 				bundle := "/etc/ssl/certs/ca-certificates.crt"
 				for _, p := range []string{bundle, "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/cert.pem", "/etc/ssl/ca-bundle.pem"} {
@@ -138,23 +148,12 @@ func (s site) render() (string, error) {
 				}
 				fmt.Fprintf(&b, "        proxy_ssl_server_name on;\n        proxy_ssl_verify on;\n        proxy_ssl_verify_depth 4;\n        proxy_ssl_trusted_certificate %s;\n", bundle)
 			}
-			if s.Host {
-				fmt.Fprintln(&b, "        proxy_set_header Host $host;")
-			}
-			fmt.Fprint(&b, "        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto $scheme;\n")
-			if s.Socket {
-				fmt.Fprint(&b, "        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection \"upgrade\";\n")
-			}
 			for _, v := range split(s.Headers) {
 				if !headerRE.MatchString(v) {
 					return "", fmt.Errorf("请求头格式无效")
 				}
 				k, val, _ := strings.Cut(v, "=")
 				fmt.Fprintf(&b, "        proxy_set_header %s \"%s\";\n", k, val)
-			}
-			fmt.Fprintf(&b, "        proxy_read_timeout %ds;\n        proxy_connect_timeout %ds;\n", s.Timeout, s.Timeout)
-			if !s.Buffer {
-				fmt.Fprintln(&b, "        proxy_buffering off;")
 			}
 			if s.Cache > 0 {
 				if !s.Buffer || s.Socket || s.Auth != "" {
