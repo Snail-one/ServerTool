@@ -579,9 +579,9 @@ func certificateDetail(v *ui.UI, cert ssl.Certificate) error {
 		ui.PrintInfoCard("证书详情", fields...)
 		fmt.Println()
 		ui.MenuSection("操作")
-		ui.MenuOptionHint("1", "部署路径", "同步到自定义证书链和私钥文件")
-		ui.MenuOptionHint("2", "替换证书", "重新导入证书链和私钥")
-		ui.MenuOptionHint("3", "续签后动作", "部署或续签后重载服务、容器或执行命令")
+		ui.MenuOptionHint("1", "替换证书", "重新导入证书链和私钥")
+		ui.MenuOptionHint("2", "续签后动作", "部署或续签后重载服务、容器或执行命令")
+		ui.MenuOptionHint("3", "部署路径", "同步到自定义证书链和私钥文件")
 		ui.MenuOptionHint("4", "删除证书", "仍被 Nginx 配置引用时拒绝删除")
 		ui.MenuExit("0/q", "返回")
 		for {
@@ -595,9 +595,6 @@ func certificateDetail(v *ui.UI, cert ssl.Certificate) error {
 			choice := strings.ToLower(strings.TrimSpace(raw))
 			switch choice {
 			case "1":
-				ui.RunAction(v, "部署失败", func() error { return nginxsystem.ConfigureDeployment(v, cert) })
-				break
-			case "2":
 				replaced := false
 				ui.RunAction(v, "替换证书失败", func() error {
 					if err := replaceCertificate(v, cert); err != nil {
@@ -610,8 +607,11 @@ func certificateDetail(v *ui.UI, cert ssl.Certificate) error {
 					return ui.ErrReturnToMenu
 				}
 				break
-			case "3":
+			case "2":
 				ui.RunAction(v, "证书动作配置失败", func() error { return nginxsystem.CertificateActionsFor(v, cert.Domain) })
+				break
+			case "3":
+				ui.RunAction(v, "部署失败", func() error { return nginxsystem.ConfigureDeployment(v, cert) })
 				break
 			case "4":
 				removed := false
