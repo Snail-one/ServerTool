@@ -22,11 +22,11 @@ type defaultConfigOp struct {
 	MoveTo     string
 }
 
-func (op defaultConfigOp) summary() string {
+func (op defaultConfigOp) detail() string {
 	if op.Symlink {
-		return fmt.Sprintf("%s（仅移除启用软链接，原文件保留：%s）", op.Path, op.Resolved)
+		return "仅移除启用软链接，原文件保留：" + op.Resolved
 	}
-	return fmt.Sprintf("%s（移出启用目录至 %s）", op.Path, op.MoveTo)
+	return "移出启用目录至：" + op.MoveTo
 }
 
 func (op defaultConfigOp) doneMessage() string {

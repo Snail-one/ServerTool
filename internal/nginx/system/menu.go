@@ -433,9 +433,19 @@ func (c console) save(batch []change) error {
 		if x.After.Path == c.fallbackPath() && !x.Before.Exists && x.After.Text == fallbackConfig {
 			fmt.Println("将创建默认兜底配置，监听 IPv4 / IPv6 的 80 和 443 端口。")
 		}
-		fmt.Println("\n配置变更", x.Before.Path)
+		action := "修改配置"
 		if !x.After.Exists {
-			fmt.Println("删除文件")
+			action = "删除配置"
+		} else if !x.Before.Exists {
+			action = "新增配置"
+		}
+		fmt.Println()
+		ui.PrintInfoCard("配置变更",
+			ui.CardField{Label: "文件", Value: x.Before.Path},
+			ui.CardField{Label: "操作", Value: action},
+		)
+		fmt.Println()
+		if !x.After.Exists {
 			continue
 		}
 		if !x.Before.Exists {
@@ -453,10 +463,13 @@ func (c console) save(batch []change) error {
 		}
 	}
 	if len(disable) > 0 {
-		fmt.Println("\n检测到默认监听冲突，将同时停用以下外部默认配置：")
+		fields := make([]ui.CardField, 0, len(disable))
 		for _, op := range disable {
-			fmt.Println("  - " + op.summary())
+			fields = append(fields, ui.CardField{Label: "停用配置", Value: op.Path, Detail: op.detail()})
 		}
+		fmt.Println()
+		ui.PrintInfoCard("检测到默认监听冲突", fields...)
+		fmt.Println()
 	}
 	prompt := "备份、保存并检查配置，运行中的 nginx.service 将重载，确认？"
 	if len(disable) > 0 {
