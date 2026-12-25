@@ -119,7 +119,7 @@ func (a *App) Run() error {
 func (a *App) runApplicationServices(menuStatus *status.Status) error {
 	invalidChoice := false
 	for !a.ui.InputEnded() {
-		ui.StartPage("容器与 Nginx")
+		ui.StartPage("应用服务")
 		runtimeConfigured := strings.TrimSpace(menuStatus.Runtime) != "" && menuStatus.Runtime != "未安装"
 		ui.MenuSection("选择管理对象")
 		ui.MenuOptionStatus("1", "容器管理", ui.SoftwareBadge(defaultStatus(menuStatus.Runtime, "未安装"), runtimeConfigured))
@@ -142,12 +142,12 @@ func (a *App) runApplicationServices(menuStatus *status.Status) error {
 		}
 		switch strings.ToLower(strings.TrimSpace(choice)) {
 		case "1":
-			ui.RunAction(a.ui, "容器管理失败，已返回容器与 Nginx", func() error {
+			ui.RunAction(a.ui, "容器管理失败，已返回应用服务", func() error {
 				return container.Manage(a.ui)
 			})
 			menuStatus.Runtime = container.RuntimeSummary(container.DetectAllWithProgress(nil))
 		case "2":
-			ui.RunAction(a.ui, "Nginx 管理失败，已返回容器与 Nginx", func() error {
+			ui.RunAction(a.ui, "Nginx 管理失败，已返回应用服务", func() error {
 				return nginx.Run(a.ui)
 			})
 		default:
@@ -184,11 +184,9 @@ func showMenu(status status.Status) {
 	ui.MenuOption("1", "防火墙管理")
 	ui.MenuOptionStatus("2", "SSH 管理", ui.ConfiguredBadge(status.SSH))
 	fmt.Println()
-	ui.MenuSection("应用服务")
-	ui.MenuOptionStatus("3", "容器与 Nginx",
-		ui.SoftwareBadge(defaultStatus(status.Runtime, "未安装"), runtimeConfigured)+" "+nginx.Badge())
-	fmt.Println()
 	ui.MenuSection("系统管理")
+	ui.MenuOptionStatus("3", "应用服务",
+		ui.SoftwareBadge(defaultStatus(status.Runtime, "未安装"), runtimeConfigured)+" "+nginx.Badge())
 	ui.MenuOption("4", "配置管理")
 	ui.MenuOption("5", "系统工具")
 	ui.MenuOption("6", "网络管理")

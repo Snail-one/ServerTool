@@ -13,6 +13,14 @@ import (
 	"snail_tool/internal/ui"
 )
 
+func globalMenuGroups() []menuGroup {
+	return []menuGroup{
+		{title: "配置查看", items: []string{"查看主配置", "查看完整配置 nginx -T"}},
+		{title: "配置修改", items: []string{"手动编辑 nginx.conf", "修改常用全局指令", "已有配置 / 默认站点 / 导入", "重新接入托管目录"}},
+		{title: "配置恢复", items: []string{"恢复主配置"}},
+	}
+}
+
 func (c console) global() error {
 	for !c.v.InputEnded() {
 		c.page("全局配置")
@@ -52,7 +60,7 @@ func (c console) global() error {
 				ui.InvalidChoice()
 			}
 		}
-		i, e := c.pick([]string{"查看主配置", "手动编辑 nginx.conf", "已有配置 / 默认站点 / 导入", "修改常用全局指令", "查看完整配置 nginx -T", "恢复主配置", "重新接入托管目录"})
+		i, e := c.pickGroups(globalMenuGroups())
 		if e != nil {
 			return e
 		}
@@ -62,17 +70,17 @@ func (c console) global() error {
 				fmt.Print(main.Text)
 				return nil
 			case 1:
-				return c.edit([]file{main})
+				return platform.Run("nginx", "-T", "-c", c.main)
 			case 2:
-				return c.child("全局配置").existing()
+				return c.edit([]file{main})
 			case 3:
 				return c.child("全局配置", "修改常用全局指令").changeGlobalDirective(main)
 			case 4:
-				return platform.Run("nginx", "-T", "-c", c.main)
+				return c.child("全局配置").existing()
 			case 5:
-				return c.child("全局配置").backups(c.main)
-			case 6:
 				return c.child("全局配置", "重新接入托管目录").reattach()
+			case 6:
+				return c.child("全局配置").backups(c.main)
 			}
 			return nil
 		})

@@ -30,14 +30,13 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 		"ServerTool",
 		"[版本 v9.8.7]",
 		"安全防护",
-		"应用服务",
 		"系统管理",
 		"开发工具",
-		"容器与 Nginx",
+		"应用服务",
 		"[未安装]",
 		"1   防火墙管理",
 		"2   SSH 管理",
-		"3   容器与 Nginx",
+		"3   应用服务",
 		"4   配置管理",
 		"5   系统工具",
 		"6   网络管理",
@@ -54,8 +53,8 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 		t.Fatalf("NO_COLOR 模式不应包含 ANSI 转义序列：%q", output)
 	}
 	if !strings.Contains(output, "安全防护\n\n  1   防火墙管理\n  2   SSH 管理") ||
-		!strings.Contains(output, "应用服务\n\n  3   容器与 Nginx") ||
-		!strings.Contains(output, "系统管理\n\n  4   配置管理\n  5   系统工具\n  6   网络管理") ||
+		!strings.Contains(output, "系统管理\n\n  3   应用服务") ||
+		!strings.Contains(output, "  4   配置管理\n  5   系统工具\n  6   网络管理") ||
 		!strings.Contains(output, "开发工具\n\n  7   开发环境") ||
 		!strings.Contains(output, "]\n\n  c   清理配置") {
 		t.Fatalf("主菜单分类标题与分组显示异常：\n%s", output)
@@ -94,7 +93,7 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 }
 
 func isMainStatusRow(line string) bool {
-	for _, label := range []string{"2   SSH 管理", "3   容器与 Nginx", "7   开发环境"} {
+	for _, label := range []string{"2   SSH 管理", "3   应用服务", "7   开发环境"} {
 		if strings.Contains(line, label) {
 			return true
 		}

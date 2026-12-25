@@ -73,6 +73,40 @@ func TestSystemMenuRendersCategoriesAndKeepsOptionOrder(t *testing.T) {
 	}
 }
 
+func TestGlobalMenuRendersCategoriesAndMapsOptions(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	c := console{manager: fixture(t), v: scripted(t, "7\n")}
+	output, err := os.CreateTemp(t.TempDir(), "nginx-global-menu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer output.Close()
+	previous := os.Stdout
+	os.Stdout = output
+	index, err := c.pickGroups(globalMenuGroups())
+	os.Stdout = previous
+	if err != nil {
+		t.Fatal(err)
+	}
+	if index != 6 {
+		t.Fatalf("option 7 mapped to index %d", index)
+	}
+	data, err := os.ReadFile(output.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{
+		"配置查看\n\n  1   查看主配置\n  2   查看完整配置 nginx -T",
+		"配置修改\n\n  3   手动编辑 nginx.conf\n  4   修改常用全局指令\n  5   已有配置 / 默认站点 / 导入\n  6   重新接入托管目录",
+		"配置恢复\n\n  7   恢复主配置",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("global menu missing %q in:\n%s", want, text)
+		}
+	}
+}
+
 func TestSystemFieldsShowsNotInstalledPanel(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	m := fixture(t)
