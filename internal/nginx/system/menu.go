@@ -234,8 +234,24 @@ func (c console) install() error {
 		stream = "nginx"
 	}
 	packages := []string{"nginx", "acme.sh", cron, stream}
+	labels := []string{"Nginx", "acme.sh（含 Cloudflare DNS）", "cron 自动续签依赖", "stream 模块（按发行版提供）"}
 	ui.StartPage("Nginx", "System Nginx", "安装 / 更新")
-	i, e := c.pick([]string{"Nginx", "acme.sh（含 Cloudflare DNS）", "cron 自动续签依赖", "stream 模块（按发行版提供）"})
+	installed, detectErr := packagemanager.Installed(pm, packagemanager.QueryOutput)
+	if detectErr != nil {
+		ui.PrintWarningCard("安装状态检测失败", ui.CardField{Label: "原因", Value: detectErr.Error()})
+	} else {
+		var fields []ui.CardField
+		for index, label := range labels {
+			status := "未安装"
+			if installed[packages[index]] {
+				status = "已安装"
+			}
+			fields = append(fields, ui.CardField{Label: label, Value: status, Detail: "软件包 " + packages[index]})
+		}
+		ui.PrintInfoCard("安装状态", fields...)
+	}
+	fmt.Println()
+	i, e := c.pick(labels)
 	if e != nil {
 		return e
 	}
