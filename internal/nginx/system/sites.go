@@ -425,15 +425,10 @@ func (c console) sites() error {
 		}
 		fmt.Println()
 		ui.MenuSection("站点操作")
-		if label, hint, ok := fallback.action(); ok {
-			ui.MenuShortcutHint("d", label, hint)
-		}
+		ui.MenuShortcutHint("a", "添加配置", "反向代理、静态网站、stream 转发与默认兜底")
 		if fallback.disabled {
 			ui.MenuShortcutHint("e", "启用默认兜底配置", "将停用的默认兜底恢复为启用")
 		}
-		ui.MenuShortcutHint("a", "添加反向代理", "输入域名和代理目标")
-		ui.MenuShortcutHint("s", "添加静态网站", "填写已有网站目录")
-		ui.MenuShortcutHint("f", "添加 stream 转发", "配置本机端口到目标 host:port（需要 stream 模块）")
 		ui.MenuShortcutHint("t", "批量切换启停", "反转启用 / 停用状态")
 		ui.MenuShortcutHint("i", "已有配置 / 导入", "导入已有站点配置")
 		ui.MenuExit("0/q", "返回")
@@ -453,16 +448,6 @@ func (c console) sites() error {
 			continue
 		}
 		switch choice {
-		case "d":
-			label, _, ok := fallback.action()
-			if !ok {
-				ui.InvalidChoice()
-				c.v.Pause()
-				continue
-			}
-			ui.RunAction(c.v, label+"失败", func() error {
-				return c.child("站点与转发").handleFallback()
-			})
 		case "e":
 			if !fallback.disabled {
 				ui.InvalidChoice()
@@ -473,22 +458,42 @@ func (c console) sites() error {
 				return c.child("站点与转发").enableFallback()
 			})
 		case "a":
-			ui.RunAction(c.v, "添加反向代理失败", func() error {
-				return c.child("站点与转发").configure(file{}, site{Kind: "proxy"})
-			})
-		case "s":
-			ui.RunAction(c.v, "添加静态网站失败", func() error {
-				return c.child("站点与转发").configure(file{}, site{Kind: "static"})
-			})
-		case "f":
-			if !streamModuleCheck() {
-				log.Warn("未检测到 Nginx stream 模块，请先安装 libnginx-mod-stream / nginx-mod-stream")
-				c.v.Pause()
-				continue
+			kind, err := c.child("站点与转发").pickAddConfig(fallback)
+			if err != nil {
+				if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
+					continue
+				}
+				return err
 			}
-			ui.RunAction(c.v, "添加 stream 转发失败", func() error {
-				return c.child("站点与转发").configure(file{}, site{Kind: "tcp"})
-			})
+			switch kind {
+			case "proxy":
+				ui.RunAction(c.v, "添加反向代理失败", func() error {
+					return c.child("站点与转发").configure(file{}, site{Kind: "proxy"})
+				})
+			case "static":
+				ui.RunAction(c.v, "添加静态网站失败", func() error {
+					return c.child("站点与转发").configure(file{}, site{Kind: "static"})
+				})
+			case "stream":
+				if !streamModuleCheck() {
+					log.Warn("未检测到 Nginx stream 模块，请先安装 libnginx-mod-stream / nginx-mod-stream")
+					c.v.Pause()
+					continue
+				}
+				ui.RunAction(c.v, "添加 stream 转发失败", func() error {
+					return c.child("站点与转发").configure(file{}, site{Kind: "tcp"})
+				})
+			case "fallback":
+				label, _, ok := fallback.action()
+				if !ok {
+					ui.InvalidChoice()
+					c.v.Pause()
+					continue
+				}
+				ui.RunAction(c.v, label+"失败", func() error {
+					return c.child("站点与转发").handleFallback()
+				})
+			}
 		case "t":
 			ui.RunAction(c.v, "批量切换启停失败", func() error {
 				return c.child("站点与转发").batchToggle(list)
@@ -503,6 +508,23 @@ func (c console) sites() error {
 		}
 	}
 	return ui.ErrReturnToMenu
+}
+
+func (c console) pickAddConfig(fallback fallbackState) (string, error) {
+	c.page("添加配置")
+	items := []string{"反向代理", "静态网站", "stream 转发"}
+	hints := []string{"输入域名和代理目标", "填写已有网站目录", "配置本机端口到目标 host:port（需要 stream 模块）"}
+	kinds := []string{"proxy", "static", "stream"}
+	if label, hint, ok := fallback.action(); ok {
+		items = append(items, label)
+		hints = append(hints, hint)
+		kinds = append(kinds, "fallback")
+	}
+	index, err := c.pickGroups([]menuGroup{{title: "选择添加类型", items: items, hints: hints}})
+	if err != nil {
+		return "", err
+	}
+	return kinds[index], nil
 }
 
 func (c console) siteDetail(x file) error {

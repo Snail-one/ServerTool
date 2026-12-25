@@ -38,7 +38,7 @@ func fixtureDefaultSymlink(t *testing.T, m manager) (string, string) {
 func TestCreatingFallbackDisablesSymlinkDefault(t *testing.T) {
 	m := fixture(t)
 	link, target := fixtureDefaultSymlink(t, m)
-	output := captureSitesOutput(t, m, "d\ny\n\nq\n")
+	output := captureSitesOutput(t, m, "a\n4\ny\n\nq\n")
 	for _, want := range []string{"╭─ 新增配置", "│ 文件：" + m.fallbackPath(), "╭─ 检测到默认监听冲突", "│ 停用配置：", "仅移除启用软链接", target} {
 		if !strings.Contains(output, want) {
 			t.Fatalf("output missing %q:\n%s", want, output)
@@ -61,7 +61,7 @@ func TestFallbackConflictDisableRollback(t *testing.T) {
 	m := fixture(t)
 	link, target := fixtureDefaultSymlink(t, m)
 	m.check = func() error { return os.ErrInvalid }
-	captureSitesOutput(t, m, "d\ny\n\nq\n")
+	captureSitesOutput(t, m, "a\n4\ny\n\nq\n")
 	if _, err := os.Lstat(m.fallbackPath()); !os.IsNotExist(err) {
 		t.Fatalf("fallback was not rolled back: %v", err)
 	}
@@ -81,7 +81,7 @@ func TestFallbackConflictDisableRollback(t *testing.T) {
 func TestFallbackConflictCancelKeepsDefault(t *testing.T) {
 	m := fixture(t)
 	link, target := fixtureDefaultSymlink(t, m)
-	captureSitesOutput(t, m, "d\nn\nq\n")
+	captureSitesOutput(t, m, "a\n4\nn\nq\n")
 	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
 		t.Fatalf("cancelled action removed symlink: %v", err)
 	}
@@ -103,7 +103,7 @@ func TestCreatingFallbackDisablesRegularDefault(t *testing.T) {
 	if err := os.WriteFile(path, []byte(defaultSiteConfig), 0644); err != nil {
 		t.Fatal(err)
 	}
-	output := captureSitesOutput(t, m, "d\ny\n\nq\n")
+	output := captureSitesOutput(t, m, "a\n4\ny\n\nq\n")
 	if !strings.Contains(output, "移出启用目录") {
 		t.Fatalf("output missing move notice:\n%s", output)
 	}

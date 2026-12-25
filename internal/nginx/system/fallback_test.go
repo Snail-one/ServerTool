@@ -20,14 +20,14 @@ import (
 
 func TestFallbackMenuAndReuse(t *testing.T) {
 	m := fixture(t)
-	c := console{manager: m, v: scripted(t, "d\n0\nq\n")}
+	c := console{manager: m, v: scripted(t, "a\n4\n0\nq\n")}
 	if err := c.sites(); !errors.Is(err, ui.ErrReturnToMenu) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(m.fallbackPath()); !os.IsNotExist(err) {
 		t.Fatal("cancel created fallback")
 	}
-	c.v = scripted(t, "d\ny\n\nd\n\nq\n")
+	c.v = scripted(t, "a\n4\ny\n\nq\n")
 	if err := c.sites(); !errors.Is(err, ui.ErrReturnToMenu) {
 		t.Fatal(err)
 	}
@@ -115,11 +115,11 @@ func TestFallbackMenuHidesCreateWhenCurrent(t *testing.T) {
 	m := fixture(t)
 	attachHTTP(t, m)
 	writeFallbackFile(t, m.fallbackPath(), fallbackConfig)
-	text := captureSitesOutput(t, m, "q\n")
+	text := captureSitesOutput(t, m, "a\nq\nq\n")
 	if !strings.Contains(text, "已接入") {
 		t.Fatalf("missing current fallback status:\n%s", text)
 	}
-	for _, hidden := range []string{"d   创建默认兜底配置", "d   恢复默认兜底配置", "d   接入默认兜底配置", "e   启用默认兜底配置"} {
+	for _, hidden := range []string{"创建默认兜底配置", "恢复默认兜底配置", "接入默认兜底配置", "恢复默认兜底模板", "e   启用默认兜底配置"} {
 		if strings.Contains(text, hidden) {
 			t.Fatalf("current fallback should not show %q:\n%s", hidden, text)
 		}
@@ -132,13 +132,13 @@ func TestFallbackResetOutdatedAndCustom(t *testing.T) {
 		m := fixture(t)
 		attachHTTP(t, m)
 		writeFallbackFile(t, m.fallbackPath(), oldTemplate)
-		text := captureSitesOutput(t, m, "q\n")
-		for _, want := range []string{"默认模板已更新", "d   恢复默认兜底配置"} {
+		text := captureSitesOutput(t, m, "a\nq\nq\n")
+		for _, want := range []string{"默认模板已更新", "4   恢复默认兜底配置"} {
 			if !strings.Contains(text, want) {
 				t.Fatalf("menu missing %q:\n%s", want, text)
 			}
 		}
-		output := captureSitesOutput(t, m, "d\ny\n\nq\n")
+		output := captureSitesOutput(t, m, "a\n4\ny\n\nq\n")
 		if !strings.Contains(output, "+# ServerTool default fallback sha256:") {
 			t.Fatalf("restore did not show diff:\n%s", output)
 		}
@@ -155,13 +155,13 @@ func TestFallbackResetOutdatedAndCustom(t *testing.T) {
 		m := fixture(t)
 		attachHTTP(t, m)
 		writeFallbackFile(t, m.fallbackPath(), "# custom\n")
-		text := captureSitesOutput(t, m, "q\n")
-		for _, want := range []string{"同名文件，需核对", "d   恢复默认兜底配置"} {
+		text := captureSitesOutput(t, m, "a\nq\nq\n")
+		for _, want := range []string{"同名文件，需核对", "4   恢复默认兜底配置"} {
 			if !strings.Contains(text, want) {
 				t.Fatalf("menu missing %q:\n%s", want, text)
 			}
 		}
-		output := captureSitesOutput(t, m, "d\ny\n\nq\n")
+		output := captureSitesOutput(t, m, "a\n4\ny\n\nq\n")
 		if !strings.Contains(output, "-# custom") || !strings.Contains(output, "+# ServerTool default fallback sha256:") {
 			t.Fatalf("restore did not show diff:\n%s", output)
 		}
@@ -183,7 +183,7 @@ func TestFallbackResetOutdatedAndCustom(t *testing.T) {
 		attachHTTP(t, m)
 		writeFallbackFile(t, m.fallbackPath(), "# custom\n")
 		m.check = func() error { return errors.New("nginx -t failed") }
-		captureSitesOutput(t, m, "d\ny\n\nq\n")
+		captureSitesOutput(t, m, "a\n4\ny\n\nq\n")
 		f, err := read(m.fallbackPath())
 		if err != nil || f.Text != "# custom\n" {
 			t.Fatalf("failed restore did not roll back: %v", err)
@@ -202,8 +202,9 @@ func TestFallbackDisabledRestoreAndEnable(t *testing.T) {
 			t.Fatalf("disabled menu missing %q:\n%s", want, text)
 		}
 	}
-	if strings.Contains(text, "d   恢复默认兜底模板") {
-		t.Fatalf("current disabled fallback should not offer restore:\n%s", text)
+	submenu := captureSitesOutput(t, m, "a\nq\nq\n")
+	if strings.Contains(submenu, "恢复默认兜底模板") {
+		t.Fatalf("current disabled fallback should not offer restore:\n%s", submenu)
 	}
 	captureSitesOutput(t, m, "e\ny\n\nq\n")
 	f, err := read(m.fallbackPath())
@@ -220,13 +221,13 @@ func TestFallbackDisabledOutdatedRestoreStaysDisabled(t *testing.T) {
 	attachHTTP(t, m)
 	offPath := m.fallbackPath() + ".off"
 	writeFallbackFile(t, offPath, outdatedFallbackTemplate())
-	text := captureSitesOutput(t, m, "q\n")
-	for _, want := range []string{"已停用", "d   恢复默认兜底模板", "e   启用默认兜底配置"} {
+	text := captureSitesOutput(t, m, "a\nq\nq\n")
+	for _, want := range []string{"已停用", "4   恢复默认兜底模板", "e   启用默认兜底配置"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("disabled outdated menu missing %q:\n%s", want, text)
 		}
 	}
-	captureSitesOutput(t, m, "d\ny\n\nq\n")
+	captureSitesOutput(t, m, "a\n4\ny\n\nq\n")
 	f, err := read(offPath)
 	if err != nil || f.Text != fallbackConfig {
 		t.Fatal("disabled outdated fallback not restored", err)

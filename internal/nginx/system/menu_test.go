@@ -88,7 +88,7 @@ func TestSystemMenuRendersCategoriesAndKeepsOptionOrder(t *testing.T) {
 
 func TestSiteMenuIncludesStreamForwardAction(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
-	c := console{manager: fixture(t), v: scripted(t, "q\n")}
+	c := console{manager: fixture(t), v: scripted(t, "a\nq\nq\n")}
 	output, err := os.CreateTemp(t.TempDir(), "nginx-site-menu")
 	if err != nil {
 		t.Fatal(err)
@@ -106,7 +106,7 @@ func TestSiteMenuIncludesStreamForwardAction(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(data)
-	for _, want := range []string{"站点与转发", "d   创建默认兜底配置", "f   添加 stream 转发", "暂无站点或 stream 转发"} {
+	for _, want := range []string{"站点与转发", "a   添加配置", "反向代理、静态网站、stream 转发与默认兜底", "暂无站点或 stream 转发", "1   反向代理", "2   静态网站", "3   stream 转发", "4   创建默认兜底配置"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("site menu missing %q:\n%s", want, text)
 		}
@@ -121,7 +121,7 @@ func TestStreamForwardBlockedWithoutModule(t *testing.T) {
 	previous := streamModuleCheck
 	streamModuleCheck = func() bool { return false }
 	t.Cleanup(func() { streamModuleCheck = previous })
-	c := console{manager: fixture(t), v: scripted(t, "f\n\nq\n")}
+	c := console{manager: fixture(t), v: scripted(t, "a\n3\n\nq\n")}
 	output, err := os.CreateTemp(t.TempDir(), "nginx-stream-missing")
 	if err != nil {
 		t.Fatal(err)
