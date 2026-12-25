@@ -359,36 +359,6 @@ func (c console) configureContainerHTTPSFor(container nginxContainer, presetDoma
 	return nil
 }
 
-func ApplyCertificate(view *ui.UI, domainName string, path ...string) error {
-	domainName = strings.ToLower(strings.TrimSpace(domainName))
-	if !ssl.Has(domainName) {
-		return fmt.Errorf("统一证书库中不存在 %s 的证书", domainName)
-	}
-	c := console{v: view}
-	if len(path) > 0 {
-		c.absolute = true
-		c.path = append([]string{"Nginx"}, path...)
-	}
-	containers := nginxContainers()
-	if len(containers) == 0 {
-		c.page()
-		ui.PrintInfoCard("可应用站点",
-			ui.CardField{Label: "状态", Value: "未检测到运行中的容器 Nginx", Detail: "请先启动容器或在容器站点管理中配置"},
-		)
-		c.v.PauseWithPrompt("按回车返回 SSL 证书管理…")
-		return ui.ErrCancelAction
-	}
-	selected := containers[0]
-	if len(containers) > 1 {
-		picked, err := c.pickContainer(view, containers)
-		if err != nil {
-			return err
-		}
-		selected = picked
-	}
-	return c.configureContainerHTTPSFor(selected, domainName, "")
-}
-
 func CertificateReferences(domainName string) ([]string, error) {
 	paths, err := filepath.Glob(filepath.Join(containerDataRoot, "conf.d", "snail-*.conf"))
 	if err != nil {

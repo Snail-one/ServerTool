@@ -82,16 +82,14 @@ func sslManagement(v *ui.UI) error {
 		ui.MenuSection("证书操作")
 		ui.MenuOption("1", "申请 acme.sh 证书")
 		ui.MenuOption("2", "导入已有证书")
-		ui.MenuOption("3", "应用到系统 Nginx 站点")
-		ui.MenuOption("4", "应用到容器 Nginx 站点")
 		fmt.Println()
 		ui.MenuSection("自动续签")
 		if enabled {
-			ui.MenuOption("5", "关闭自动续签")
+			ui.MenuOption("3", "关闭自动续签")
 		} else {
-			ui.MenuOption("5", "启用自动续签")
+			ui.MenuOption("3", "启用自动续签")
 		}
-		ui.MenuOption("6", "证书续签后动作")
+		ui.MenuOption("4", "证书续签后动作")
 		fmt.Println()
 		ui.MenuSection("快捷操作")
 		acmeLabel := "安装 acme.sh"
@@ -114,12 +112,8 @@ func sslManagement(v *ui.UI) error {
 		case "2":
 			ui.RunAction(v, "导入证书失败", func() error { return importCertificate(v) })
 		case "3":
-			ui.RunAction(v, "应用证书到系统 Nginx 失败", func() error { return applyCertificate(v, false) })
-		case "4":
-			ui.RunAction(v, "应用证书到容器 Nginx 失败", func() error { return applyCertificate(v, true) })
-		case "5":
 			ui.RunAction(v, "切换自动续签失败", func() error { return toggleRenewal(v) })
-		case "6":
+		case "4":
 			ui.RunAction(v, "证书动作配置失败", func() error { return nginxsystem.CertificateActions(v) })
 		case "c":
 			ui.RunAction(v, "安装 cron 失败", func() error { return ensureCronForRenewal(v) })
@@ -143,7 +137,7 @@ func sslMenuChoice(v *ui.UI, cronInstalled bool) (string, error) {
 		}
 		choice := strings.ToLower(strings.TrimSpace(raw))
 		switch choice {
-		case "1", "2", "3", "4", "5", "6", "d", "i":
+		case "1", "2", "3", "4", "d", "i":
 			return choice, nil
 		case "c":
 			if !cronInstalled {
@@ -391,18 +385,6 @@ func pickCertificate(v *ui.UI, prompt string) (ssl.Certificate, error) {
 		return ssl.Certificate{}, err
 	}
 	return certs[index], nil
-}
-
-func applyCertificate(v *ui.UI, toContainer bool) error {
-	ui.StartPage("Nginx", "SSL 证书管理", "应用证书")
-	cert, err := pickCertificate(v, "选择证书")
-	if err != nil {
-		return err
-	}
-	if toContainer {
-		return nginxcontainer.ApplyCertificate(v, cert.Domain, "SSL 证书管理", "应用到容器 Nginx 站点")
-	}
-	return nginxsystem.ApplyCertificate(v, cert.Domain, "SSL 证书管理", "应用到系统 Nginx 站点")
 }
 
 func deleteCertificate(v *ui.UI) error {
