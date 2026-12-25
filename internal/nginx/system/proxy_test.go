@@ -89,7 +89,7 @@ func TestNewHTTPSProxyDefaults(t *testing.T) {
 
 func TestCreateIndependentProxy(t *testing.T) {
 	m := fixture(t)
-	c := console{manager: m, v: scripted(t, "example.org\n3000\n\n\n\n\ny\n")}
+	c := console{manager: m, v: scripted(t, "example.org\n3000\n\n\nn\n\ny\n")}
 	if err := c.configure(file{}, site{Kind: "proxy", Independent: true}); err != nil {
 		t.Fatal(err)
 	}

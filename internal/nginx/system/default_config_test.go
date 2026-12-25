@@ -124,7 +124,7 @@ func TestCreatingFallbackDisablesRegularDefault(t *testing.T) {
 func TestProxyCreationDisablesDefaultConflict(t *testing.T) {
 	m := fixture(t)
 	link, target := fixtureDefaultSymlink(t, m)
-	c := console{manager: m, v: scripted(t, "example.org\n3000\n\n\n\n\ny\n")}
+	c := console{manager: m, v: scripted(t, "example.org\n3000\n\n\nn\n\ny\n")}
 	if err := c.configure(file{}, site{Kind: "proxy"}); err != nil {
 		t.Fatal(err)
 	}

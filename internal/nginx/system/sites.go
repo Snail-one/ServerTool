@@ -64,7 +64,7 @@ func (c console) configure(old file, s site) error {
 			}
 		}
 	}
-	useHTTPS := s.Cert != ""
+	useHTTPS := true
 	useAdvanced := false
 	selectedPort := 0
 	if old.Exists {
@@ -182,9 +182,12 @@ func (c console) configure(old file, s site) error {
 					}
 				}
 				s.Name = value
-				if !old.Exists && s.Kind == "proxy" && s.Name != previous {
+				if !old.Exists && !s.stream() && s.Name != previous {
 					s.Cert, s.Key = "", ""
-					_, _, useHTTPS, _ = c.matchCertificate(s.Name)
+					if d, _, ok, err := c.matchCertificate(s.Name); err == nil && ok {
+						s.Cert, s.Key = d.Cert, d.Key
+						useHTTPS = true
+					}
 				}
 				return nil
 			})

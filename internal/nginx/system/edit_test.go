@@ -150,7 +150,7 @@ func TestConfigureExistingSitePreservesCustomContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := console{manager: m, v: scripted(t, "\n60002\n\n\n\n\ny\n")}
+	c := console{manager: m, v: scripted(t, "\n60002\n\n\nn\n\ny\n")}
 	if err := c.configure(x, siteFromParsed(parsed)); err != nil {
 		t.Fatal(err)
 	}

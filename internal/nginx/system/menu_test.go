@@ -259,7 +259,7 @@ func TestSystemFieldsShowsNotInstalledPanel(t *testing.T) {
 func TestCreateProxyForm(t *testing.T) {
 	for _, answer := range []string{"n", "y", "q"} {
 		m := fixture(t)
-		c := console{manager: m, v: scripted(t, "example.org\n3000\n\n\n\n\n"+answer+"\n")}
+		c := console{manager: m, v: scripted(t, "example.org\n3000\n\n\nn\n\n"+answer+"\n")}
 		err := c.configure(file{}, site{Kind: "proxy"})
 		if answer == "y" {
 			if err != nil {
@@ -298,8 +298,8 @@ esac
 		answers string
 		want    string
 	}{
-		{name: "return to target prompt", answers: "example.org\nd\n0\n3000\n\n\n\n\ny\n", want: "proxy_pass http://127.0.0.1:3000;"},
-		{name: "select container target", answers: "example.org\nd\n1\n1\n\n\n\n\ny\n", want: "proxy_pass http://127.0.0.1:4000;"},
+		{name: "return to target prompt", answers: "example.org\nd\n0\n3000\n\n\nn\n\ny\n", want: "proxy_pass http://127.0.0.1:3000;"},
+		{name: "select container target", answers: "example.org\nd\n1\n1\n\n\nn\n\ny\n", want: "proxy_pass http://127.0.0.1:4000;"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := fixture(t)
@@ -373,7 +373,7 @@ func TestCreateConfigValidatesPorts(t *testing.T) {
 
 func TestConfigureFormBackPreservesValues(t *testing.T) {
 	m := fixture(t)
-	c := console{manager: m, v: scripted(t, "example.org\n3000\n\n0\ny\n8080\n\n\ny\n")}
+	c := console{manager: m, v: scripted(t, "example.org\n3000\n\n0\ny\n8080\nn\n\ny\n")}
 	if err := c.configure(file{}, site{Kind: "proxy"}); err != nil {
 		t.Fatal(err)
 	}
