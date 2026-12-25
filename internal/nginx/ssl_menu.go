@@ -353,8 +353,34 @@ func pickDNSProvider(v *ui.UI) (ssl.DNSProvider, error) {
 	return ssl.DNSProvider{}, ui.ErrReturnToMenu
 }
 
-func issueCertificate(v *ui.UI) error {
+func pickIssueMethod(v *ui.UI, provider ssl.Provider) (int, ssl.DNSProvider, error) {
 	methods := []string{"HTTP-01 验证（公网 80 端口）", "DNS API 验证（支持泛域名）"}
+	for !v.InputEnded() {
+		ui.StartPage("Nginx", "SSL 证书管理", "申请 acme.sh 证书", provider.Label)
+		method, err := common.PickGroups(v, []common.MenuGroup{{
+			Title: "验证方式",
+			Items: methods,
+			Hints: []string{"需要公网 80 端口可用", "通过域名的 DNS 提供商 API 自动添加验证记录"},
+		}})
+		if err != nil {
+			return 0, ssl.DNSProvider{}, err
+		}
+		if method == 0 {
+			return method, ssl.DNSProvider{}, nil
+		}
+		dnsProvider, err := pickDNSProvider(v)
+		if err != nil {
+			if errors.Is(err, ui.ErrReturnToMenu) {
+				continue
+			}
+			return 0, ssl.DNSProvider{}, err
+		}
+		return method, dnsProvider, nil
+	}
+	return 0, ssl.DNSProvider{}, ui.ErrReturnToMenu
+}
+
+func issueCertificate(v *ui.UI) error {
 	defaultEmail, err := ssl.DefaultEmail()
 	if err != nil {
 		return err
@@ -364,21 +390,12 @@ func issueCertificate(v *ui.UI) error {
 		if err != nil {
 			return err
 		}
-		ui.StartPage("Nginx", "SSL 证书管理", "申请 acme.sh 证书", provider.Label)
-		method, err := common.PickGroups(v, []common.MenuGroup{{
-			Title: "验证方式",
-			Items: methods,
-			Hints: []string{"需要公网 80 端口可用", "通过域名的 DNS 提供商 API 自动添加验证记录"},
-		}})
+		method, dnsProvider, err := pickIssueMethod(v, provider)
 		if err != nil {
-			return err
-		}
-		var dnsProvider ssl.DNSProvider
-		if method == 1 {
-			dnsProvider, err = pickDNSProvider(v)
-			if err != nil {
-				return err
+			if errors.Is(err, ui.ErrReturnToMenu) {
+				continue
 			}
+			return err
 		}
 		if _, err := ssl.AcmeBinary(); err != nil {
 			return err

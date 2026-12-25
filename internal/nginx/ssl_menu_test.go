@@ -129,6 +129,25 @@ func TestSSLMoreChoiceSupportsConfigShortcuts(t *testing.T) {
 	}
 }
 
+func TestPickIssueMethodReturnsToPreviousLayer(t *testing.T) {
+	previousHome := ssl.AcmeHome
+	ssl.AcmeHome = t.TempDir()
+	t.Cleanup(func() { ssl.AcmeHome = previousHome })
+
+	provider := ssl.Provider{Label: "Let's Encrypt"}
+	if _, _, err := pickIssueMethod(scriptedUI(t, "0\n"), provider); !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatalf("method back error = %v; want return", err)
+	}
+	v := scriptedUI(t, "2\n0\n1\n")
+	method, dnsProvider, err := pickIssueMethod(v, provider)
+	if err != nil || method != 0 || dnsProvider.Script != "" {
+		t.Fatalf("DNS provider back -> method=%d provider=%+v err=%v", method, dnsProvider, err)
+	}
+	if err := issueCertificate(scriptedUI(t, "1\n0\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatalf("issue method back should return to provider then exit: %v", err)
+	}
+}
+
 func TestPickCertificateProvider(t *testing.T) {
 	for _, tc := range []struct {
 		answers string
