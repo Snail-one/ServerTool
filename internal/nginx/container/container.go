@@ -153,11 +153,25 @@ func containerField(containers []nginxContainer) ui.CardField {
 	return field
 }
 
+func containerNginxVersion(c nginxContainer) (string, string) {
+	out, err := output(c.engine, "exec", c.id, "nginx", "-v")
+	if err != nil {
+		return "检测失败", out
+	}
+	version := strings.TrimSpace(strings.TrimPrefix(out, "nginx version:"))
+	if version == "" {
+		return "未知", ""
+	}
+	return version, ""
+}
+
 func containerInfoFields(c nginxContainer) []ui.CardField {
+	version, versionDetail := containerNginxVersion(c)
 	fields := []ui.CardField{
 		{Label: "运行时", Value: engineTitle(c.engine)},
 		{Label: "容器", Value: c.name, Detail: c.id},
 		{Label: "镜像", Value: c.image},
+		{Label: "版本", Value: version, Detail: versionDetail},
 		{Label: "状态", Value: "运行中"},
 	}
 	ports, err := output(c.engine, "port", c.id)
