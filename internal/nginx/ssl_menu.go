@@ -81,15 +81,15 @@ func sslManagement(v *ui.UI) error {
 		ui.MenuOption("6", "证书续签后动作")
 		fmt.Println()
 		ui.MenuSection("快捷操作")
-		if !cronInstalled {
-			ui.MenuShortcutHint("c", "安装 cron 自动续签依赖", "")
-		}
-		ui.MenuShortcutHint("d", "删除证书", "")
 		acmeLabel := "安装 acme.sh"
 		if _, err := ssl.AcmeBinary(); err == nil {
 			acmeLabel = "更新 acme.sh"
 		}
 		ui.MenuShortcutHint("i", acmeLabel, "")
+		if !cronInstalled {
+			ui.MenuShortcutHint("c", "安装 cron 自动续签依赖", "")
+		}
+		ui.MenuShortcutHint("d", "删除证书", "")
 		ui.MenuExit("0/q", "返回")
 		choice, err := sslMenuChoice(v, cronInstalled)
 		if err != nil {
