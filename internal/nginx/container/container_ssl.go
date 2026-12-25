@@ -217,6 +217,7 @@ func (c console) containerSiteDetail(container nginxContainer, site containerSit
 			ui.CardField{Label: "配置文件", Value: confPath},
 		)
 		fmt.Println()
+		ui.MenuSection("站点操作")
 		ui.MenuOption("1", "编辑 HTTPS 配置")
 		ui.MenuOption("2", "删除 HTTPS 配置")
 		ui.MenuExit("0/q", "返回")

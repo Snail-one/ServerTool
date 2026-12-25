@@ -134,6 +134,7 @@ func (session Session) EditPolicyDraft(view *ui.UI, original string, generating 
 			dockerFields = session.immediate.Fields(original)
 			ui.PrintSectionCard("Docker 转发状态", dockerFields...)
 		}
+		hadNotice := notice != ""
 		if notice != "" {
 			fmt.Println()
 			ui.PrintSectionCard("提示", ui.CardField{Value: notice})
@@ -141,9 +142,15 @@ func (session Session) EditPolicyDraft(view *ui.UI, original string, generating 
 			notice = ""
 		}
 		if forwardConfigErr == nil {
+			if !hadNotice {
+				fmt.Println()
+			}
+			ui.MenuSection("端口设置")
 			ui.MenuOptionHint("1", "端口放行", "同时设置公网和内网端口")
 			ui.MenuOptionHint("2", "公网端口", "单独设置公网开放端口")
 			ui.MenuOptionHint("3", "内网端口", "单独设置内网开放端口")
+			fmt.Println()
+			ui.MenuSection("规则配置")
 			ui.MenuOptionHint("5", "规则配置", "来源、目标、网卡和端口；接受或拒绝")
 		}
 		if showDocker {
@@ -152,8 +159,11 @@ func (session Session) EditPolicyDraft(view *ui.UI, original string, generating 
 			}
 			session.immediate.Print(dockerFields)
 		}
-		if forwardConfigErr == nil {
+		if forwardConfigErr == nil || len(changes) > 0 || generating {
 			fmt.Println()
+			ui.MenuSection("快捷操作")
+		}
+		if forwardConfigErr == nil {
 			ui.MenuShortcutHint("l", "内网 IP 范围", "设置哪些 IP / 网段按内网处理")
 			ui.MenuShortcutHint("p", "预览配置", "查看本次变更及完整配置")
 		}
@@ -289,6 +299,7 @@ func (session Session) EditPolicyDraft(view *ui.UI, original string, generating 
 						ui.CardField{Label: "范围内的来源", Value: "使用内网端口策略"},
 						ui.CardField{Label: "其他来源", Value: "使用公网端口策略"},
 					)
+					ui.MenuSection("IP 版本")
 					ui.MenuOption("1", "IPv4 内网范围")
 					ui.MenuOption("2", "IPv6 内网范围")
 					ui.MenuExit("0/q", "返回"+session.title)
@@ -351,6 +362,7 @@ func (session Session) PromptPolicyPortScope(view *ui.UI, scope string, edit fun
 			ui.ClearScreen()
 			ui.MenuTitle("防火墙管理", session.title, policyScopeTitle(scope), option.title)
 			ui.PrintInfoCard(policyScopeTitle(scope), ui.CardField{Label: "当前步骤", Value: fmt.Sprintf("%d / 3 · %s", index+1, option.title)})
+			ui.MenuSection("选择范围")
 			for i, label := range []string{option.a, option.b, option.both} {
 				ruleChoiceOption(strconv.Itoa(i+1), label, "", selections[index+1])
 			}
@@ -443,6 +455,7 @@ func (session Session) changePolicyLists(view *ui.UI, content string, indices []
 			draw := func() {
 				ui.MenuTitle("防火墙管理", session.title, title, "选择操作")
 				ui.PrintInfoCard("编辑所选列表", fields...)
+				ui.MenuSection("列表操作")
 				ui.MenuOption("1", "添加")
 				if list.Family == 0 {
 					if list.KeepSSH {
@@ -481,6 +494,7 @@ func (session Session) changePolicyLists(view *ui.UI, content string, indices []
 			entries := strings.Split(current, ", ")
 			ui.ClearScreen()
 			ui.MenuTitle("防火墙管理", session.title, title, "选择编辑条目")
+			ui.MenuSection("条目列表")
 			for i, entry := range entries {
 				ui.MenuOption(strconv.Itoa(i+1), entry)
 			}

@@ -196,6 +196,7 @@ func issueCertificate(v *ui.UI) error {
 	methods := []string{"HTTP 验证（公网 80 端口）", "Cloudflare DNS 验证（支持泛域名）"}
 	for !v.InputEnded() {
 		ui.StartPage("Nginx", "SSL 证书管理", "申请 acme.sh 证书")
+		ui.MenuSection("验证方式")
 		method, err := common.Pick(v, methods)
 		if err != nil {
 			return err
@@ -371,6 +372,7 @@ func pickCertificate(v *ui.UI, prompt string) (ssl.Certificate, error) {
 	for i, cert := range certs {
 		labels[i] = cert.Domain + "  " + common.Expiry(cert.Cert)
 	}
+	ui.MenuSection("证书列表")
 	index, err := common.Pick(v, labels)
 	if err != nil {
 		return ssl.Certificate{}, err

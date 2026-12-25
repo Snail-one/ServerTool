@@ -16,6 +16,7 @@ import (
 
 func showActions(name string, actions []certAction) {
 	fmt.Println("证书部署后执行动作 ·", name)
+	ui.MenuSection("当前动作")
 	if len(actions) == 0 {
 		fmt.Println("  不执行任何动作")
 	}
@@ -65,6 +66,7 @@ func (c console) actionMenu(sites []file) error {
 			}
 		}
 		fmt.Println("  请选择签发时的主域名，未部署的站点可预先设置")
+		ui.MenuSection("证书域名")
 		i, err := c.pick(names)
 		if err != nil {
 			return err
@@ -89,6 +91,8 @@ func (c console) editActions(name string) error {
 	for {
 		c.page(name)
 		showActions(name, draft)
+		fmt.Println()
+		ui.MenuSection("动作操作")
 		ui.MenuOption("a", "添加动作")
 		ui.MenuOption("d", "删除动作（可多选）")
 		ui.MenuOption("t", "实际测试当前列表")
@@ -210,8 +214,13 @@ func (c console) actionIndices(count int) ([]int, error) {
 
 func (c console) addActions() ([]certAction, error) {
 	kinds := []string{"nginx", "docker", "podman", "reload", "restart", "script", "command", "docker-nginx", "podman-nginx"}
+	labels := []string{"检查并重载宿主机 Nginx", "重启 Docker 容器", "重启 Podman 容器", "重载 systemd 服务", "重启 systemd 服务", "执行自定义脚本", "执行自定义命令", "重载 Docker 容器内 Nginx", "重载 Podman 容器内 Nginx"}
 	c.child("添加动作").page()
-	i, e := c.pick([]string{"检查并重载宿主机 Nginx", "重启 Docker 容器", "重启 Podman 容器", "重载 systemd 服务", "重启 systemd 服务", "执行自定义脚本", "执行自定义命令", "重载 Docker 容器内 Nginx", "重载 Podman 容器内 Nginx"})
+	i, e := c.pickGroups([]menuGroup{
+		{title: "服务与容器", items: labels[:5]},
+		{title: "自定义", items: labels[5:7]},
+		{title: "容器内 Nginx", items: labels[7:]},
+	})
 	if e != nil {
 		return nil, e
 	}
@@ -260,6 +269,7 @@ func (c console) addActions() ([]certAction, error) {
 	slices.Sort(targets)
 	targets = slices.Compact(targets)
 	c.child("添加动作", "选择目标").page()
+	ui.MenuSection("选择目标")
 	for i, target := range targets {
 		ui.MenuOption(strconv.Itoa(i+1), target)
 	}

@@ -57,6 +57,7 @@ func (inventory *Inventory) Run(view *ui.UI) error {
 		if inventory.err != nil {
 			log.Warn("检测失败：", inventory.err)
 		}
+		ui.MenuSection("工具列表")
 		for index, tool := range commonTools {
 			ui.MenuOptionStatusHint(
 				fmt.Sprintf("%d", index+1),
@@ -66,6 +67,7 @@ func (inventory *Inventory) Run(view *ui.UI) error {
 			)
 		}
 		fmt.Println()
+		ui.MenuSection("快捷操作")
 		ui.MenuOptionHint("a", "安装全部缺失工具", "使用系统包管理器")
 		ui.MenuOption("r", "刷新安装状态")
 		ui.MenuExit("0/q", "返回")

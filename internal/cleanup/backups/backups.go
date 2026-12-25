@@ -153,9 +153,12 @@ func Run(view *ui.UI) error {
 			ui.CardField{Label: "备份合计", Value: plan.Summary()},
 			ui.CardField{Label: "保留上限", Value: fmt.Sprintf("每个配置文件最近 %d 份；UPS 首次备份单独保留", storage.MaxBackupSnapshots)},
 		)
+		ui.MenuSection("按模块清理")
 		for _, item := range plan.items {
 			ui.MenuOptionHint(item.module.key, "清理 "+item.module.name+" 备份", fmt.Sprintf("%d 个文件", len(item.entries)))
 		}
+		fmt.Println()
+		ui.MenuSection("全部清理")
 		ui.MenuOption("5", "清理全部备份")
 		ui.MenuOptionHint("6", "清理旧备份", "列出旧位置文件，确认后删除")
 		ui.MenuExit("0/q", "返回")

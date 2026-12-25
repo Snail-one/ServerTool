@@ -120,10 +120,12 @@ func askPortMappingSNAT(view *ui.UI, mapping Mapping) (portMappingSNAT, string, 
 		ui.CardField{Label: "当前状态", Value: mapping.snatDescription()},
 	)
 	if current.address.IsValid() {
+		fmt.Println()
 		toggle := "停用"
 		if current.disabled {
 			toggle = "启用"
 		}
+		ui.MenuSection("SNAT 操作")
 		ui.MenuOptionStatus("1", toggle+" SNAT", mapping.snatBadge())
 		ui.MenuOption("2", "修改 SNAT 参数")
 		ui.MenuExit("0/q", "返回映射详情")

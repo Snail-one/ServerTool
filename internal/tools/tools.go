@@ -46,6 +46,7 @@ func Run(view *ui.UI, report *startup.Report) error {
 		ui.MenuOptionStatus("3", "Swap 管理", swap.StatusBadge())
 		ui.MenuOptionStatus("4", "UPS（NUT）", upsBadge)
 		fmt.Println()
+		ui.MenuSection("快捷操作")
 		ui.MenuShortcutHint("c", "查看本次启动信息", "")
 		ui.MenuExit("0/q", "返回")
 

@@ -285,6 +285,7 @@ func (c console) install() error {
 			ui.PrintInfoCard("安装状态", fields...)
 		}
 		fmt.Println()
+		ui.MenuSection("安装项目")
 		i, e := c.pick(labels)
 		if e != nil {
 			return e
@@ -461,7 +462,16 @@ func (c console) backups(filter string) error {
 				ui.InvalidChoice()
 			}
 		}
-		i, e := c.pick(labels)
+		var groups []menuGroup
+		if filter == "" {
+			groups = append(groups, menuGroup{title: "备份操作", items: labels[:1]})
+			if len(labels) > 1 {
+				groups = append(groups, menuGroup{title: "历史备份", items: labels[1:]})
+			}
+		} else {
+			groups = append(groups, menuGroup{title: "历史备份", items: labels})
+		}
+		i, e := c.pickGroups(groups)
 		if e != nil {
 			return e
 		}

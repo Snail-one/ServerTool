@@ -104,6 +104,7 @@ func chooseRuntime(view *ui.UI, installed []Runtime) (string, error) {
 		}
 		ui.PrintInfoCard("容器运行时状态", runtimeStatusFields(installed, logSummary, proxySummary, clientProxySummary)...)
 		fmt.Println()
+		ui.MenuSection("选择运行时")
 		_, dockerInstalled := findRuntime(installed, "docker")
 		_, podmanInstalled := findRuntime(installed, "podman")
 		defaultName := ""

@@ -33,7 +33,11 @@ func Run(view *ui.UI, load func() (Report, error)) error {
 				if details {
 					label = "返回中文概览"
 				}
+				ui.MenuSection("快捷操作")
 				ui.MenuShortcutHint("d", label, "")
+			}
+			if loadErr != nil {
+				ui.MenuSection("快捷操作")
 			}
 			ui.MenuShortcutHint("r", "刷新配置", "")
 			ui.MenuExit("0/q", "返回 SSH 管理")

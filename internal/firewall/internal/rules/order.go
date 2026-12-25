@@ -12,7 +12,6 @@ import (
 )
 
 func PrintRuleOrder(rules []Rule, selected string) {
-	fmt.Println()
 	if len(rules) == 0 {
 		fmt.Println("暂无附加规则")
 		return
@@ -92,6 +91,8 @@ func (session Session) ReorderAllowRulesDraft(view *ui.UI, rules []Rule) ([]Rule
 			ui.CardField{Label: "匹配顺序", Value: "从上到下；TCP+UDP 规则作为一个整体移动"},
 			ui.CardField{Label: "调整范围", Value: "采用顺序后返回" + session.title + "，统一保存才生效"},
 		)
+		fmt.Println()
+		ui.MenuSection("规则列表")
 		PrintRuleOrder(draft, selected)
 		fmt.Println()
 		if notice != "" {
@@ -100,10 +101,13 @@ func (session Session) ReorderAllowRulesDraft(view *ui.UI, rules []Rule) ([]Rule
 			notice = ""
 		}
 		ui.PrintField("选择规则", "输入列表序号或完整规则 ID")
+		ui.MenuSection("移动规则")
 		ui.MenuShortcutHint("u", "上移", "")
 		ui.MenuShortcutHint("d", "下移", "")
 		ui.MenuShortcutHint("t", "置顶", "")
 		ui.MenuShortcutHint("b", "置底", "")
+		fmt.Println()
+		ui.MenuSection("快捷操作")
 		ui.MenuShortcutHint("r", "还原进入本页时的顺序", "")
 		ui.MenuShortcutHint("s", "采用顺序并返回", "返回"+session.title+"后统一保存")
 		ui.MenuExit("0/q", exit)

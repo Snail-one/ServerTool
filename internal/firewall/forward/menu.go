@@ -22,6 +22,7 @@ func printDockerOptions(fields []ui.CardField) {
 	if mark != ui.PrimaryText("已生效") {
 		mark = ui.MutedText(mark)
 	}
+	ui.MenuSection("Docker 放行")
 	ui.MenuOptionStatusHint("6", "Docker 流量放行", "["+bridge+"]", "分别设置 Docker 网桥入站和出站")
 	ui.MenuOptionStatusHint("7", "Docker 放行标记", "["+mark+"]", "让 Docker 接受 ServerTool 已放行的转发")
 }

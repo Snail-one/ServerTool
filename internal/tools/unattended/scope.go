@@ -292,14 +292,18 @@ func (service manager) scopeMenu(view *ui.UI) error {
 			badge := func(value string) string {
 				return ui.SoftwareBadge(value, strings.HasPrefix(value, "开启"))
 			}
+			ui.MenuSection("系统更新")
 			ui.MenuOptionStatus("1", scopeOptions["1"].label, badge(labels["1"]))
 			ui.MenuOptionStatus("2", scopeOptions["2"].label, badge(labels["2"]))
 			ui.MenuOptionStatusHint("3", scopeOptions["3"].label, badge(labels["3"]), "从已允许的来源选择内核更新")
+			fmt.Println()
+			ui.MenuSection("附加选项")
 			ui.MenuOptionStatus("4", "旧内核清理", badge(cleanup.Value))
 			ui.MenuOptionStatusHint("5", scopeOptions["5"].label, badge(labels["5"]), "包含已配置的 Docker 官方稳定仓库")
 			ui.MenuOptionStatusHint("6", scopeOptions["6"].label, badge(labels["6"]), "检查 Debian 稳定版是否有新大版本")
 			if scope.Managed {
 				fmt.Println()
+				ui.MenuSection("快捷操作")
 				ui.MenuShortcutHint("x", "恢复原生更新范围", "移除本工具设定的来源和排除规则")
 			}
 			ui.MenuExit("0/q", "返回自动更新管理")

@@ -228,6 +228,7 @@ func (session Session) AskAllowRule(view *ui.UI, current Rule) (Rule, error) {
 	err := ui.RunPromptSteps(
 		ui.PromptStep{Enabled: func() bool { return legacy }, Run: func() error {
 			session.sourceRulePage("选择放行类型", rule)
+			ui.MenuSection("放行类型")
 			ruleChoiceOption("1", "改为完整规则", "可以填写来源、目标、网卡和端口", "3")
 			ruleChoiceOption("2", "改为完整规则且不限端口", "去掉这条旧规则上的端口", "3")
 			ruleChoiceOption("3", "保留已有全来源端口例外", "也可通过转入基础端口移除此规则", "3")
@@ -250,6 +251,7 @@ func (session Session) AskAllowRule(view *ui.UI, current Rule) (Rule, error) {
 			if current.Verdict == "drop" {
 				fallback = "2"
 			}
+			ui.MenuSection("动作")
 			ruleChoiceOption("1", "放行", "命中后直接放行", fallback)
 			ruleChoiceOption("2", "拒绝", "命中后丢弃，新规则默认排在最前", fallback)
 			ui.MenuExit("0/q", "返回上一步")
@@ -408,6 +410,7 @@ func (session Session) askRuleFamily(view *ui.UI, current, rule Rule) (Rule, err
 	if current.Kind == "" {
 		fallback = "1"
 	}
+	ui.MenuSection("IP 版本")
 	ruleChoiceOption("1", "IPv4", "", fallback)
 	ruleChoiceOption("2", "IPv6", "", fallback)
 	ruleChoiceOption("3", "IPv4 + IPv6", "", fallback)
@@ -427,6 +430,7 @@ func (session Session) askRuleProtocol(view *ui.UI, current, rule Rule) (Rule, e
 	if fallback == "" {
 		fallback = "1"
 	}
+	ui.MenuSection("协议")
 	ruleChoiceOption("1", "TCP", "", fallback)
 	ruleChoiceOption("2", "UDP", "", fallback)
 	ruleChoiceOption("3", "TCP + UDP", "", fallback)
@@ -520,6 +524,8 @@ func (session Session) QueryRulesByPort(view *ui.UI, rules []Rule) ([]Rule, erro
 		ui.CardField{Label: "端口 / 范围", Value: ports},
 		ui.CardField{Label: "查询范围", Value: "IPv4 / IPv6、全部协议；IP 放行规则涵盖全部端口，也会列出"},
 	)
+	fmt.Println()
+	ui.MenuSection("规则列表")
 	PrintRuleOrder(matches, "")
 	return matches, nil
 }

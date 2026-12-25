@@ -33,12 +33,15 @@ func Run(view *ui.UI, name string, load func() (Snapshot, error), quickConfig fu
 			ui.PrintField("提示", notice)
 			notice = ""
 		}
+		ui.MenuSection("对端列表")
+		if len(snapshot.AllowedIPs) == 0 {
+			fmt.Println("  暂无对端")
+		}
 		for i, addresses := range snapshot.AllowedIPs {
 			ui.MenuOptionHint(strconv.Itoa(i+1), fmt.Sprintf("对端 %d", i+1), addresses)
 		}
-		if len(snapshot.AllowedIPs) > 0 {
-			fmt.Println()
-		}
+		fmt.Println()
+		ui.MenuSection("操作")
 		ui.MenuShortcutHint("g", "快速配置", "复制本机配置或粘贴对端配置")
 		ui.MenuExit("0/q", "返回接口菜单")
 		choice, err := view.Ask("请选择对端或操作：")

@@ -342,6 +342,7 @@ func confirmUnmanagedProxyOverride(view *ui.UI, bashrc string) (bool, error) {
 		fmt.Printf("- %s=%s\n", assignment.name, maskProxyValue(assignment.value))
 	}
 	fmt.Println()
+	ui.MenuSection("处理方式")
 	ui.MenuOptionHint("1", "保留现有配置", "不修改并返回")
 	ui.MenuOptionHint("2", "替换现有配置", "删除已有代理行并写入新配置")
 	ui.MenuExit("0/q", "取消")

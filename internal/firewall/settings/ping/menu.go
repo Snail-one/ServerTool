@@ -8,6 +8,7 @@ func Choose(view *ui.UI, fields []ui.CardField, enabled, found bool) (string, er
 	ui.ClearScreen()
 	ui.MenuTitle("防火墙管理", "常用功能设置", "ICMP 回显（Ping）")
 	ui.PrintInfoCard("ICMP 回显（Ping）", fields...)
+	ui.MenuSection("回显设置")
 	ui.MenuOptionStatus("1", "允许 ICMP 回显", ui.CurrentBadge(found && enabled, true))
 	ui.MenuOptionStatus("2", "禁止 ICMP 回显", ui.CurrentBadge(found && !enabled, false))
 	ui.MenuOptionStatusHint("3", "移除回显配置", ui.CurrentBadge(!found, false), "删除专用规则，沿用原有规则")

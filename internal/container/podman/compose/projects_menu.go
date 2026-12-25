@@ -78,7 +78,7 @@ func composeContainerSummaryDisplay(summary composeContainerSummary) string {
 }
 
 func printComposeProjects(projects []composeProjectInfo) {
-	fmt.Println(ui.PrimaryBoldText("Compose 项目列表："))
+	ui.MenuSection("Compose 项目列表")
 	fmt.Println(ui.InfoText(fmt.Sprintf("%-4s %-16s %-28s %-24s %s", "编号", "项目状态", "容器状态", "项目名", "目录")))
 	for i, project := range projects {
 		projectStatus := colorComposeStatus(composeProjectStatusDisplay(project))
@@ -169,6 +169,7 @@ func manageSingleProject(view *ui.UI, compose update.ComposeCommand, dir string)
 			status = composeProjectStatusDisplay(composeProjectInfo{Containers: summary})
 		}
 		badge := ui.SoftwareBadge(status, summary.Running > 0)
+		ui.MenuSection("项目操作")
 		ui.MenuOptionStatusHint("1", "创建并后台启动", badge, compose.Display+" up -d")
 		ui.MenuOptionStatusHint("2", "停止服务容器", badge, compose.Display+" stop")
 		ui.MenuOptionHint("3", "重启服务容器", compose.Display+" restart")

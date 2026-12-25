@@ -36,7 +36,10 @@ func (service Service) Run(view *ui.UI) error {
 		}
 		Page("")
 		printStatus(mappings, service.ForwardingStatus())
+		fmt.Println()
+		ui.MenuSection("映射列表")
 		printEntries(mappings)
+		ui.MenuSection("快捷操作")
 		ui.MenuShortcutHint("n", "新建端口映射", "")
 		ui.MenuExit("0/q", "返回防火墙管理")
 		prompt := "请选择："
@@ -91,7 +94,6 @@ func printStatus(mappings []Mapping, forwarding ui.CardField) {
 }
 
 func printEntries(entries []Mapping) {
-	fmt.Println()
 	if len(entries) == 0 {
 		fmt.Println("尚未配置端口映射")
 		fmt.Println()
@@ -149,6 +151,7 @@ func (service Service) runDetails(view *ui.UI, version configuration.Version, ma
 		if mapping.disabled {
 			toggle = "启用"
 		}
+		ui.MenuSection("映射操作")
 		ui.MenuOption("1", "编辑映射")
 		ui.MenuOptionStatus("2", toggle+"映射", ui.SoftwareBadge(mapping.statusLabel(), !mapping.disabled))
 		ui.MenuOptionStatus("3", "SNAT 设置", mapping.snatBadge())

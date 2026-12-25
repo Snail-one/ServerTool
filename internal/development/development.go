@@ -11,6 +11,7 @@ func Run(view *ui.UI) error {
 	invalidChoice := false
 	for !view.InputEnded() {
 		ui.StartPage("开发环境")
+		ui.MenuSection("开发工具")
 		ui.MenuOptionStatus("1", "Go 语言环境", golang.Badge())
 		ui.MenuExit("0/q", "返回主菜单")
 		if invalidChoice {

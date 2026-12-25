@@ -84,9 +84,13 @@ func configureSSHAuthorizedKeys(view *ui.UI, account *system.Account) error {
 				ui.CardField{Label: "公钥数量", Value: fmt.Sprintf("%d 把", len(entries))},
 			)
 			fmt.Println()
+			ui.MenuSection("公钥列表")
 			if len(entries) > 0 {
 				printAuthorizedKeyEntries(entries)
+			} else {
+				fmt.Println("  暂无公钥")
 			}
+			fmt.Println()
 			ui.MenuSection("快捷操作")
 			ui.MenuShortcutHint("a", "添加公钥", "每行粘贴一把，回车结束")
 			ui.MenuShortcutHint("v", "编辑文件", "自动选择 vim / vi / nano")
@@ -135,6 +139,7 @@ func configureAuthorizedKey(view *ui.UI, path, content string, entries []authori
 				ui.CardField{Label: "来源", Value: entry.source()},
 			)
 			fmt.Println()
+			ui.MenuSection("快捷操作")
 			ui.MenuShortcutHint("r", "替换公钥", "")
 			ui.MenuShortcutHint("d", "删除公钥", "")
 			ui.MenuExit("0/q", "返回公钥列表")
@@ -500,11 +505,9 @@ func (entry authorizedKeyEntry) source() string {
 }
 
 func printAuthorizedKeyEntries(entries []authorizedKeyEntry) {
-	fmt.Println(ui.PrimaryBoldText("当前 SSH 公钥："))
 	for _, entry := range entries {
 		ui.MenuOption(strconv.Itoa(entry.index), fmt.Sprintf("[%s] %s", entry.source(), summarizeAuthorizedKey(entry.line)))
 	}
-	fmt.Println()
 }
 
 func replaceAuthorizedKeyIndex(content string, index int, pubkey string) string {

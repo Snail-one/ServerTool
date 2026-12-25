@@ -35,9 +35,12 @@ func Run(view *ui.UI) error {
 		ui.MenuTitle("开发环境", "Go 语言环境")
 		ui.PrintInfoCard("Go 环境状态", goStatusFields(active, len(installed), officialMigrationDetected())...)
 		fmt.Println()
+		ui.MenuSection("版本管理")
 		ui.MenuOption("1", "安装 Go")
 		ui.MenuOption("2", "更新到最新稳定版")
 		ui.MenuOption("3", "切换当前版本")
+		fmt.Println()
+		ui.MenuSection("环境与维护")
 		ui.MenuOptionHint("4", "创建 Go 命令软链接", "/usr/local/bin")
 		ui.MenuOption("5", "卸载 Go 版本")
 		ui.MenuOptionHint("6", "修复当前 Go", "重新安装并修复 PATH")
@@ -167,11 +170,13 @@ func selectRelease(view *ui.UI, releases []release, arch string) (release, error
 		}
 
 		fmt.Println(ui.PrimaryBoldText(fmt.Sprintf("可安装的 Go 稳定版本（linux/%s，第 %d/%d 页，共 %d 个）：", arch, page+1, pageCount, len(releases))))
+		ui.MenuSection("版本列表")
 		for i, item := range releases[start:end] {
 			ui.MenuOption(strconv.Itoa(i+1), item.Version)
 		}
-		if pageCount > 1 {
+		if page+1 < pageCount || page > 0 {
 			fmt.Println()
+			ui.MenuSection("翻页")
 		}
 		if page+1 < pageCount {
 			ui.MenuOption("n", "下一页")
@@ -271,6 +276,7 @@ func selectInstalled(view *ui.UI, versions []string, prompt string) (string, err
 		return "", errors.New("未发现由本工具管理的 Go 版本")
 	}
 	ui.StartPage("开发环境", "Go 语言环境", "切换当前版本")
+	ui.MenuSection("已安装版本")
 	for i, version := range versions {
 		ui.MenuOptionHint(strconv.Itoa(i+1), version, versionInstallPath(version))
 	}

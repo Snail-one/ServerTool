@@ -222,8 +222,10 @@ func (r Runtime) Run(view *ui.UI) error {
 	err = ui.RunPromptSteps(
 		ui.PromptStep{Run: func() error {
 			ui.StartPage(title...)
+			ui.MenuSection("运行中项目")
 			printUpdateProjects(projects)
 			printBuildSkips(excluded)
+			ui.MenuSection("快捷操作")
 			ui.MenuShortcutHint("a", "更新全部可选项目", fmt.Sprintf("共 %d 个", len(projects)))
 			ui.MenuExit("0/q", "返回 Compose")
 			for {

@@ -221,6 +221,7 @@ func (service manager) editOption(view *ui.UI, option aptOption) error {
 func askToggle(view *ui.UI, current, on, off, fallback string, drawPage func()) (string, error) {
 	return ui.AskMenuChoice(view, "请选择", fallback, map[string]string{"1": on, "2": off}, func() {
 		drawPage()
+		ui.MenuSection("选择状态")
 		ui.MenuOptionStatus("1", "开启", ui.CurrentBadge(current == "开启", true))
 		offHint := ""
 		if fallback == "2" {
@@ -239,7 +240,12 @@ func askOption(view *ui.UI, kind, current string, draw func()) (string, error) {
 		return askToggle(view, switchLabel(current), "true", "false", "", draw)
 	case "report":
 		draw()
-		return ui.AskChoice(view, "输入 1 始终发送、2 有变更时发送、3 仅错误时发送", "", map[string]string{
+		ui.MenuSection("邮件报告")
+		ui.MenuOption("1", "始终发送")
+		ui.MenuOption("2", "有变更时发送")
+		ui.MenuOption("3", "仅错误时发送")
+		ui.MenuExit("0/q", "返回上一步")
+		return ui.AskChoice(view, "请选择：", "", map[string]string{
 			"1": "always", "2": "on-change", "3": "only-on-error",
 		})
 	}

@@ -173,6 +173,7 @@ func askTimezone(view *ui.UI, zones []string, system, entered string) (string, e
 			fmt.Println(ui.WarningText(notice))
 			notice = ""
 		}
+		ui.MenuSection("时区列表")
 		for index, zone := range list[start:end] {
 			key := strconv.Itoa(index + 1)
 			if hint := timezoneHint(zone, system, matched); hint != "" {
@@ -182,6 +183,9 @@ func askTimezone(view *ui.UI, zones []string, system, entered string) (string, e
 			}
 		}
 		fmt.Println()
+		if page+1 < pageCount || page > 0 || query != "" {
+			ui.MenuSection("翻页与搜索")
+		}
 		if page+1 < pageCount {
 			ui.MenuOption("n", "下一页")
 		}

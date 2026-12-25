@@ -115,6 +115,7 @@ func AskSSH(view *ui.UI, scope, ports string, fields ...ui.CardField) (bool, err
 	ui.MenuTitle("防火墙管理", "生成配置", scope+" SSH 端口")
 	fields = append(append([]ui.CardField(nil), fields...), ui.CardField{Label: "本步设置", Value: scope + " TCP / UDP " + ports + "，IPv4 / IPv6 同时应用"})
 	ui.PrintInfoCard("生成基础配置", fields...)
+	ui.MenuSection("SSH 端口")
 	ui.MenuOptionHint("y", "开放 SSH 端口", "默认，直接回车选择")
 	ui.MenuOption("n", "保持关闭")
 	backLabel := "返回防火墙管理"
@@ -153,6 +154,7 @@ func AskWeb(view *ui.UI, scope string, fields ...ui.CardField) (bool, error) {
 	ui.MenuTitle("防火墙管理", "生成配置", scope+" Web 端口")
 	fields = append(fields, ui.CardField{Label: "本步设置", Value: scope + " TCP / UDP 80、443，IPv4 / IPv6 同时应用"})
 	ui.PrintInfoCard("生成基础配置", fields...)
+	ui.MenuSection("Web 端口")
 	ui.MenuOption("y", "开放 Web 端口 80、443")
 	ui.MenuOptionHint("n", "保持关闭", "默认，直接回车选择")
 	backLabel := "返回局域网 SSH 端口选择"
@@ -213,8 +215,11 @@ func (review Review) confirm(view *ui.UI, draft *string) (bool, error) {
 		)
 		ui.PrintInfoCard("即将写入的配置", writeFields...)
 		fmt.Println()
+		ui.MenuSection("应用配置")
 		ui.MenuOption("1", "校验、写入并立即加载")
 		ui.MenuOption("2", "预览完整配置")
+		fmt.Println()
+		ui.MenuSection("调整配置")
 		ui.MenuOption("3", "重新选择 SSH / Web 端口")
 		ui.MenuOptionHint("4", "自定义访问规则", "端口 / 内网 IP 范围 / 规则配置，先调整草稿")
 		ui.MenuOptionHint("5", "自定义转发规则", "转发端口 / 转发内网范围 / 规则配置，先调整草稿")

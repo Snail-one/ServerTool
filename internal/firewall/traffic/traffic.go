@@ -120,9 +120,10 @@ func chooseTrafficTable(view *ui.UI, current trafficTable) (trafficTable, error)
 		ui.PrintInfoCard("选择规则表", ui.CardField{Label: "当前表", Value: current.label()})
 		if notice != "" {
 			ui.PrintField("提示", notice)
-			fmt.Println()
 			notice = ""
 		}
+		fmt.Println()
+		ui.MenuSection("规则表")
 		for i, table := range choices {
 			var hints []string
 			if table == defaultTrafficTable {
@@ -137,6 +138,7 @@ func chooseTrafficTable(view *ui.UI, current trafficTable) (trafficTable, error)
 			ui.MenuOptionHint(strconv.Itoa(i+1), table.label(), strings.Join(hints, " · "))
 		}
 		fmt.Println()
+		ui.MenuSection("快捷操作")
 		ui.MenuOption("r", "刷新表列表")
 		ui.MenuExit("0/q", "返回当前规则表")
 		choice, err := view.Ask("请选择规则表（回车默认 inet snail）：")

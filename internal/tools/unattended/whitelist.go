@@ -220,12 +220,16 @@ func (service manager) whitelistMenu(view *ui.UI) error {
 			}
 			ui.PrintInfoCard("当前允许名单", fields...)
 			fmt.Println()
+			ui.MenuSection("名单管理")
 			ui.MenuOptionHint("1", "添加规则", "软件包名或正则")
 			ui.MenuOptionHint("2", "删除规则", "")
 			ui.MenuOptionHint("3", "清空名单", state.clearHint())
+			fmt.Println()
+			ui.MenuSection("匹配设置")
 			ui.MenuOptionStatus("4", "严格匹配", ui.SwitchBadge(state.strict))
 			if state.managed {
 				fmt.Println()
+				ui.MenuSection("快捷操作")
 				ui.MenuShortcutHint("x", "取消接管", "恢复其他配置文件中的允许名单")
 			}
 			ui.MenuExit("0/q", "返回 APT 策略与开关")

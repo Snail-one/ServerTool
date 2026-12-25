@@ -33,13 +33,23 @@ func Run(view *ui.UI, display string) error {
 			ui.CardField{Label: "卷内数据", Value: "未使用不代表无用，删除前请确认备份"},
 		)
 		fmt.Println()
-		for index := 1; index <= 10; index++ {
-			key := strconv.Itoa(index)
-			item, err := planForChoice(key)
-			if err == nil {
-				ui.MenuOptionHint(key, item.name, runtimeName+" "+strings.Join(item.args[:len(item.args)-1], " "))
+		showOptions := func(title string, from, to int) {
+			ui.MenuSection(title)
+			for index := from; index <= to; index++ {
+				key := strconv.Itoa(index)
+				item, err := planForChoice(key)
+				if err == nil {
+					ui.MenuOptionHint(key, item.name, runtimeName+" "+strings.Join(item.args[:len(item.args)-1], " "))
+				}
 			}
 		}
+		showOptions("构建缓存", 1, 2)
+		fmt.Println()
+		showOptions("镜像、网络与容器", 3, 6)
+		fmt.Println()
+		showOptions("数据卷", 7, 7)
+		fmt.Println()
+		showOptions("系统清理", 8, 10)
 		ui.MenuExit("0/q", "返回")
 
 		choice, err := view.Ask("请选择：")

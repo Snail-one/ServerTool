@@ -91,7 +91,10 @@ func (c console) global() error {
 func (c console) changeGlobalDirective(main file) error {
 	c.page()
 	keys := []string{"worker_processes", "worker_connections", "client_max_body_size", "gzip", "server_tokens", "keepalive_timeout"}
-	k, e := c.pick(keys)
+	k, e := c.pickGroups([]menuGroup{
+		{title: "进程与连接", items: keys[:2]},
+		{title: "请求与安全", items: keys[2:]},
+	})
 	if e != nil {
 		return e
 	}
@@ -144,6 +147,7 @@ func (c console) changeGlobalDirective(main file) error {
 
 func (c console) reattach() error {
 	c.page()
+	ui.MenuSection("托管目录")
 	g, e := c.pick([]string{"http", "stream"})
 	if e != nil {
 		return e
@@ -167,7 +171,12 @@ func (c console) logs() error {
 			ui.CardField{Label: "读取行数", Value: "最近 100 行"},
 		)
 		fmt.Println()
-		i, e := c.pick(append(paths, "nginx.service 日志", "自定义日志路径"))
+		var groups []menuGroup
+		if len(paths) > 0 {
+			groups = append(groups, menuGroup{title: "日志文件", items: paths})
+		}
+		groups = append(groups, menuGroup{title: "其他日志", items: []string{"nginx.service 日志", "自定义日志路径"}})
+		i, e := c.pickGroups(groups)
 		if e != nil {
 			return e
 		}

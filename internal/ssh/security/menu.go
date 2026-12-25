@@ -15,6 +15,7 @@ func Run(view *ui.UI) error {
 			ui.MenuTitle("SSH 管理", "SSH 安全策略")
 			ui.PrintInfoCard("当前 SSH 策略", fields...)
 			fmt.Println()
+			ui.MenuSection("安全策略")
 			ui.MenuOptionHint("1", "配置安全策略", "设置 SSH 端口和认证策略")
 			ui.MenuExit("0/q", "返回 SSH 管理")
 		}

@@ -488,7 +488,11 @@ func (c console) siteDetail(x file) error {
 		}
 		fmt.Println()
 		options := []string{"查看完整配置", "表单修改 / HTTPS / 高级设置", "手动编辑", "切换启停", "查看历史并恢复", "删除配置（保留网站文件和证书）", "查看访问日志"}
-		action, e := c.pick(options)
+		action, e := c.pickGroups([]menuGroup{
+			{title: "查看与修改", items: options[:3]},
+			{title: "启停与历史", items: options[3:5]},
+			{title: "删除与日志", items: options[5:]},
+		})
 		if e != nil {
 			return e
 		}
@@ -635,7 +639,12 @@ func (c console) existing() error {
 		)
 		fmt.Println()
 		labels = append(labels, "手动输入配置目录内路径")
-		i, e := c.pick(labels)
+		var groups []menuGroup
+		if len(labels) > 1 {
+			groups = append(groups, menuGroup{title: "已发现配置", items: labels[:len(labels)-1]})
+		}
+		groups = append(groups, menuGroup{title: "手动输入", items: labels[len(labels)-1:]})
+		i, e := c.pickGroups(groups)
 		if e != nil {
 			return e
 		}
@@ -676,7 +685,10 @@ func (c console) existing() error {
 				ui.CardField{Label: "状态", Value: "已有外部配置文件"},
 			)
 			fmt.Println()
-			a, e := detail.pick([]string{"查看", "编辑原文件", "历史恢复", "导入独立 HTTP 站点（原文件保留占位注释）"})
+			a, e := detail.pickGroups([]menuGroup{
+				{title: "查看与编辑", items: []string{"查看", "编辑原文件", "历史恢复"}},
+				{title: "导入", items: []string{"导入独立 HTTP 站点（原文件保留占位注释）"}},
+			})
 			if e != nil {
 				break
 			}

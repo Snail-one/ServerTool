@@ -32,6 +32,7 @@ func Run(view *ui.UI, name string, load func() (Snapshot, error)) error {
 			actions[key] = action
 		}
 		if snapshot.Saved {
+			ui.MenuSection("配置管理")
 			add("1", "管理对端", snapshot.Peers)
 			add("2", "查看配置", snapshot.Show)
 			add("3", "编辑配置", snapshot.Edit)
@@ -39,6 +40,7 @@ func Run(view *ui.UI, name string, load func() (Snapshot, error)) error {
 
 		if snapshot.CanChangeRuntime {
 			fmt.Println()
+			ui.MenuSection("运行控制")
 			label, action := "启动接口", "start"
 			state := "已停止"
 			if snapshot.Running {
@@ -58,6 +60,7 @@ func Run(view *ui.UI, name string, load func() (Snapshot, error)) error {
 		}
 		if snapshot.Running || snapshot.Saved && (snapshot.AutostartAvailable || snapshot.CanRotate || snapshot.CanDelete) {
 			fmt.Println()
+			ui.MenuSection("维护操作")
 		}
 		if snapshot.Saved && snapshot.AutostartAvailable {
 			label := "开启开机自启"

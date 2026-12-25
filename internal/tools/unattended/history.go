@@ -248,6 +248,7 @@ func (service manager) logMenu(view *ui.UI) error {
 			showPage("最近更新日志")
 			ui.PrintInfoCard("最近更新结果", history.fields(true)...)
 			fmt.Println()
+			ui.MenuSection("日志列表")
 			ui.MenuOption("1", "查看更新主日志")
 			ui.MenuOption("2", "查看 dpkg 安装日志")
 			ui.MenuOption("3", "查看定时服务日志")

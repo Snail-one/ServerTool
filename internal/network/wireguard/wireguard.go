@@ -70,6 +70,11 @@ func Run(view *ui.UI) error {
 		}
 		fields = append(fields, wireGuardInterfaceSummaries(profiles)...)
 		ui.PrintInfoCard("WireGuard", fields...)
+		fmt.Println()
+		ui.MenuSection("接口列表")
+		if len(profiles) == 0 {
+			fmt.Println("  暂无接口或配置")
+		}
 		for i, profile := range profiles {
 			state := "已停止"
 			switch {
@@ -84,9 +89,8 @@ func Run(view *ui.UI) error {
 			}
 			ui.MenuOptionStatusHint(strconv.Itoa(i+1), profile.name, ui.SoftwareBadge(state, profile.active), detail)
 		}
-		if len(profiles) > 0 {
-			fmt.Println()
-		}
+		fmt.Println()
+		ui.MenuSection("操作")
 		if tools.wg {
 			ui.MenuShortcutHint("n", "新建配置", "支持手动填写隧道地址")
 		}

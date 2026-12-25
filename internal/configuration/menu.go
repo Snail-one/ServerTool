@@ -38,6 +38,7 @@ func Run(view *ui.UI) error {
 		ui.MenuSection("网络环境")
 		ui.MenuOptionStatusHint("5", "HTTP/HTTPS 代理", ui.ConfiguredBadge(status.proxy), "~/.bashrc")
 		fmt.Println()
+		ui.MenuSection("快捷操作")
 		ui.MenuShortcutHint("m", "升级配置标记", "预览并批量升级旧标记")
 		ui.MenuExit("0/q", "返回")
 

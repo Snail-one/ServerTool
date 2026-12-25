@@ -28,6 +28,7 @@ func run(view *ui.UI, actions Actions) error {
 			ui.CardField{Label: "不影响", Value: "没有标记的流量仍走 Docker 原来的规则"},
 			ui.CardField{Label: "前提", Value: "需要 Docker 的 iptables 后端"},
 		)
+		ui.MenuSection("标记开关")
 		ui.MenuOptionStatus("1", "开启", ui.CurrentBadge(state.Value == ui.PrimaryText("已生效"), true))
 		ui.MenuOptionStatus("2", "关闭", ui.CurrentBadge(state.Value == "已关闭", false))
 		ui.MenuExit("0/q", "返回转发规则管理")

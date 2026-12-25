@@ -43,6 +43,7 @@ func Run(view *ui.UI) error {
 			printSwapInfo(active)
 		}
 		fmt.Println()
+		ui.MenuSection("Swap 操作")
 		ui.MenuOptionHint("1", "创建 Swap", swapPath)
 		ui.MenuOptionHint("2", "删除 Swap", swapPath)
 		ui.MenuOptionHint("3", "调整 Swap 大小", swapPath)

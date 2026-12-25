@@ -92,8 +92,11 @@ func (session Session) editSourceRulesDraft(view *ui.UI, original, draft string,
 			fields = append(fields, ui.CardField{Label: "草稿状态", Value: "有未保存的修改", Changed: true})
 		}
 		ui.PrintInfoCard("规则配置", fields...)
+		fmt.Println()
+		ui.MenuSection("规则列表")
 		PrintRuleOrder(rules, "")
 		fmt.Println()
+		ui.MenuSection("快捷操作")
 		ui.MenuShortcutHint("n", "新建规则", "默认放行，拒绝会插到最前面")
 		if len(rules) > 1 {
 			ui.MenuShortcutHint("o", "调整规则顺序", "")
@@ -156,6 +159,7 @@ func (session Session) editSourceRuleDetails(view *ui.UI, draft string, index in
 		}
 		rule := rules[index]
 		session.sourceRulePage(fmt.Sprintf("规则 %d", index+1), rule)
+		ui.MenuSection("规则操作")
 		ui.MenuOption("1", "编辑规则")
 		ui.MenuOption("2", "删除规则")
 		options := map[string]string{"1": "edit", "2": "delete"}

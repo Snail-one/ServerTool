@@ -20,9 +20,9 @@ func TestDockerSettingsOpenFromForwardRuleManager(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	if !strings.Contains(output, "接受或拒绝\n\n  6   Docker 流量放行") ||
+	if !strings.Contains(output, "接受或拒绝\n\nDocker 放行\n\n  6   Docker 流量放行") ||
 		!strings.Contains(output, "分别设置 Docker 网桥入站和出站\n  7   Docker 放行标记") {
-		t.Fatal("Docker 菜单项应与上方规则配置隔一行并保持相邻")
+		t.Fatal("Docker 菜单项应归入独立分类并与上方规则配置隔一行")
 	}
 	for _, name := range []string{"Docker 流量放行", "Docker 放行标记"} {
 		if !strings.Contains(output, "转发规则管理  ›  "+name) {

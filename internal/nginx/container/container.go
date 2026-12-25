@@ -245,6 +245,7 @@ func (c console) noNginxMenu(runningCount, engineCount int) (int, error) {
 		ui.MenuExit("0/q", "返回")
 		return 0, waitForReturn(c.v)
 	}
+	ui.MenuSection("容器操作")
 	ui.MenuOption("1", "安装 Nginx 容器")
 	total := 1
 	if runningCount > 0 {
@@ -334,6 +335,7 @@ func (c console) installContainer() error {
 	c.page("安装 Nginx 容器")
 	engine := engines[0]
 	if len(engines) > 1 {
+		ui.MenuSection("选择运行时")
 		index, err := c.pick(engines)
 		if err != nil {
 			return err
@@ -657,6 +659,7 @@ func (c console) published() (string, error) {
 		engine := "docker"
 		if len(engines) > 1 {
 			c.child("选择容器").page()
+			ui.MenuSection("选择运行时")
 			index, err := c.pick(engines)
 			if err != nil {
 				return "", err
@@ -675,6 +678,7 @@ func (c console) published() (string, error) {
 		rows := strings.Split(out, "\n")
 		for !c.v.InputEnded() {
 			c.child("选择容器", engineTitle(engine)).page()
+			ui.MenuSection("选择容器")
 			j, err := c.pick(rows)
 			if err != nil {
 				if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
@@ -718,6 +722,7 @@ func (c console) published() (string, error) {
 			}
 			for !c.v.InputEnded() {
 				c.child("选择容器", engineTitle(engine), parts[0], "选择容器端口").page()
+				ui.MenuSection("选择容器端口")
 				index, err := c.pick(labels)
 				if err != nil {
 					if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
@@ -738,6 +743,7 @@ func (c console) runtime() (string, string, error) {
 		return "", "", fmt.Errorf("未安装 Docker 或 Podman")
 	}
 	c.child("选择容器").page()
+	ui.MenuSection("选择运行时")
 	i, e := c.pick(engines)
 	if e != nil {
 		return "", "", e

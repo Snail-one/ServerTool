@@ -39,6 +39,7 @@ func manageWireGuardPeer(view *ui.UI, name string, before []byte, config wireGua
 		ui.MenuTitle("网络管理", "WireGuard", name, "管理对端", fmt.Sprintf("对端 %d", index+1))
 		ui.PrintInfoCard("对端配置", wireGuardPeerFields(peer)...)
 		fmt.Println()
+		ui.MenuSection("操作")
 		ui.MenuOption("1", "编辑对端")
 		ui.MenuOption("2", "删除对端")
 		ui.MenuExit("0/q", "返回对端列表")
@@ -93,6 +94,7 @@ func editWireGuardPeer(view *ui.UI, name string, before []byte, config wireGuard
 			ui.PrintField("提示", notice)
 			notice = ""
 		}
+		ui.MenuSection("配置字段")
 		for i, field := range wireGuardPeerOptions {
 			value, changed := changes[field[0]]
 			if !changed {
@@ -112,6 +114,7 @@ func editWireGuardPeer(view *ui.UI, name string, before []byte, config wireGuard
 		}
 		if len(changes) > 0 {
 			fmt.Println()
+			ui.MenuSection("快捷操作")
 			ui.MenuShortcutHint("s", "保存对端修改", "")
 		}
 		ui.MenuExit("0/q", "返回对端详情")

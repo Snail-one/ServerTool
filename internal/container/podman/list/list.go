@@ -79,7 +79,7 @@ func manageContainers(view *ui.UI) error {
 }
 
 func printContainers(conts []containerInfo) {
-	fmt.Println(ui.PrimaryBoldText("容器列表："))
+	ui.MenuSection("容器列表")
 	fmt.Println(ui.InfoText(fmt.Sprintf("%-4s %-8s %-12s %-24s %-34s %-18s %s", "编号", "状态", "ID", "名称", "端口", "运行/退出时间", "创建时间")))
 	for i, c := range conts {
 		state := colorContainerState(c.State, containerStateDisplay(c.State))
@@ -112,6 +112,7 @@ func manageSingleContainer(view *ui.UI, c containerInfo) error {
 		fmt.Println()
 
 		actions := availableContainerActions(c, canComposeDown)
+		ui.MenuSection("容器操作")
 		for index, action := range actions {
 			command := runtimeName + " " + action.Command
 			if action.Key == "down" {

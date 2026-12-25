@@ -63,6 +63,7 @@ func (service Service) Run(view *ui.UI) error {
 			}
 			return ""
 		}
+		ui.MenuSection("基础设置")
 		switch {
 		case snapshot.AutostartUnavailable:
 			ui.MenuOptionStatusHint("1", "开机自启设置", status("开机自启"), "查看状态与原因")
@@ -74,6 +75,8 @@ func (service Service) Run(view *ui.UI) error {
 		ping := "[IPv4 " + states["ICMP 回显"] + " · IPv6 " + states["ICMPv6 回显"] + "]"
 		ui.MenuOptionStatusHint("2", "ICMP 回显（Ping）", ping, "设置 IPv4 / IPv6 入站 Ping")
 		ui.MenuOptionStatusHint("3", "数据包统计", status("数据包统计"), "统计规则命中的包数与字节数")
+		fmt.Println()
+		ui.MenuSection("网络与访问")
 		ui.MenuOptionStatusHint("4", "内核转发", status("内核转发"), "分别设置 IPv4 / IPv6 转发")
 		ui.MenuOptionStatusHint("5", "SSH 访问", status("SSH 访问"), "分别设置公网 / 内网 SSH 访问")
 		ui.MenuExit("0/q", "返回防火墙管理")
