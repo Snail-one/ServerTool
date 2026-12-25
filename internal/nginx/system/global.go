@@ -236,5 +236,27 @@ func tail(path string) error {
 	return nil
 }
 func siteLog(name string) error {
-	return tail("/var/log/nginx/snail-" + strings.ReplaceAll(name, "*.", "wildcard-") + ".log")
+	path := "/var/log/nginx/snail-" + strings.ReplaceAll(name, "*.", "wildcard-") + ".log"
+	info, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		ui.PrintWarningCard("访问日志尚未生成",
+			ui.CardField{Label: "文件", Value: path},
+			ui.CardField{Label: "处理", Value: "确认站点已启用并重载 Nginx，访问站点后再试"},
+		)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	ui.PrintInfoCard("访问日志",
+		ui.CardField{Label: "文件", Value: path},
+		ui.CardField{Label: "大小", Value: fmt.Sprintf("%d 字节", info.Size())},
+		ui.CardField{Label: "读取行数", Value: "最近 100 行"},
+	)
+	fmt.Println()
+	if info.Size() == 0 {
+		fmt.Println("日志文件为空：尚无访问记录")
+		return nil
+	}
+	return tail(path)
 }
