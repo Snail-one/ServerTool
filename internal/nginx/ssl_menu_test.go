@@ -105,11 +105,11 @@ func TestSSLMoreChoiceSupportsConfigShortcuts(t *testing.T) {
 		cronInstalled bool
 		want          string
 	}{
-		{"t\n", false, "t"},
-		{"e\n", false, "e"},
-		{"u\n", false, "u"},
-		{"c\n", false, "c"},
-		{"x\ne\n", false, "e"},
+		{"1\n", false, "1"},
+		{"2\n", false, "2"},
+		{"3\n", false, "3"},
+		{"4\n", false, "4"},
+		{"x\n2\n", false, "2"},
 	} {
 		got, err := sslMoreChoice(scriptedUI(t, tc.answers), tc.cronInstalled)
 		if err != nil || got != tc.want {
@@ -120,8 +120,8 @@ func TestSSLMoreChoiceSupportsConfigShortcuts(t *testing.T) {
 		answers       string
 		cronInstalled bool
 	}{
-		{"c\nq\n", true},
-		{"1\nq\n", false},
+		{"4\nq\n", true},
+		{"q\n", false},
 	} {
 		if _, err := sslMoreChoice(scriptedUI(t, tc.answers), tc.cronInstalled); !errors.Is(err, ui.ErrReturnToMenu) {
 			t.Fatalf("answers %q cron=%v -> %v; want return", tc.answers, tc.cronInstalled, err)

@@ -102,28 +102,36 @@ func sslManagement(v *ui.UI) error {
 func sslMoreSettings(v *ui.UI) error {
 	for !v.InputEnded() {
 		ui.StartPage("Nginx", "SSL 证书管理", "更多配置")
-		enabled, _, err := ssl.RenewalStatus()
+		enabled, cronExists, err := ssl.RenewalStatus()
 		if err != nil {
 			return err
 		}
 		cronInstalled := cronAvailable()
-		if enabled {
-			ui.MenuShortcutHint("t", "关闭全部自动续签", "关闭每日自动续签任务，所有 acme.sh 证书不再自动续签")
-		} else {
-			ui.MenuShortcutHint("t", "启用全部自动续签", "开启每日自动续签任务，自动续签所有 acme.sh 证书")
-		}
 		defaultEmail, _ := ssl.DefaultEmail()
-		if defaultEmail == "" {
-			defaultEmail = "未设置"
+		ui.PrintInfoCard("更多配置",
+			sslRenewalField(enabled, cronExists),
+			sslEmailField(defaultEmail),
+			sslAcmeField(),
+			sslCronField(cronInstalled),
+		)
+		fmt.Println()
+		if enabled {
+			ui.MenuOptionHint("1", "关闭全部自动续签", "关闭每日自动续签任务，所有 acme.sh 证书不再自动续签")
+		} else {
+			ui.MenuOptionHint("1", "启用全部自动续签", "开启每日自动续签任务，自动续签所有 acme.sh 证书")
 		}
-		ui.MenuShortcutHint("e", "默认账户邮箱", defaultEmail+" · 申请证书时自动预填")
+		displayEmail := defaultEmail
+		if displayEmail == "" {
+			displayEmail = "未设置"
+		}
+		ui.MenuOptionHint("2", "默认账户邮箱", displayEmail+" · 申请证书时自动预填")
 		acmeLabel := "安装 acme.sh"
 		if _, err := ssl.AcmeBinary(); err == nil {
 			acmeLabel = "更新 acme.sh"
 		}
-		ui.MenuShortcutHint("u", acmeLabel, "从官方仓库安装或更新 acme.sh")
+		ui.MenuOptionHint("3", acmeLabel, "从官方仓库安装或更新 acme.sh")
 		if !cronInstalled {
-			ui.MenuShortcutHint("c", "安装 cron 自动续签依赖", "安装 cron / crond 作为自动续签依赖")
+			ui.MenuOptionHint("4", "安装 cron 自动续签依赖", "安装 cron / crond 作为自动续签依赖")
 		}
 		ui.MenuExit("0/q", "返回")
 		choice, err := sslMoreChoice(v, cronInstalled)
@@ -134,13 +142,13 @@ func sslMoreSettings(v *ui.UI) error {
 			return err
 		}
 		switch choice {
-		case "t":
+		case "1":
 			ui.RunAction(v, "切换自动续签失败", func() error { return toggleRenewal(v) })
-		case "e":
+		case "2":
 			ui.RunAction(v, "设置默认邮箱失败", func() error { return setDefaultEmail(v) })
-		case "u":
+		case "3":
 			ui.RunAction(v, "安装 acme.sh 失败", func() error { return installAcme(v) })
-		case "c":
+		case "4":
 			ui.RunAction(v, "安装 cron 失败", func() error { return ensureCronForRenewal(v) })
 		}
 	}
@@ -179,9 +187,9 @@ func sslMoreChoice(v *ui.UI, cronInstalled bool) (string, error) {
 		}
 		choice := strings.ToLower(strings.TrimSpace(raw))
 		switch choice {
-		case "t", "e", "u":
+		case "1", "2", "3":
 			return choice, nil
-		case "c":
+		case "4":
 			if !cronInstalled {
 				return choice, nil
 			}
@@ -190,7 +198,7 @@ func sslMoreChoice(v *ui.UI, cronInstalled bool) (string, error) {
 	}
 }
 
-func sslInfoFields(certs []ssl.Certificate, renewalEnabled, cronExists, cronInstalled bool) []ui.CardField {
+func sslRenewalField(renewalEnabled, cronExists bool) ui.CardField {
 	renewal := "未启用"
 	renewalDetail := ssl.CronPath
 	switch {
@@ -200,23 +208,40 @@ func sslInfoFields(certs []ssl.Certificate, renewalEnabled, cronExists, cronInst
 	case cronExists:
 		renewalDetail = ssl.CronPath + " · 已手动关闭"
 	}
-	acmeStatus := "未安装"
-	acmeDetail := "按 m 进入更多配置安装"
+	return ui.CardField{Label: "自动续签", Value: renewal, Detail: renewalDetail}
+}
+
+func sslEmailField(email string) ui.CardField {
+	value := strings.TrimSpace(email)
+	if value == "" {
+		value = "未设置"
+	}
+	return ui.CardField{Label: "默认账户邮箱", Value: value, Detail: "申请证书时自动预填，可手动修改"}
+}
+
+func sslAcmeField() ui.CardField {
+	status := "未安装"
+	detail := "按 m 进入更多配置安装"
 	if path, err := ssl.AcmeBinary(); err == nil {
-		acmeStatus = "已安装"
-		acmeDetail = path + " · 运行用户 snail-acme · 工作目录 " + ssl.AcmeHome
+		status = "已安装"
+		detail = path + " · 运行用户 snail-acme · 工作目录 " + ssl.AcmeHome
 	}
-	cronStatus := "已安装"
-	cronDetail := "自动续签任务依赖"
+	return ui.CardField{Label: "acme.sh", Value: status, Detail: detail}
+}
+
+func sslCronField(cronInstalled bool) ui.CardField {
 	if !cronInstalled {
-		cronStatus = "未安装"
-		cronDetail = "按 m 进入更多配置安装"
+		return ui.CardField{Label: "cron", Value: "未安装", Detail: "按 m 进入更多配置安装"}
 	}
+	return ui.CardField{Label: "cron", Value: "已安装", Detail: "自动续签任务依赖"}
+}
+
+func sslInfoFields(certs []ssl.Certificate, renewalEnabled, cronExists, cronInstalled bool) []ui.CardField {
 	return []ui.CardField{
 		{Label: "证书数量", Value: fmt.Sprintf("%d 张", len(certs))},
-		{Label: "acme.sh", Value: acmeStatus, Detail: acmeDetail},
-		{Label: "自动续签", Value: renewal, Detail: renewalDetail},
-		{Label: "cron", Value: cronStatus, Detail: cronDetail},
+		sslAcmeField(),
+		sslRenewalField(renewalEnabled, cronExists),
+		sslCronField(cronInstalled),
 		{Label: "证书目录", Value: ssl.Root},
 	}
 }
