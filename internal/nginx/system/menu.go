@@ -56,6 +56,15 @@ func ModeBadge() string {
 	return badge
 }
 
+func (m manager) configStatus() ui.CardField {
+	check := ui.CardField{Label: "配置检查", Value: "正常"}
+	if _, err := output("nginx", "-t", "-c", m.main); err != nil {
+		check.Value = "检查失败"
+		check.Detail = "请在系统 Nginx 的「检查配置」中查看详情"
+	}
+	return check
+}
+
 func systemFields(m manager, installed bool) []ui.CardField {
 	if !installed {
 		return []ui.CardField{
@@ -80,16 +89,11 @@ func systemFields(m manager, installed bool) []ui.CardField {
 	case "disabled":
 		autostart = "已关闭"
 	}
-	check := ui.CardField{Label: "配置检查", Value: "正常"}
-	if _, err := output("nginx", "-t", "-c", m.main); err != nil {
-		check.Value = "检查失败"
-		check.Detail = "选择 5 检查配置查看详情"
-	}
 	fields := []ui.CardField{
 		{Label: "运行状态", Value: state},
 		{Label: "版本", Value: version},
 		{Label: "开机自启", Value: autostart},
-		check,
+		m.configStatus(),
 		{Label: "主配置", Value: m.main},
 	}
 	files, err := m.list()
@@ -122,7 +126,7 @@ func systemMenuGroups(installed bool) []menuGroup {
 			title: "配置与维护",
 			items: []string{"全局配置", "检查配置", "查看日志", "备份与恢复"},
 			hints: []string{
-				"主配置、常用指令和外部配置",
+				"常用参数、主配置和托管目录",
 				"检查配置并重新加载 Nginx",
 				"查看站点和 Nginx 服务日志",
 				"备份与恢复主配置及托管文件",

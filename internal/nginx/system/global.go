@@ -4,37 +4,22 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 
-	"snail_tool/internal/nginx/common"
 	platform "snail_tool/internal/system"
 	"snail_tool/internal/ui"
 )
 
 func globalMenuGroups() []menuGroup {
 	return []menuGroup{
-		{
-			title: "配置查看",
-			items: []string{"查看主配置", "查看完整配置 nginx -T"},
-			hints: []string{"查看 nginx.conf 原文", "查看最终生效配置"},
-		},
-		{
-			title: "配置修改",
-			items: []string{"手动编辑 nginx.conf", "修改常用全局指令", "管理已有站点配置", "重新接入托管目录"},
-			hints: []string{
-				"用编辑器直接修改主配置",
-				"worker_processes / worker_connections 等常用指令",
-				"查看、编辑或导入外部配置",
-				"将 http / stream 托管入口写回主配置",
-			},
-		},
-		{
-			title: "配置恢复",
-			items: []string{"恢复主配置"},
-			hints: []string{"从历史备份恢复 nginx.conf"},
-		},
+		{title: "基础设置",
+			items: []string{settings[0].title, settings[1].title, settings[2].title},
+			hints: []string{"工作进程、连接数与文件描述符", "请求大小、长连接、压缩与传输", "版本信息与请求超时"}},
+		{title: "配置文件",
+			items: []string{"查看主配置", "查看完整配置", "编辑主配置"},
+			hints: []string{"nginx.conf 原文", "nginx -T 展开所有包含文件", "使用系统编辑器修改 nginx.conf"}},
+		{title: "托管管理", items: []string{"托管目录管理"}, hints: []string{"查看或接入 HTTP / Stream 托管目录"}},
 	}
 }
 
@@ -68,7 +53,7 @@ func (m manager) includeWarnings(main string) []ui.CardField {
 		if count == 0 {
 			continue
 		}
-		detail := "选择 6 重新接入托管目录 · " + dir
+		detail := "选择 7 进入托管目录管理 · " + dir
 		if strings.Contains(main, "# BEGIN ServerTool nginx "+group.key) || strings.Contains(main, dir+"/*.conf") || (group.key == "stream" && streamOpen.MatchString(main)) {
 			detail = "请先核对主配置中的自定义入口 · " + dir
 		}
@@ -86,7 +71,9 @@ func (c console) global() error {
 		}
 		fields := []ui.CardField{{Label: "主配置", Value: c.main}}
 		if main.Exists {
-			fields = append(fields, ui.CardField{Label: "配置大小", Value: fmt.Sprintf("%d 字节", len(main.Text))})
+			fields = append(fields, c.configStatus(),
+				ui.CardField{Label: "HTTP 接入", Value: c.includeStatus(main.Text, "http")},
+				ui.CardField{Label: "Stream 接入", Value: c.includeStatus(main.Text, "stream")})
 		} else {
 			fields = append(fields, ui.CardField{Label: "状态", Value: "未找到主配置"})
 		}
@@ -115,24 +102,22 @@ func (c console) global() error {
 			return e
 		}
 		ui.RunAction(c.v, "全局配置操作失败，已返回全局配置", func() error {
+			page := c.child("全局配置")
 			switch i {
-			case 0:
-				c.child("全局配置", "查看主配置").page()
-				fmt.Print(main.Text)
-				return nil
-			case 1:
-				c.child("全局配置", "查看完整配置").page()
-				return platform.Run("nginx", "-T", "-c", c.main)
-			case 2:
-				return c.edit([]file{main})
+			case 0, 1, 2:
+				group := settings[i]
+				return page.child(group.title).settingsMenu(group)
 			case 3:
-				return c.child("全局配置", "修改常用全局指令").changeGlobalDirective(main)
+				page.child("查看主配置").page()
+				fmt.Print(main.Text)
 			case 4:
-				return c.child("全局配置").existing()
+				page.child("查看完整配置").page()
+				return platform.Run("nginx", "-T", "-c", c.main)
 			case 5:
-				return c.child("全局配置", "重新接入托管目录").reattach()
+				page.child("编辑主配置").page()
+				return c.edit([]file{main})
 			case 6:
-				return c.child("全局配置").backups(c.main)
+				return page.child("托管目录管理").reattach()
 			}
 			return nil
 		})
@@ -140,100 +125,41 @@ func (c console) global() error {
 	return ui.ErrReturnToMenu
 }
 
-func (c console) changeGlobalDirective(main file) error {
-	c.page()
-	keys := []string{"worker_processes", "worker_connections", "client_max_body_size", "gzip", "server_tokens", "keepalive_timeout"}
-	k, e := c.pickGroups([]menuGroup{
-		{
-			title: "进程与连接",
-			items: keys[:2],
-			hints: []string{
-				"工作进程数，auto 自动检测 CPU",
-				"每个工作进程的最大连接数",
-			},
-		},
-		{
-			title: "请求与安全",
-			items: keys[2:],
-			hints: []string{
-				"客户端请求体大小上限，如 100m",
-				"是否启用响应压缩，on / off",
-				"是否显示 Nginx 版本信息，on / off",
-				"长连接保持时间，如 65 或 65s",
-			},
-		},
-	})
-	if e != nil {
-		return e
+func (m manager) includeStatus(main, group string) string {
+	if strings.Contains(main, m.block(group)) {
+		return "已接入"
 	}
-	key := keys[k]
-	pattern := regexp.MustCompile(`(?m)^([ \t]*` + key + `[ \t]+)([^;#\n]+);`)
-	matches := pattern.FindAllStringSubmatchIndex(main.Text, -1)
-	if len(matches) > 1 {
-		return fmt.Errorf("存在多处配置，请手动编辑")
+	if strings.Contains(main, "# BEGIN ServerTool nginx "+group) || strings.Contains(main, m.dir(group)+"/*.conf") {
+		return "自定义入口，需核对"
 	}
-	depth, err := braceDepth(main.Text)
-	if err != nil {
-		return err
-	}
-	start, pos, level := 0, 0, 0
-	if k > 0 {
-		re := httpOpen
-		if k == 1 {
-			re = regexp.MustCompile(`(?m)^[ \t]*events\s*\{`)
-		}
-		start, pos, err = blockEnd(main.Text, re)
-		if err != nil {
-			return err
-		}
-		level = 1
-	}
-	old := ""
-	if len(matches) == 1 {
-		at := matches[0][0]
-		if depth[at] != level || k > 0 && (at < start || at >= pos) {
-			return fmt.Errorf("已有局部指令，请手动编辑以免覆盖")
-		}
-		old = main.Text[matches[0][4]:matches[0][5]]
-	}
-	f := common.Form{V: c.v}
-	val := f.Ask("设置 "+key+"（整数、auto、on/off 或带单位数值）", old)
-	if f.Err != nil {
-		return f.Err
-	}
-	if !regexp.MustCompile(`^(auto|on|off|[0-9]+[kKmMgGsh]?)$`).MatchString(val) {
-		return fmt.Errorf("参数格式无效")
-	}
-	var next string
-	if len(matches) == 1 {
-		next = main.Text[:matches[0][4]] + val + main.Text[matches[0][5]:]
-	} else {
-		next = main.Text[:pos] + "\n" + key + " " + val + ";\n" + main.Text[pos:]
-	}
-	return c.save([]change{main.set(next)})
+	return "未接入"
 }
 
 func (c console) reattach() error {
-	c.page()
-	var labels []string
-	for _, group := range managedGroups {
-		labels = append(labels, group.label)
+	for !c.v.InputEnded() {
+		c.page()
+		main, err := read(c.main)
+		if err != nil {
+			return err
+		}
+		ui.MenuSection("选择要接入的托管目录")
+		for i, group := range managedGroups {
+			ui.MenuOptionStatusHint(fmt.Sprint(i+1), group.label, c.includeStatus(main.Text, group.key), c.dir(group.key))
+		}
+		ui.MenuExit("0/q", "返回")
+		g, err := c.choose(len(managedGroups))
+		if err != nil {
+			return err
+		}
+		ui.RunAction(c.v, "托管目录接入失败", func() error {
+			batch, err := c.attach(managedGroups[g].key)
+			if err != nil {
+				return err
+			}
+			return c.save(batch)
+		})
 	}
-	g, e := c.pickGroups([]menuGroup{
-		{
-			title: "托管目录",
-			items: labels,
-			hints: []string{"网站与反向代理配置入口", "TCP / UDP stream 配置入口"},
-		},
-	})
-	if e != nil {
-		return e
-	}
-	batch, e := c.attach(managedGroups[g].key)
-	if e != nil {
-		return e
-	}
-	return c.save(batch)
+	return ui.ErrReturnToMenu
 }
 
 func (c console) logs() error {

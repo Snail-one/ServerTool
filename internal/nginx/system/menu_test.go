@@ -59,7 +59,7 @@ func TestSystemMenuRendersCategoriesAndKeepsOptionOrder(t *testing.T) {
 		"2   服务管理",
 		"启动、停止、重载与开机自启",
 		"配置与维护\n\n  3   全局配置",
-		"主配置、常用指令和外部配置",
+		"常用参数、主配置和托管目录",
 		"4   检查配置",
 		"检查配置并重新加载 Nginx",
 		"5   查看日志",
@@ -141,20 +141,11 @@ func TestGlobalMenuRendersCategoriesAndMapsOptions(t *testing.T) {
 	}
 	text := string(data)
 	for _, want := range []string{
-		"配置查看\n\n  1   查看主配置",
-		"查看 nginx.conf 原文",
-		"2   查看完整配置 nginx -T",
-		"查看最终生效配置",
-		"配置修改\n\n  3   手动编辑 nginx.conf",
-		"用编辑器直接修改主配置",
-		"4   修改常用全局指令",
-		"worker_processes / worker_connections 等常用指令",
-		"5   管理已有站点配置",
-		"查看、编辑或导入外部配置",
-		"6   重新接入托管目录",
-		"将 http / stream 托管入口写回主配置",
-		"配置恢复\n\n  7   恢复主配置",
-		"从历史备份恢复 nginx.conf",
+		"基础设置\n\n  1   性能与连接",
+		"2   HTTP 设置", "3   安全设置",
+		"配置文件\n\n  4   查看主配置",
+		"5   查看完整配置", "nginx -T", "6   编辑主配置",
+		"托管管理\n\n  7   托管目录管理",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("global menu missing %q in:\n%s", want, text)
@@ -482,7 +473,7 @@ func TestExistingConfigDetailReturnsToList(t *testing.T) {
 
 func TestGlobalNestedMenuReturnsToGlobal(t *testing.T) {
 	m := fixture(t)
-	v := scripted(t, "4\nq\nq\nparent-next\n")
+	v := scripted(t, "1\nq\nq\nparent-next\n")
 	c := console{manager: m, v: v}
 	if err := c.global(); !errors.Is(err, ui.ErrReturnToMenu) {
 		t.Fatalf("global did not return to parent: %v", err)
@@ -495,7 +486,7 @@ func TestGlobalNestedMenuReturnsToGlobal(t *testing.T) {
 func TestGlobalViewConfigUsesDedicatedPage(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	m := fixture(t)
-	v := scripted(t, "1\n\nq\n")
+	v := scripted(t, "4\n\nq\n")
 	c := console{manager: m, v: v}
 	output, err := os.CreateTemp(t.TempDir(), "nginx-global-view")
 	if err != nil {
