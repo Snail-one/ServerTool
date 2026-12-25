@@ -91,7 +91,7 @@ snail --version
 
 - 默认路径为 `/etc/nginx/snailtool/http/00-default.conf`，实际位置跟随主配置目录。兜底状态单独显示，不参与站点批量启停。
 - 兜底监听 IPv4 和 IPv6 的 80、443 端口。未匹配的 HTTP 请求会被直接关闭，未知或缺失 SNI 的 TLS 握手会被拒绝。兜底无需证书，业务站点仍需自行配置 HTTPS 和相应的监听地址。
-- 模板需要 IPv6、SSL、HTTP/2 和 `http2 on` 指令支持。若已有站点使用相同监听的 `default_server`，请先核对其用途。工具不会自动移除现有默认站点，配置检查失败会尝试回滚整批变更。
+- 模板需要 IPv6、SSL、HTTP/2 和 `http2 on` 指令支持。创建或恢复默认兜底时如果检测到其他生效配置也声明了 `default_server`，会在确认前列出冲突配置并一并停用：`sites-enabled` 中的软链接只移除启用链接、保留原文件；普通配置文件移出启用目录到 `<配置目录>/snailtool/disabled/`。校验或重载失败会恢复被停用的配置并回滚整批变更。
 
 ### 容器 Nginx 默认兜底
 

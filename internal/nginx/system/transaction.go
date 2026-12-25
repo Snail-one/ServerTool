@@ -109,7 +109,11 @@ func (m manager) backup(batch []change) error {
 	return err
 }
 func (m manager) apply(batch []change) error {
-	if len(batch) == 0 {
+	return m.applyWithDisabled(batch, nil)
+}
+
+func (m manager) applyWithDisabled(batch []change, disabled []defaultConfigOp) error {
+	if len(batch) == 0 && len(disabled) == 0 {
 		return nil
 	}
 	lock, err := os.Open(m.root())
@@ -135,6 +139,9 @@ func (m manager) apply(batch []change) error {
 			return fmt.Errorf("%s 已变更，请重新预览", p)
 		}
 	}
+	if err = m.validateDefaultConfigOps(disabled); err != nil {
+		return err
+	}
 	for _, c := range batch {
 		dir := filepath.Dir(c.After.Path)
 		if c.After.Exists && (dir == m.dir("http") || dir == m.dir("stream") || dir == m.dir("common")) {
@@ -146,8 +153,21 @@ func (m manager) apply(batch []change) error {
 	if err = m.checkListeners(batch); err != nil {
 		return err
 	}
-	if err = m.backup(batch); err != nil {
-		return fmt.Errorf("备份失败：%w", err)
+	if len(batch) > 0 {
+		if err = m.backup(batch); err != nil {
+			return fmt.Errorf("备份失败：%w", err)
+		}
+	}
+	appliedDisabled := 0
+	if len(disabled) > 0 {
+		appliedDisabled, err = applyDefaultConfigOps(disabled)
+		if err != nil {
+			restore := rollbackDefaultConfigOps(disabled, appliedDisabled)
+			if restore != nil {
+				return fmt.Errorf("停用默认配置失败：%w，回滚异常：%w", err, restore)
+			}
+			return fmt.Errorf("停用默认配置失败：%w", err)
+		}
 	}
 	written := 0
 	rollback := func(cause error, reload bool) error {
@@ -155,6 +175,7 @@ func (m manager) apply(batch []change) error {
 		for i := written - 1; i >= 0; i-- {
 			restore = errors.Join(restore, batch[i].Before.write())
 		}
+		restore = errors.Join(restore, rollbackDefaultConfigOps(disabled, appliedDisabled))
 		if restore == nil && reload {
 			restore = m.check()
 			if restore == nil {

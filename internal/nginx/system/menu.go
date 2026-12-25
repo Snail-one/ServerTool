@@ -414,9 +414,24 @@ func (c console) save(batch []change) error {
 		fmt.Println("配置无变化")
 		return nil
 	}
+	usesFallback := false
+	for _, x := range batch {
+		if x.After.Path == c.fallbackPath() && x.After.Exists && x.After.Text == fallbackConfig {
+			usesFallback = true
+			break
+		}
+	}
+	var disable []defaultConfigOp
+	if usesFallback {
+		ops, err := c.defaultConfigDisableOps()
+		if err != nil {
+			return err
+		}
+		disable = ops
+	}
 	for _, x := range batch {
 		if x.After.Path == c.fallbackPath() && !x.Before.Exists && x.After.Text == fallbackConfig {
-			fmt.Println("将创建默认兜底配置，监听 IPv4 / IPv6 的 80 和 443 端口。已有 default_server 时请先核对监听冲突。")
+			fmt.Println("将创建默认兜底配置，监听 IPv4 / IPv6 的 80 和 443 端口。")
 		}
 		fmt.Println("\n配置变更", x.Before.Path)
 		if !x.After.Exists {
@@ -437,12 +452,22 @@ func (c console) save(batch []change) error {
 			fmt.Printf("原配置\n%s\n新配置\n%s\n", x.Before.Text, x.After.Text)
 		}
 	}
-	if err := c.confirm("备份、保存并检查配置，运行中的 nginx.service 将重载，确认？"); err != nil {
+	if len(disable) > 0 {
+		fmt.Println("\n检测到默认监听冲突，将同时停用以下外部默认配置：")
+		for _, op := range disable {
+			fmt.Println("  - " + op.summary())
+		}
+	}
+	prompt := "备份、保存并检查配置，运行中的 nginx.service 将重载，确认？"
+	if len(disable) > 0 {
+		prompt = "停用以上默认配置，并备份、保存新配置、检查重载 nginx.service，确认？"
+	}
+	if err := c.confirm(prompt); err != nil {
 		return err
 	}
 	// After confirmation let the transaction finish, including any rollback.
 	stop := c.v.WatchInterrupt()
-	err := c.apply(batch)
+	err := c.applyWithDisabled(batch, disable)
 	stop()
 	if err != nil {
 		if c.v.InputEnded() {
@@ -450,6 +475,9 @@ func (c console) save(batch []change) error {
 			fmt.Fprintln(os.Stderr, err)
 		}
 		return err
+	}
+	for _, op := range disable {
+		fmt.Println(op.doneMessage())
 	}
 	fmt.Println("已保存配置")
 	return nil
