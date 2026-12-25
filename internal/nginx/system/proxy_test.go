@@ -149,7 +149,7 @@ func TestSiteDetailLetterShortcuts(t *testing.T) {
 		t.Fatal(err)
 	}
 	output := captureSitesOutput(t, m, "1\na\ny\n\nq\nq\n")
-	for _, want := range []string{"快捷操作\n\n  d   删除配置（保留网站文件和证书）", "c   查看访问日志", "a   改为独立配置", "a   改为共享配置"} {
+	for _, want := range []string{"快捷操作\n\n  d   删除配置", "c   查看访问日志", "a   改为独立配置", "a   改为共享配置"} {
 		if !strings.Contains(output, want) {
 			t.Fatalf("site detail menu missing %q:\n%s", want, output)
 		}

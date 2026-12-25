@@ -731,7 +731,7 @@ func (c console) siteDetail(x file) error {
 		ui.MenuOptionHint("5", "查看历史并恢复", "查看并恢复该配置的历史备份")
 		fmt.Println()
 		ui.MenuSection("快捷操作")
-		ui.MenuShortcutHint("d", "删除配置（保留网站文件和证书）", "删除站点配置，保留网站文件和证书")
+		ui.MenuShortcutHint("d", "删除配置", "删除站点配置，保留网站文件和证书")
 		ui.MenuShortcutHint("c", "查看访问日志", "实时跟踪该站点访问日志")
 		if layoutAction >= 0 {
 			ui.MenuShortcutHint("a", layoutLabel, "在公共配置和独立配置之间切换")
