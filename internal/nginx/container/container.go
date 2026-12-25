@@ -468,14 +468,14 @@ func containerMenuGroups() []menuGroup {
 		{
 			title: "站点与服务",
 			items: []string{"站点管理", "服务管理"},
-			hints: []string{"管理容器内 HTTPS 站点与证书", "测试配置、测试并重载、重启容器"},
+			hints: []string{"管理容器内 HTTPS 站点与证书", "查看状态与配置、重启与切换容器"},
 		},
 		{
 			title: "配置与维护",
 			items: []string{"全局配置", "检查配置", "查看日志", "备份与恢复"},
 			hints: []string{
 				"查看完整配置、公共配置管理",
-				"执行 nginx -t 校验容器配置",
+				"执行 nginx -t 并重载容器内 Nginx",
 				"查看容器最近 100 行日志",
 				"备份或恢复容器配置文件",
 			},
@@ -556,12 +556,10 @@ func (c console) containerServices(container nginxContainer, onSelect func(nginx
 		ui.MenuSection("服务控制")
 		ui.MenuOptionHint("1", "查看容器状态", "查看容器运行时状态")
 		ui.MenuOptionHint("2", "查看容器配置", "查看镜像、启动命令、网络、端口、挂载和 Compose 内容")
-		ui.MenuOptionHint("3", "测试配置", "执行 nginx -t 校验容器内配置")
-		ui.MenuOptionHint("4", "测试并重载", "校验后重载容器内 Nginx")
-		ui.MenuOptionHint("5", "重启容器", "重启当前 Nginx 容器")
-		ui.MenuOptionHint("6", "切换容器", "选择其他运行中的 Nginx 容器")
+		ui.MenuOptionHint("3", "重启容器", "重启当前 Nginx 容器")
+		ui.MenuOptionHint("4", "切换容器", "选择其他运行中的 Nginx 容器")
 		ui.MenuExit("0/q", "返回")
-		choice, err := c.choose(6)
+		choice, err := c.choose(4)
 		if err != nil {
 			return err
 		}
@@ -571,20 +569,6 @@ func (c console) containerServices(container nginxContainer, onSelect func(nginx
 		case 1:
 			ui.RunAction(c.v, "查看容器配置失败", func() error { return c.containerConfig(container) })
 		case 2:
-			ui.RunAction(c.v, "测试配置失败", func() error {
-				return system.Run(container.engine, "exec", container.id, "nginx", "-t")
-			})
-		case 3:
-			ui.RunAction(c.v, "测试并重载失败", func() error {
-				if err := system.Run(container.engine, "exec", container.id, "nginx", "-t"); err != nil {
-					return err
-				}
-				if err := c.confirm("重载容器 " + container.name + " 中的 Nginx？"); err != nil {
-					return err
-				}
-				return system.Run(container.engine, "exec", container.id, "nginx", "-s", "reload")
-			})
-		case 4:
 			ui.RunAction(c.v, "重启容器失败", func() error {
 				if err := c.confirm("重启容器 " + container.name + "？可能短暂中断容器内 Nginx 服务"); err != nil {
 					return err
@@ -595,7 +579,7 @@ func (c console) containerServices(container nginxContainer, onSelect func(nginx
 				fmt.Println("容器已重启")
 				return nil
 			})
-		case 5:
+		case 3:
 			picked, err := c.pickContainer(c.v, runningContainers())
 			if err != nil {
 				if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
@@ -751,7 +735,13 @@ func (c console) containerCheck(container nginxContainer) error {
 		ui.CardField{Label: "运行时", Value: engineTitle(container.engine)},
 	)
 	fmt.Println()
-	return system.Run(container.engine, "exec", container.id, "nginx", "-t")
+	if err := system.Run(container.engine, "exec", container.id, "nginx", "-t"); err != nil {
+		return err
+	}
+	if err := c.confirm("重载容器 " + container.name + " 中的 Nginx？"); err != nil {
+		return err
+	}
+	return system.Run(container.engine, "exec", container.id, "nginx", "-s", "reload")
 }
 
 func (c console) containerLogs(container nginxContainer) error {
