@@ -133,6 +133,42 @@ func TestPickAddConfigLayoutChoice(t *testing.T) {
 	}
 }
 
+func TestSiteDetailLetterShortcuts(t *testing.T) {
+	m := fixture(t)
+	if err := os.MkdirAll(m.dir("http"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	s := example()
+	s.Name = "example.org"
+	text, err := s.render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(m.dir("http"), "example.org.conf")
+	if err := os.WriteFile(path, []byte(text), 0644); err != nil {
+		t.Fatal(err)
+	}
+	output := captureSitesOutput(t, m, "1\na\ny\n\nq\nq\n")
+	for _, want := range []string{"快捷操作\n\n  d   删除配置（保留网站文件和证书）", "c   查看访问日志", "a   改为独立配置", "a   改为共享配置"} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("site detail menu missing %q:\n%s", want, output)
+		}
+	}
+	for _, removed := range []string{"删除与日志", "配置方式"} {
+		if strings.Contains(output, removed) {
+			t.Fatalf("site detail menu should not contain section %q:\n%s", removed, output)
+		}
+	}
+	updated, err := read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, ok := decode(updated.Text)
+	if !ok || !decoded.Independent {
+		t.Fatalf("shortcut a did not switch to independent:\n%s", updated.Text)
+	}
+}
+
 func TestToggleSiteLayout(t *testing.T) {
 	m := fixture(t)
 	if err := os.MkdirAll(m.dir("http"), 0700); err != nil {

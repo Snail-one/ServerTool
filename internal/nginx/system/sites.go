@@ -637,43 +637,61 @@ func (c console) siteDetail(x file) error {
 			)
 		}
 		fmt.Println()
-		options := []string{"查看完整配置", "表单修改 / HTTPS / 高级设置", "手动编辑", "切换启停", "查看历史并恢复", "删除配置（保留网站文件和证书）", "查看访问日志"}
 		layoutAction := -1
+		layoutLabel := ""
 		if ok && s.Kind == "proxy" {
-			label := "改为独立配置"
+			layoutLabel = "改为独立配置"
 			if s.Independent {
-				label = "改为共享配置"
+				layoutLabel = "改为共享配置"
 			}
-			layoutAction = len(options)
-			options = append(options, label)
+			layoutAction = 7
 		}
-		groups := []menuGroup{
-			{
-				title: "查看与修改",
-				items: options[:3],
-				hints: []string{"显示配置文件原文", "使用表单修改站点参数", "使用编辑器直接修改原文"},
-			},
-			{
-				title: "启停与历史",
-				items: options[3:5],
-				hints: []string{"切换站点启用或停用", "查看并恢复该配置的历史备份"},
-			},
-			{
-				title: "删除与日志",
-				items: options[5:7],
-				hints: []string{"删除站点配置，保留网站文件和证书", "实时跟踪该站点访问日志"},
-			},
-		}
+		ui.MenuSection("查看与修改")
+		ui.MenuOptionHint("1", "查看完整配置", "显示配置文件原文")
+		ui.MenuOptionHint("2", "表单修改 / HTTPS / 高级设置", "使用表单修改站点参数")
+		ui.MenuOptionHint("3", "手动编辑", "使用编辑器直接修改原文")
+		fmt.Println()
+		ui.MenuSection("启停与历史")
+		ui.MenuOptionHint("4", "切换启停", "切换站点启用或停用")
+		ui.MenuOptionHint("5", "查看历史并恢复", "查看并恢复该配置的历史备份")
+		fmt.Println()
+		ui.MenuSection("快捷操作")
+		ui.MenuShortcutHint("d", "删除配置（保留网站文件和证书）", "删除站点配置，保留网站文件和证书")
+		ui.MenuShortcutHint("c", "查看访问日志", "实时跟踪该站点访问日志")
 		if layoutAction >= 0 {
-			groups = append(groups, menuGroup{
-				title: "配置方式",
-				items: options[7:],
-				hints: []string{"在公共配置和独立配置之间切换"},
-			})
+			ui.MenuShortcutHint("a", layoutLabel, "在公共配置和独立配置之间切换")
 		}
-		action, e := c.pickGroups(groups)
-		if e != nil {
-			return e
+		ui.MenuExit("0/q", "返回")
+		var action int
+		for {
+			choice, err := c.v.Ask("请选择：")
+			if err != nil {
+				return err
+			}
+			if ui.IsReturnChoice(choice) {
+				return ui.ErrReturnToMenu
+			}
+			choice = strings.ToLower(strings.TrimSpace(choice))
+			switch choice {
+			case "d":
+				action = 5
+			case "c":
+				action = 6
+			case "a":
+				if layoutAction < 0 {
+					ui.InvalidChoice()
+					continue
+				}
+				action = layoutAction
+			default:
+				number, convErr := strconv.Atoi(choice)
+				if convErr != nil || number < 1 || number > 5 {
+					ui.InvalidChoice()
+					continue
+				}
+				action = number - 1
+			}
+			break
 		}
 		if layoutAction >= 0 && action == layoutAction {
 			ui.RunAction(c.v, "切换配置方式失败", func() error { return c.toggleSiteLayout(x, s) })
@@ -684,6 +702,7 @@ func (c console) siteDetail(x file) error {
 		}
 		switch action {
 		case 0:
+			c.page(filepath.Base(x.Path), "查看完整配置")
 			fmt.Print(x.Text)
 			c.v.PauseWithPrompt("按回车返回站点详情…")
 		case 1:
