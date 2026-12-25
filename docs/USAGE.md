@@ -382,7 +382,7 @@ Docker 配置目录页在菜单上方以信息卡汇总服务代理、构建与�
 
 ## Nginx 管理
 
-从主菜单按 `7` 进入后，顶部“Nginx 状态”信息面板显示系统 Nginx 和容器内 Nginx 的状态，下方选择“1 系统 Nginx”或“2 容器内 Nginx”两种管理方式。主菜单徽标优先显示系统 Nginx 运行中，其次显示容器运行中、已安装或未安装。系统 Nginx 页面显示运行状态、版本、开机自启、配置检查、主配置路径及托管文件启用数量；未安装时仅提供安装，已安装时第 1 项显示“更新”，菜单按“安装与服务”“站点与证书”“配置与维护”“网络转发”分类。安装入口使用系统软件源，Nginx、stream 模块、acme.sh 和 cron 可以分别安装，软件包名称和可用性取决于发行版。容器内 Nginx 自动检测 Docker / Podman 中运行中的 Nginx 容器，存在多个时选择要管理的容器；未检测到时可直接安装 Nginx 容器，选择运行时、容器名称、镜像和宿主机 HTTP 端口，确认后拉取镜像并启动容器。容器数据统一放在 `/var/lib/snailtool/nginx/containers/<容器名>/` 下，`conf.d/`、`html/` 和 `certs/` 分别挂载到容器内 `/etc/nginx/conf.d`、`/usr/share/nginx/html` 和 `/etc/nginx/certs`，首次创建会写入默认站点配置与首页文件。容器内 Nginx 的配置、网站文件和证书目录与系统安装 Nginx 的 `/etc/nginx/nginx.conf`、`/etc/nginx/snailtool/` 配置和证书目录完全独立，互不读写。页面显示运行时、容器、镜像、端口映射和挂载路径，提供查看完整配置、测试配置、测试并重载、查看日志、查看挂载路径、重启容器和切换容器。
+从主菜单按 `7` 进入后，顶部“Nginx 状态”信息面板显示系统 Nginx 和容器内 Nginx 的状态，下方选择“1 系统 Nginx”或“2 容器内 Nginx”两种管理方式。主菜单徽标优先显示系统 Nginx 运行中，其次显示容器运行中、已安装或未安装。系统 Nginx 页面显示运行状态、版本、开机自启、配置检查、主配置路径及托管文件启用数量；未安装时仅提供安装，已安装时第 1 项显示“更新”，菜单按“安装与服务”“站点与证书”“配置与维护”“网络转发”分类。安装入口使用系统软件源，Nginx、stream 模块、acme.sh 和 cron 可以分别安装，软件包名称和可用性取决于发行版。容器内 Nginx 自动检测 Docker / Podman 中运行中的 Nginx 容器，存在多个时选择要管理的容器；未检测到时可直接安装 Nginx 容器，选择运行时、容器名称、镜像和宿主机 HTTP 端口，确认后拉取镜像并启动容器。容器数据统一放在 `/var/lib/snailtool/nginx/` 下，包含 `docker-compose.yml`、`conf.d/`、`html/` 和 `certs/`，其中三个目录分别挂载到容器内 `/etc/nginx/conf.d`、`/usr/share/nginx/html` 和 `/etc/nginx/certs`，首次创建会写入默认站点配置与首页文件。安装时写入 Compose 配置并通过 Docker Compose 或 Podman Compose 执行 `pull` 和 `up -d` 启动容器。容器内 Nginx 的配置、网站文件和证书目录与系统安装 Nginx 的 `/etc/nginx/nginx.conf`、`/etc/nginx/snailtool/` 配置和证书目录完全独立，互不读写。页面显示运行时、容器、镜像、端口映射和挂载路径，提供查看完整配置、测试配置、测试并重载、查看日志、查看挂载路径、重启容器和切换容器。
 
 ### 创建站点
 

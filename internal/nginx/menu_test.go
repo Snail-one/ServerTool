@@ -2,7 +2,6 @@ package nginx
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -108,7 +107,7 @@ func TestInstallNginxContainerRunsPullAndRun(t *testing.T) {
 	}
 	t.Setenv("PATH", bin)
 	t.Setenv("TRACE", trace)
-	root := filepath.Join(t.TempDir(), "containers")
+	root := filepath.Join(t.TempDir(), "nginx")
 	previousRoot := containerDataRoot
 	containerDataRoot = root
 	t.Cleanup(func() { containerDataRoot = previousRoot })
@@ -120,16 +119,29 @@ func TestInstallNginxContainerRunsPullAndRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	conf := filepath.Join(root, "nginx", "conf.d")
-	html := filepath.Join(root, "nginx", "html")
-	certs := filepath.Join(root, "nginx", "certs")
-	wantRun := fmt.Sprintf("run -d --name nginx --restart unless-stopped -p 80:80 -v %s:/etc/nginx/conf.d -v %s:/usr/share/nginx/html -v %s:/etc/nginx/certs nginx:latest\n", conf, html, certs)
-	for _, want := range []string{"pull nginx:latest\n", wantRun} {
+	for _, want := range []string{"compose pull\n", "compose up -d\n"} {
 		if !strings.Contains(string(data), want) {
 			t.Fatalf("trace missing %q: %q", want, string(data))
 		}
 	}
-	for _, file := range []string{filepath.Join(conf, "default.conf"), filepath.Join(html, "index.html")} {
+	composeBytes, err := os.ReadFile(filepath.Join(root, "docker-compose.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	compose := string(composeBytes)
+	for _, want := range []string{
+		"image: nginx:latest",
+		"container_name: nginx",
+		"ports:\n      - \"80:80\"",
+		"./conf.d:/etc/nginx/conf.d",
+		"./html:/usr/share/nginx/html",
+		"./certs:/etc/nginx/certs",
+	} {
+		if !strings.Contains(compose, want) {
+			t.Fatalf("compose file missing %q:\n%s", want, compose)
+		}
+	}
+	for _, file := range []string{filepath.Join(root, "conf.d", "default.conf"), filepath.Join(root, "html", "index.html")} {
 		if _, err := os.Stat(file); err != nil {
 			t.Fatalf("missing initialized file %s: %v", file, err)
 		}

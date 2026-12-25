@@ -79,7 +79,7 @@ snail --version
 | 开发环境 | 主菜单第 8 项，安装、更新、切换、修复和卸载 Go 官方稳定版本并管理用户 PATH |
 | 网络管理 | 安装 WireGuard 工具，新建和编辑配置，管理对端、接口启停和开机自启，查看握手和流量 |
 | 容器管理 | 管理 Docker/Podman 容器和 Compose 项目，配置或单独移除 Docker 服务代理、构建与容器代理及日志轮转，清理资源 |
-| [Nginx 管理](docs/USAGE.md#nginx-管理) | 主菜单第 7 项，分为系统 Nginx 和容器内 Nginx 两种管理方式；管理站点、反向代理、静态网站、acme.sh 证书签发、自动续签及按证书重载服务和容器、TCP/UDP 转发、全局配置和日志，支持容器端口选择、容器安装、容器配置检查与重载、批量编辑、配置检查及失败回滚 |
+| [Nginx 管理](docs/USAGE.md#nginx-管理) | 主菜单第 7 项，分为系统 Nginx 和容器内 Nginx 两种管理方式；管理站点、反向代理、静态网站、acme.sh 证书签发、自动续签及按证书重载服务和容器、TCP/UDP 转发、全局配置和日志，支持容器端口选择、容器安装及 Compose 管理、容器配置检查与重载、批量编辑、配置检查及失败回滚 |
 | 清理配置 | 按项或全部清理 SSH、Vim、Bash、代理、tmux、防火墙、UPS、Docker、Nginx、Go 环境配置，支持备份清理和独立卸载 VS Code Server |
 
 详细操作与行为说明见 [使用指南](docs/USAGE.md)。

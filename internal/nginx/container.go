@@ -5,15 +5,19 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
+	composeupdate "snail_tool/internal/container/compose/update"
 	"snail_tool/internal/storage"
 	"snail_tool/internal/system"
 	"snail_tool/internal/ui"
 )
 
-var containerDataRoot = filepath.Join(storage.DataDir, "nginx", "containers")
+var containerDataRoot = filepath.Join(storage.DataDir, "nginx")
+
+var containerImageName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._/:@-]*$`)
 
 const (
 	containerDefaultConfig = `server {
@@ -229,36 +233,54 @@ func writeIfMissing(path, content string, mode os.FileMode) error {
 	return os.WriteFile(path, []byte(content), mode)
 }
 
-func prepareContainerData(name string) (conf, html, certs string, err error) {
-	root := filepath.Join(containerDataRoot, name)
-	if err = storage.EnsurePrivateDir(root); err != nil {
-		return "", "", "", err
+func containerComposeFile(name, image string, port int) string {
+	return fmt.Sprintf(`services:
+  nginx:
+    image: %s
+    container_name: %s
+    restart: unless-stopped
+    ports:
+      - "%d:80"
+    volumes:
+      - ./conf.d:/etc/nginx/conf.d
+      - ./html:/usr/share/nginx/html
+      - ./certs:/etc/nginx/certs
+`, image, name, port)
+}
+
+func prepareContainerData(name, image string, port int) (conf, html, certs, composeFile string, err error) {
+	if err = storage.EnsurePrivateDir(containerDataRoot); err != nil {
+		return "", "", "", "", err
 	}
-	conf = filepath.Join(root, "conf.d")
-	html = filepath.Join(root, "html")
-	certs = filepath.Join(root, "certs")
+	conf = filepath.Join(containerDataRoot, "conf.d")
+	html = filepath.Join(containerDataRoot, "html")
+	certs = filepath.Join(containerDataRoot, "certs")
+	composeFile = filepath.Join(containerDataRoot, "docker-compose.yml")
 	for _, dir := range []string{conf, html, certs} {
 		info, statErr := os.Lstat(dir)
 		if os.IsNotExist(statErr) {
 			if err = os.Mkdir(dir, 0755); err != nil {
-				return "", "", "", err
+				return "", "", "", "", err
 			}
 		} else if statErr != nil {
-			return "", "", "", statErr
+			return "", "", "", "", statErr
 		} else if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-			return "", "", "", fmt.Errorf("容器数据路径不是普通目录：%s", dir)
+			return "", "", "", "", fmt.Errorf("容器数据路径不是普通目录：%s", dir)
 		}
 		if err = os.Chmod(dir, 0755); err != nil {
-			return "", "", "", err
+			return "", "", "", "", err
 		}
 	}
 	if err = writeIfMissing(filepath.Join(conf, "default.conf"), containerDefaultConfig, 0644); err != nil {
-		return "", "", "", err
+		return "", "", "", "", err
 	}
 	if err = writeIfMissing(filepath.Join(html, "index.html"), containerDefaultIndex, 0644); err != nil {
-		return "", "", "", err
+		return "", "", "", "", err
 	}
-	return conf, html, certs, nil
+	if err = os.WriteFile(composeFile, []byte(containerComposeFile(name, image, port)), 0644); err != nil {
+		return "", "", "", "", err
+	}
+	return conf, html, certs, composeFile, nil
 }
 
 func (c console) installContainer() error {
@@ -284,7 +306,7 @@ func (c console) installContainer() error {
 	if !containerName.MatchString(name) {
 		return fmt.Errorf("容器名称无效")
 	}
-	if image == "" || len(strings.Fields(image)) != 1 || strings.HasPrefix(image, "-") {
+	if !containerImageName.MatchString(image) {
 		return fmt.Errorf("镜像名称无效")
 	}
 	if port < 1 || port > 65535 {
@@ -298,27 +320,26 @@ func (c console) installContainer() error {
 			}
 		}
 	}
-	mapping := fmt.Sprintf("%d:80", port)
-	dataDir := filepath.Join(containerDataRoot, name)
-	if err := c.confirm(fmt.Sprintf("拉取镜像 %s，并以容器 %s 启动（端口 %d → 80，数据目录 %s）？", image, name, port, dataDir)); err != nil {
-		return err
-	}
-	if err := system.Run(engine, "pull", image); err != nil {
-		return err
-	}
-	conf, html, certs, err := prepareContainerData(name)
+	compose, err := composeupdate.Runtime(engine).DetectComposeCommand()
 	if err != nil {
 		return err
 	}
-	if err := system.Run(engine, "run", "-d", "--name", name, "--restart", "unless-stopped", "-p", mapping,
-		"-v", conf+":/etc/nginx/conf.d",
-		"-v", html+":/usr/share/nginx/html",
-		"-v", certs+":/etc/nginx/certs",
-		image); err != nil {
+	composePath := filepath.Join(containerDataRoot, "docker-compose.yml")
+	if err := c.confirm(fmt.Sprintf("写入 %s，拉取镜像 %s，并以容器 %s 启动（端口 %d → 80）？", composePath, image, name, port)); err != nil {
+		return err
+	}
+	if _, _, _, _, err := prepareContainerData(name, image, port); err != nil {
+		return err
+	}
+	if err := composeupdate.RunCompose(compose, containerDataRoot, "pull"); err != nil {
+		return err
+	}
+	if err := composeupdate.RunCompose(compose, containerDataRoot, "up", "-d"); err != nil {
 		return err
 	}
 	fmt.Println("Nginx 容器已创建：" + name)
-	fmt.Println("数据目录：" + filepath.Dir(conf))
+	fmt.Println("Compose 文件：" + composePath)
+	fmt.Println("数据目录：" + containerDataRoot)
 	return nil
 }
 
