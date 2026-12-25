@@ -3,6 +3,7 @@ package nginx
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"snail_tool/internal/nginx/ssl"
@@ -78,6 +79,66 @@ func TestPickCertificateProvider(t *testing.T) {
 		}
 		if provider.Name != tc.name || provider.Label != tc.label {
 			t.Fatalf("answers %q -> %+v", tc.answers, provider)
+		}
+	}
+}
+
+func TestSetDefaultEmailMenu(t *testing.T) {
+	previous := ssl.AcmeHome
+	ssl.AcmeHome = t.TempDir()
+	t.Cleanup(func() { ssl.AcmeHome = previous })
+	if err := setDefaultEmail(scriptedUI(t, "ops@example.org\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ssl.DefaultEmail(); err != nil || got != "ops@example.org" {
+		t.Fatalf("default email = %q, %v", got, err)
+	}
+	if err := setDefaultEmail(scriptedUI(t, "-\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ssl.DefaultEmail(); err != nil || got != "" {
+		t.Fatalf("cleared default email = %q, %v", got, err)
+	}
+}
+
+func TestIssueCertificateUsesDefaultEmailUnlessOverridden(t *testing.T) {
+	previousHome, previousRoot, previousWebroot, previousCron := ssl.AcmeHome, ssl.Root, ssl.AcmeWebroot, ssl.CronPath
+	ssl.AcmeHome = t.TempDir()
+	ssl.Root = filepath.Join(t.TempDir(), "certs")
+	ssl.AcmeWebroot = t.TempDir()
+	ssl.CronPath = filepath.Join(t.TempDir(), "cron")
+	t.Cleanup(func() {
+		ssl.AcmeHome, ssl.Root, ssl.AcmeWebroot, ssl.CronPath = previousHome, previousRoot, previousWebroot, previousCron
+	})
+	if err := ssl.SetDefaultEmail("default@example.org"); err != nil {
+		t.Fatal(err)
+	}
+	trace := filepath.Join(t.TempDir(), "trace")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$TRACE\"\ncase \"$*\" in\n  *--install-cert*) exit 1 ;;\nesac\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(ssl.AcmeHome, "acme.sh"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("TRACE", trace)
+
+	for _, tc := range []struct {
+		emailAnswer string
+		want        string
+	}{
+		{"\n", "default@example.org"},
+		{"manual@example.org\n", "manual@example.org"},
+	} {
+		_ = os.Remove(trace)
+		answers := "1\n1\napp.example.org\n" + tc.emailAnswer + "y\n"
+		if err := issueCertificate(scriptedUI(t, answers)); err == nil {
+			t.Fatal("expected install-cert failure from fake acme.sh")
+		}
+		data, err := os.ReadFile(trace)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), "--accountemail "+tc.want) {
+			t.Fatalf("answer %q: acme.sh args missing email %q: %q", tc.emailAnswer, tc.want, data)
 		}
 	}
 }

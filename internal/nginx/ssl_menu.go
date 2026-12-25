@@ -79,6 +79,11 @@ func sslManagement(v *ui.UI) error {
 			ui.MenuOptionHint("4", "启用自动续签", "开启每日自动续签任务")
 		}
 		ui.MenuOptionHint("5", "证书续签后动作", "部署或续签后重载服务、容器或执行命令")
+		defaultEmail, _ := ssl.DefaultEmail()
+		if defaultEmail == "" {
+			defaultEmail = "未设置"
+		}
+		ui.MenuOptionHint("6", "默认账户邮箱", defaultEmail+" · 申请证书时自动预填")
 		fmt.Println()
 		ui.MenuSection("快捷操作")
 		acmeLabel := "安装 acme.sh"
@@ -106,6 +111,8 @@ func sslManagement(v *ui.UI) error {
 			ui.RunAction(v, "切换自动续签失败", func() error { return toggleRenewal(v) })
 		case "5":
 			ui.RunAction(v, "证书动作配置失败", func() error { return nginxsystem.CertificateActions(v) })
+		case "6":
+			ui.RunAction(v, "设置默认邮箱失败", func() error { return setDefaultEmail(v) })
 		case "c":
 			ui.RunAction(v, "安装 cron 失败", func() error { return ensureCronForRenewal(v) })
 		case "d":
@@ -128,7 +135,7 @@ func sslMenuChoice(v *ui.UI, cronInstalled bool) (string, error) {
 		}
 		choice := strings.ToLower(strings.TrimSpace(raw))
 		switch choice {
-		case "1", "2", "3", "4", "5", "d", "i":
+		case "1", "2", "3", "4", "5", "6", "d", "i":
 			return choice, nil
 		case "c":
 			if !cronInstalled {
@@ -192,6 +199,41 @@ func installAcme(v *ui.UI) error {
 	return nil
 }
 
+func setDefaultEmail(v *ui.UI) error {
+	current, err := ssl.DefaultEmail()
+	if err != nil {
+		return err
+	}
+	ui.StartPage("Nginx", "SSL 证书管理", "默认账户邮箱")
+	display := current
+	if display == "" {
+		display = "未设置"
+	}
+	ui.PrintInfoCard("默认账户邮箱",
+		ui.CardField{Label: "当前默认邮箱", Value: display},
+		ui.CardField{Label: "作用", Value: "申请证书时自动填入，可手动修改"},
+		ui.CardField{Label: "留空处理", Value: "申请时未输入邮箱则使用此默认邮箱"},
+	)
+	fmt.Println()
+	f := common.Form{V: v}
+	value := strings.TrimSpace(f.Ask("默认账户邮箱（输入 - 清除默认邮箱）", current))
+	if f.Err != nil {
+		return f.Err
+	}
+	if value != "" && !ssl.ValidEmail(value) {
+		return fmt.Errorf("邮箱无效")
+	}
+	if err := ssl.SetDefaultEmail(value); err != nil {
+		return err
+	}
+	if value == "" {
+		fmt.Println("已清除默认账户邮箱")
+	} else {
+		fmt.Println("默认账户邮箱已设置为 " + value)
+	}
+	return nil
+}
+
 func pickCertificateProvider(v *ui.UI) (ssl.Provider, error) {
 	providers := ssl.Providers()
 	for !v.InputEnded() {
@@ -235,6 +277,10 @@ func pickCertificateProvider(v *ui.UI) (ssl.Provider, error) {
 
 func issueCertificate(v *ui.UI) error {
 	methods := []string{"HTTP 验证（公网 80 端口）", "Cloudflare DNS 验证（支持泛域名）"}
+	defaultEmail, err := ssl.DefaultEmail()
+	if err != nil {
+		return err
+	}
 	for !v.InputEnded() {
 		provider, err := pickCertificateProvider(v)
 		if err != nil {
@@ -252,7 +298,8 @@ func issueCertificate(v *ui.UI) error {
 		if _, err := ssl.AcmeBinary(); err != nil {
 			return err
 		}
-		domainName, zone, token, email := "", "", "", ""
+		domainName, zone, token := "", "", ""
+		email := defaultEmail
 		var steps []ui.PromptStep
 		steps = append(steps, ui.PromptStep{Run: func() error {
 			f := common.Form{V: v}
@@ -301,11 +348,18 @@ func issueCertificate(v *ui.UI) error {
 		steps = append(steps,
 			ui.PromptStep{Run: func() error {
 				f := common.Form{V: v}
-				email = strings.TrimSpace(f.Ask(provider.Label+" 账户邮箱", email))
+				label := provider.Label + " 账户邮箱"
+				if defaultEmail != "" {
+					label += "（留空使用默认邮箱）"
+				}
+				email = strings.TrimSpace(f.Ask(label, email))
 				if f.Err != nil {
 					return f.Err
 				}
-				if !regexp.MustCompile(`^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$`).MatchString(email) {
+				if email == "" {
+					return fmt.Errorf("请填写账户邮箱，或先在 SSL 证书管理中设置默认邮箱")
+				}
+				if !ssl.ValidEmail(email) {
 					return fmt.Errorf("邮箱无效")
 				}
 				return nil

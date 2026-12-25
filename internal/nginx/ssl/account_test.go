@@ -1,0 +1,62 @@
+package ssl
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestDefaultEmailReadWritePreserveAccountConf(t *testing.T) {
+	previous := AcmeHome
+	AcmeHome = t.TempDir()
+	t.Cleanup(func() { AcmeHome = previous })
+
+	email, err := DefaultEmail()
+	if err != nil || email != "" {
+		t.Fatalf("initial email = %q, %v", email, err)
+	}
+	if err := SetDefaultEmail("ops@example.org"); err != nil {
+		t.Fatal(err)
+	}
+	if email, err = DefaultEmail(); err != nil || email != "ops@example.org" {
+		t.Fatalf("email = %q, %v", email, err)
+	}
+
+	path := filepath.Join(AcmeHome, "account.conf")
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("account.conf permissions = %v, %v", info, err)
+	}
+	if err := os.WriteFile(path, []byte("SAVED_CF_Token='secret'\nACCOUNT_EMAIL='old@example.org'\nOTHER_KEY=1\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetDefaultEmail("new@example.org"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	if !strings.Contains(text, "SAVED_CF_Token='secret'") || !strings.Contains(text, "OTHER_KEY=1") || !strings.Contains(text, "ACCOUNT_EMAIL='new@example.org'") || strings.Contains(text, "old@example.org") {
+		t.Fatalf("account.conf not updated safely:\n%s", text)
+	}
+	if email, err = DefaultEmail(); err != nil || email != "new@example.org" {
+		t.Fatalf("email = %q, %v", email, err)
+	}
+
+	if err := SetDefaultEmail(""); err != nil {
+		t.Fatal(err)
+	}
+	if email, err = DefaultEmail(); err != nil || email != "" {
+		t.Fatalf("cleared email = %q, %v", email, err)
+	}
+	data, _ = os.ReadFile(path)
+	if strings.Contains(string(data), "ACCOUNT_EMAIL") || !strings.Contains(string(data), "SAVED_CF_Token='secret'") {
+		t.Fatalf("clear did not preserve other keys:\n%s", data)
+	}
+	if err := SetDefaultEmail("not-an-email"); err == nil {
+		t.Fatal("invalid email accepted")
+	}
+}
