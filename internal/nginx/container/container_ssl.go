@@ -3,13 +3,13 @@ package container
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 
 	"snail_tool/internal/nginx/common"
+	"snail_tool/internal/nginx/ssl"
 	"snail_tool/internal/storage"
 	"snail_tool/internal/system"
 	"snail_tool/internal/ui"
@@ -27,12 +27,8 @@ type containerSite struct {
 	Target string `json:"target"`
 }
 
-func containerCertDir(domainName string) string {
-	return filepath.Join(containerDataRoot, "certs", strings.ReplaceAll(domainName, "*.", "_wildcard."))
-}
-
 func containerConfPath(domainName string) string {
-	return filepath.Join(containerDataRoot, "conf.d", "snail-"+strings.ReplaceAll(domainName, "*.", "_wildcard.")+".conf")
+	return filepath.Join(containerDataRoot, "conf.d", "snail-"+ssl.SafeName(domainName)+".conf")
 }
 
 func (s containerSite) render() (string, error) {
@@ -40,9 +36,8 @@ func (s containerSite) render() (string, error) {
 	if !common.Domain(strings.TrimPrefix(name, "*.")) {
 		return "", fmt.Errorf("域名无效")
 	}
-	safe := strings.ReplaceAll(name, "*.", "_wildcard.")
-	certPath := "/etc/nginx/certs/" + safe + "/fullchain.pem"
-	keyPath := "/etc/nginx/certs/" + safe + "/privkey.pem"
+	certPath := ssl.ContainerCertPath(name)
+	keyPath := ssl.ContainerKeyPath(name)
 	meta, _ := json.Marshal(s)
 	var body string
 	if s.Target == "" {
@@ -148,7 +143,7 @@ func ensureContainerCompose443() error {
 
 func (c console) containerCertificates(container nginxContainer) error {
 	for !c.v.InputEnded() {
-		ui.StartPage("Nginx", "Container Nginx", "SSL Certificates")
+		ui.StartPage("Nginx", "Container Nginx", "HTTPS 站点")
 		sites, paths, err := containerSiteConfigs()
 		if err != nil {
 			return err
@@ -161,15 +156,15 @@ func (c console) containerCertificates(container nginxContainer) error {
 				if site.Target != "" {
 					target = "代理 " + site.Target
 				}
-				fmt.Printf("  %s  %s  %s\n", site.Domain, target, common.Expiry(filepath.Join(containerCertDir(site.Domain), "fullchain.pem")))
+				fmt.Printf("  %s  %s  %s\n", site.Domain, target, common.Expiry(ssl.CertPath(site.Domain)))
 			}
 		}
 		fmt.Println()
-		ui.MenuOption("1", "配置 HTTPS 站点（导入已有证书）")
+		ui.MenuOption("1", "配置 HTTPS 站点")
 		total := 1
 		if len(sites) > 0 {
 			total = 2
-			ui.MenuOption("2", "删除 HTTPS 配置与证书")
+			ui.MenuOption("2", "删除 HTTPS 配置")
 		}
 		ui.MenuExit("0/q", "返回")
 		choice, err := c.choose(total)
@@ -191,17 +186,27 @@ func (c console) containerCertificates(container nginxContainer) error {
 }
 
 func (c console) configureContainerHTTPS(container nginxContainer) error {
-	ui.StartPage("Nginx", "Container Nginx", "SSL Certificates", "配置 HTTPS 站点")
+	return c.configureContainerHTTPSFor(container, "")
+}
+
+func (c console) configureContainerHTTPSFor(container nginxContainer, presetDomain string) error {
+	ui.StartPage("Nginx", "Container Nginx", "HTTPS 站点", "配置 HTTPS 站点")
 	if err := ensureContainerCompose443(); err != nil {
 		return err
 	}
 	f := common.Form{V: c.v}
-	name := strings.ToLower(strings.TrimSpace(f.Ask("域名", "")))
-	if f.Err != nil {
-		return f.Err
+	name := presetDomain
+	if name == "" {
+		name = strings.ToLower(strings.TrimSpace(f.Ask("域名", "")))
+		if f.Err != nil {
+			return f.Err
+		}
 	}
 	if !common.Domain(strings.TrimPrefix(name, "*.")) {
 		return fmt.Errorf("域名无效")
+	}
+	if !ssl.Has(name) {
+		return fmt.Errorf("统一证书库中不存在 %s 的证书，请先在 Nginx → SSL 证书管理申请或导入", name)
 	}
 	target := strings.TrimSpace(f.Ask("反向代理目标（端口 / URL / 输入 d 选择容器 / 留空使用静态首页）", ""))
 	if f.Err != nil {
@@ -219,45 +224,6 @@ func (c console) configureContainerHTTPS(container nginxContainer) error {
 			return err
 		}
 	}
-	destDir := containerCertDir(name)
-	destCert := filepath.Join(destDir, "fullchain.pem")
-	destKey := filepath.Join(destDir, "privkey.pem")
-	defaultCert, defaultKey := "", ""
-	if _, exists, err := storage.ReadRegularFile(destCert); err != nil {
-		return err
-	} else if exists {
-		defaultCert = destCert
-	}
-	if _, exists, err := storage.ReadRegularFile(destKey); err != nil {
-		return err
-	} else if exists {
-		defaultKey = destKey
-	}
-	certSource := strings.TrimSpace(f.Ask("证书链文件路径（宿主机绝对路径）", defaultCert))
-	keySource := strings.TrimSpace(f.Ask("私钥文件路径（宿主机绝对路径）", defaultKey))
-	if f.Err != nil {
-		return f.Err
-	}
-	if certSource == "" || keySource == "" {
-		return fmt.Errorf("请填写证书链和私钥路径")
-	}
-	certData, exists, err := storage.ReadRegularFile(certSource)
-	if err != nil {
-		return err
-	}
-	if !exists {
-		return fmt.Errorf("证书链文件不存在：%s", certSource)
-	}
-	keyData, exists, err := storage.ReadRegularFile(keySource)
-	if err != nil {
-		return err
-	}
-	if !exists {
-		return fmt.Errorf("私钥文件不存在：%s", keySource)
-	}
-	if err := common.ValidateCertData(name, certData, keyData); err != nil {
-		return fmt.Errorf("证书与私钥不匹配或域名不符：%w", err)
-	}
 	site := containerSite{Domain: name, Target: target}
 	text, err := site.render()
 	if err != nil {
@@ -268,59 +234,24 @@ func (c console) configureContainerHTTPS(container nginxContainer) error {
 	if target != "" {
 		targetLabel = "代理 " + target
 	}
-	fmt.Printf("域名：%s\n目标：%s\n配置：%s\n证书：%s\n私钥：%s\n", name, targetLabel, confPath, destCert, destKey)
-	if err := c.confirm("写入以上配置与证书并重载容器内 Nginx？"); err != nil {
+	fmt.Printf("域名：%s\n目标：%s\n配置：%s\n证书：%s\n私钥：%s\n", name, targetLabel, confPath, ssl.CertPath(name), ssl.KeyPath(name))
+	if err := c.confirm("写入以上 HTTPS 配置并重载容器内 Nginx？"); err != nil {
 		return err
 	}
 	prevConf, confExists, err := storage.ReadRegularFile(confPath)
 	if err != nil {
 		return err
 	}
-	prevCert, certExists, err := storage.ReadRegularFile(destCert)
-	if err != nil {
+	if err := storage.AtomicWriteFile(confPath, []byte(text), storage.AtomicWriteOptions{Mode: 0644, ForceMode: true}); err != nil {
 		return err
 	}
-	prevKey, keyExists, err := storage.ReadRegularFile(destKey)
-	if err != nil {
-		return err
-	}
-	if err := storage.EnsurePrivateDir(destDir); err != nil {
-		return err
-	}
-	if err := os.Chmod(destDir, 0755); err != nil {
-		return err
-	}
-	rollback := func() {
+	if err := system.Run(container.engine, "exec", container.id, "nginx", "-t"); err != nil {
 		if confExists {
 			_ = storage.AtomicWriteFile(confPath, prevConf, storage.AtomicWriteOptions{Mode: 0644, ForceMode: true})
 		} else {
 			_ = storage.RemoveRegularFile(confPath)
 		}
-		if certExists {
-			_ = storage.AtomicWriteFile(destCert, prevCert, storage.AtomicWriteOptions{Mode: 0644, ForceMode: true})
-		} else {
-			_ = storage.RemoveRegularFile(destCert)
-		}
-		if keyExists {
-			_ = storage.AtomicWriteFile(destKey, prevKey, storage.AtomicWriteOptions{Mode: 0600, ForceMode: true})
-		} else {
-			_ = storage.RemoveRegularFile(destKey)
-		}
-	}
-	if err := storage.AtomicWriteFile(destCert, certData, storage.AtomicWriteOptions{Mode: 0644, ForceMode: true}); err != nil {
-		return err
-	}
-	if err := storage.AtomicWriteFile(destKey, keyData, storage.AtomicWriteOptions{Mode: 0600, ForceMode: true}); err != nil {
-		rollback()
-		return err
-	}
-	if err := storage.AtomicWriteFile(confPath, []byte(text), storage.AtomicWriteOptions{Mode: 0644, ForceMode: true}); err != nil {
-		rollback()
-		return err
-	}
-	if err := system.Run(container.engine, "exec", container.id, "nginx", "-t"); err != nil {
-		rollback()
-		return fmt.Errorf("容器内 Nginx 配置检查失败，已恢复原文件：%w", err)
+		return fmt.Errorf("容器内 Nginx 配置检查失败，已恢复原配置：%w", err)
 	}
 	if err := system.Run(container.engine, "exec", container.id, "nginx", "-s", "reload"); err != nil {
 		return err
@@ -330,7 +261,7 @@ func (c console) configureContainerHTTPS(container nginxContainer) error {
 }
 
 func (c console) removeContainerHTTPS(container nginxContainer, sites []containerSite, paths []string) error {
-	ui.StartPage("Nginx", "Container Nginx", "SSL Certificates", "删除 HTTPS 站点")
+	ui.StartPage("Nginx", "Container Nginx", "HTTPS 站点", "删除 HTTPS 配置")
 	labels := make([]string, len(sites))
 	for i, site := range sites {
 		labels[i] = site.Domain
@@ -340,30 +271,66 @@ func (c console) removeContainerHTTPS(container nginxContainer, sites []containe
 		return err
 	}
 	site, confPath := sites[index], paths[index]
-	if err := c.confirm("删除 " + site.Domain + " 的 HTTPS 配置及证书文件？"); err != nil {
+	if err := c.confirm("删除 " + site.Domain + " 的 HTTPS 配置文件？证书仍保留在统一证书库中"); err != nil {
 		return err
 	}
 	if err := storage.RemoveRegularFile(confPath); err != nil {
 		return err
 	}
-	certDir := containerCertDir(site.Domain)
-	for _, name := range []string{"fullchain.pem", "privkey.pem"} {
-		path := filepath.Join(certDir, name)
-		if _, exists, err := storage.ReadRegularFile(path); err != nil {
-			return err
-		} else if exists {
-			if err := storage.RemoveRegularFile(path); err != nil {
-				return err
-			}
-		}
-	}
-	_ = os.Remove(certDir)
 	if err := system.Run(container.engine, "exec", container.id, "nginx", "-t"); err != nil {
 		return err
 	}
 	if err := system.Run(container.engine, "exec", container.id, "nginx", "-s", "reload"); err != nil {
 		return err
 	}
-	fmt.Println("已删除 HTTPS 站点：" + site.Domain)
+	fmt.Println("已删除 HTTPS 站点配置：" + site.Domain)
 	return nil
+}
+
+func ApplyCertificate(view *ui.UI, domainName string) error {
+	domainName = strings.ToLower(strings.TrimSpace(domainName))
+	if !ssl.Has(domainName) {
+		return fmt.Errorf("统一证书库中不存在 %s 的证书", domainName)
+	}
+	containers := nginxContainers()
+	if len(containers) == 0 {
+		return fmt.Errorf("未检测到运行中的 Container Nginx")
+	}
+	c := console{v: view}
+	selected := containers[0]
+	if len(containers) > 1 {
+		picked, err := c.pickContainer(view, containers)
+		if err != nil {
+			return err
+		}
+		selected = picked
+	}
+	return c.configureContainerHTTPSFor(selected, domainName)
+}
+
+func CertificateReferences(domainName string) ([]string, error) {
+	paths, err := filepath.Glob(filepath.Join(containerDataRoot, "conf.d", "snail-*.conf"))
+	if err != nil {
+		return nil, err
+	}
+	var refs []string
+	certPath := ssl.ContainerCertPath(domainName)
+	for _, path := range paths {
+		data, exists, err := storage.ReadRegularFile(path)
+		if err != nil {
+			return nil, err
+		}
+		if !exists {
+			continue
+		}
+		text := string(data)
+		if strings.Contains(text, certPath) {
+			refs = append(refs, path)
+			continue
+		}
+		if site, ok := decodeContainerSite(text); ok && site.Domain == domainName {
+			refs = append(refs, path)
+		}
+	}
+	return refs, nil
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"snail_tool/internal/nginx/ssl"
 	"snail_tool/internal/ui"
 )
 
@@ -52,10 +53,10 @@ func TestSystemMenuRendersCategoriesAndKeepsOptionOrder(t *testing.T) {
 	text := string(data)
 	for _, want := range []string{
 		"安装与服务\n\n  1   更新\n  2   服务管理",
-		"站点与证书\n\n  3   站点管理\n  4   添加反向代理\n  5   添加静态网站\n  6   SSL 证书管理",
-		"配置与维护\n\n  7   全局配置\n  8   检查配置\n  9   查看日志\n  10  备份与恢复",
-		"网络转发\n\n  11  TCP / UDP 转发",
-		"卸载\n\n  12  卸载 System Nginx",
+		"站点管理\n\n  3   站点管理\n  4   添加反向代理\n  5   添加静态网站",
+		"配置与维护\n\n  6   全局配置\n  7   检查配置\n  8   查看日志\n  9   备份与恢复",
+		"网络转发\n\n  10  TCP / UDP 转发",
+		"卸载\n\n  11  卸载 System Nginx",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("menu missing %q in:\n%s", want, text)
@@ -166,7 +167,7 @@ func TestRealAcmeInstall(t *testing.T) {
 	t.Setenv("HOOKS", mock+"/hooks")
 	t.Setenv("PATH", mock+":"+os.Getenv("PATH"))
 	s := example()
-	dir := m.dir("acme") + "/" + s.Name + "_ecc"
+	dir := ssl.AcmeHome + "/" + s.Name + "_ecc"
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +210,7 @@ func TestRealAcmeInstall(t *testing.T) {
 	if err = m.deploy(s); err != nil {
 		t.Fatal(err)
 	}
-	info, err := exec.Command(bin, "--home", m.dir("acme"), "--info", "-d", s.Name, "--ecc").Output()
+	info, err := exec.Command(bin, "--home", ssl.AcmeHome, "--info", "-d", s.Name, "--ecc").Output()
 	if err != nil || !strings.Contains(string(info), "Le_ReloadCmd="+m.hookCommand(s.Name)) {
 		t.Fatal("acme.sh did not persist reload command", err, string(info))
 	}
@@ -268,7 +269,7 @@ func TestAutoRenewalAfterIssue(t *testing.T) {
 	}
 	issue("0")
 	job := readJob()
-	if !strings.Contains(job, "23 3 * * * root "+bin+"/acme.sh --cron --home "+m.dir("acme")+"\n") {
+	if !strings.Contains(job, "23 3 * * * root "+bin+"/acme.sh --cron --home "+ssl.AcmeHome+"\n") {
 		t.Fatal(job)
 	}
 	c := console{m, scripted(t, "y\ny\n")}

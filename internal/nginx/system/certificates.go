@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"snail_tool/internal/nginx/common"
+	"snail_tool/internal/nginx/ssl"
 	"snail_tool/internal/storage"
 	"snail_tool/internal/ui"
 )
@@ -87,7 +88,7 @@ const cronMarker = "# ServerTool nginx acme.sh\n"
 const reloadHook = "nginx -t && ( ! systemctl is-active --quiet nginx || systemctl reload nginx )"
 
 func (m manager) certDir(name string) string {
-	return filepath.Join(m.dir("certs"), strings.ReplaceAll(name, "*.", "_wildcard."))
+	return ssl.Dir(name)
 }
 
 func acmeBinary() (string, error) {
@@ -107,7 +108,7 @@ func (m manager) acme(env []string, args ...string) error {
 	if e != nil {
 		return e
 	}
-	home := m.dir("acme")
+	home := ssl.AcmeHome
 	if e = storage.EnsurePrivateDir(home); e != nil {
 		return e
 	}
@@ -168,17 +169,17 @@ func (c console) schedule(action int) error {
 	if e != nil {
 		return e
 	}
-	if !pathOK(bin) || !pathOK(c.dir("acme")) {
+	if !pathOK(bin) || !pathOK(ssl.AcmeHome) {
 		return fmt.Errorf("无法安全生成定时任务路径")
 	}
-	job := cronMarker + "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n" + fmt.Sprintf("23 3 * * * root %s --cron --home %s\n", bin, c.dir("acme"))
+	job := cronMarker + "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n" + fmt.Sprintf("23 3 * * * root %s --cron --home %s\n", bin, ssl.AcmeHome)
 	if action == enableRenewal {
 		fmt.Print(job)
 		if e = c.confirm("将每日续签任务写入 " + c.cronPath + "？"); e != nil {
 			return e
 		}
 	}
-	if e = storage.EnsurePrivateDir(c.dir("acme")); e != nil {
+	if e = storage.EnsurePrivateDir(ssl.AcmeHome); e != nil {
 		return e
 	}
 	if e = storage.AtomicWriteFile(c.cronPath, []byte(job), options); e != nil {
@@ -260,7 +261,7 @@ func (c console) issue(x file, s site) error {
 			if s.Port != 80 || s.Name != base || !active() {
 				return fmt.Errorf("HTTP 验证需要运行中的 80 端口非泛域名站点")
 			}
-			args = append(args, "--webroot", challengeRoot)
+			args = append(args, "--webroot", ssl.AcmeWebroot)
 		} else {
 			zone := f.Ask("Cloudflare Zone ID", "")
 			if f.Err != nil {
@@ -297,7 +298,7 @@ func (c console) issue(x file, s site) error {
 			return e
 		}
 		if i == 0 {
-			if e = os.MkdirAll(challengeRoot, 0755); e != nil {
+			if e = os.MkdirAll(ssl.AcmeWebroot, 0755); e != nil {
 				return e
 			}
 		}

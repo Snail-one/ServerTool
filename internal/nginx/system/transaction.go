@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"snail_tool/internal/nginx/ssl"
 	"snail_tool/internal/storage"
 )
 
@@ -63,7 +64,7 @@ func (m manager) root() string            { return filepath.Dir(m.main) }
 func (m manager) dir(group string) string { return filepath.Join(m.root(), "snailtool", group) }
 func (m manager) valid(path string) bool {
 	// Never expose credentials or private keys in the raw configuration editor.
-	if strings.HasPrefix(path, m.dir("acme")+"/") || strings.HasPrefix(path, m.dir("certs")+"/") {
+	if strings.HasPrefix(path, ssl.AcmeHome+"/") || strings.HasPrefix(path, ssl.Root+"/") {
 		return false
 	}
 	return filepath.IsAbs(path) && filepath.Clean(path) == path && strings.HasPrefix(path, m.root()+"/")

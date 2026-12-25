@@ -11,6 +11,7 @@ import (
 
 	composeupdate "snail_tool/internal/container/compose/update"
 	"snail_tool/internal/nginx/common"
+	"snail_tool/internal/nginx/ssl"
 	"snail_tool/internal/storage"
 	"snail_tool/internal/system"
 	"snail_tool/internal/ui"
@@ -284,8 +285,9 @@ func containerComposeFile(name, image string, port, httpsPort int, hostNetwork b
 %s    volumes:
       - ./conf.d:/etc/nginx/conf.d
       - ./html:/usr/share/nginx/html
-      - ./certs:/etc/nginx/certs
-`, image, name, network)
+      - %s:/etc/nginx/certs:ro
+      - %s:/var/lib/nginx/snail-acme:ro
+`, image, name, network, ssl.Root, ssl.AcmeWebroot)
 }
 
 func prepareContainerData(name, image string, port, httpsPort int, hostNetwork bool) (conf, html, certs, composeFile string, err error) {
@@ -294,9 +296,9 @@ func prepareContainerData(name, image string, port, httpsPort int, hostNetwork b
 	}
 	conf = filepath.Join(containerDataRoot, "conf.d")
 	html = filepath.Join(containerDataRoot, "html")
-	certs = filepath.Join(containerDataRoot, "certs")
+	certs = ssl.Root
 	composeFile = filepath.Join(containerDataRoot, "docker-compose.yml")
-	for _, dir := range []string{conf, html, certs} {
+	for _, dir := range []string{conf, html} {
 		info, statErr := os.Lstat(dir)
 		if os.IsNotExist(statErr) {
 			if err = os.Mkdir(dir, 0755); err != nil {
@@ -408,7 +410,7 @@ func (c console) installContainer() error {
 
 func containerMenuGroups() []menuGroup {
 	return []menuGroup{
-		{title: "配置与检查", items: []string{"查看完整配置", "测试配置", "测试并重载", "SSL 证书管理"}},
+		{title: "配置与检查", items: []string{"查看完整配置", "测试配置", "测试并重载", "配置 HTTPS 站点"}},
 		{title: "日志与信息", items: []string{"查看容器日志", "查看配置挂载路径"}},
 		{title: "容器操作", items: []string{"重启容器", "切换容器", "卸载容器"}},
 	}

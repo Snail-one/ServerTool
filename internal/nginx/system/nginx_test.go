@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"snail_tool/internal/nginx/ssl"
 	"snail_tool/internal/storage"
 )
 
@@ -55,6 +56,9 @@ func fixture(t *testing.T) manager {
 	if err := os.Chmod(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
+	ssl.Root = filepath.Join(dir, "certs")
+	ssl.AcmeHome = filepath.Join(dir, "acme")
+	ssl.AcmeWebroot = filepath.Join(dir, "acme-webroot")
 	m := manager{cronPath: filepath.Join(t.TempDir(), "snail-nginx-acme"), main: filepath.Join(dir, "nginx.conf"), store: storage.BackupStore{Root: t.TempDir(), Module: "nginx"}, check: func() error { return nil }, reload: func() error { return nil }}
 	if e := os.WriteFile(m.main, []byte("events {}\nhttp {\n}\n"), 0640); e != nil {
 		t.Fatal(e)

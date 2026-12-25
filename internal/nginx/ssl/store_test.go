@@ -1,0 +1,80 @@
+package ssl
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func testCertificate(t *testing.T, domainName string) ([]byte, []byte) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: domainName},
+		DNSNames:     []string{domainName},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(24 * time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
+	return certPEM, keyPEM
+}
+
+func TestImportListAndDeleteCertificate(t *testing.T) {
+	previous := Root
+	Root = filepath.Join(t.TempDir(), "certs")
+	t.Cleanup(func() { Root = previous })
+	certPEM, keyPEM := testCertificate(t, "app.example.org")
+	dir := t.TempDir()
+	certSource := filepath.Join(dir, "cert.pem")
+	keySource := filepath.Join(dir, "key.pem")
+	if err := os.WriteFile(certSource, certPEM, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keySource, keyPEM, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cert, err := Import("app.example.org", certSource, keySource)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cert.Domain != "app.example.org" || cert.Source != "imported" || !Has("app.example.org") {
+		t.Fatalf("unexpected imported certificate: %+v", cert)
+	}
+	info, err := os.Stat(KeyPath("app.example.org"))
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("private key permissions = %v, %v", info, err)
+	}
+	certs, err := List()
+	if err != nil || len(certs) != 1 || certs[0].Domain != "app.example.org" {
+		t.Fatalf("list = %+v, %v", certs, err)
+	}
+	if err := Delete("app.example.org"); err != nil {
+		t.Fatal(err)
+	}
+	if Has("app.example.org") {
+		t.Fatal("certificate remained after delete")
+	}
+}

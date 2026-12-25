@@ -113,7 +113,7 @@ func systemMenuGroups(installed bool) []menuGroup {
 	}
 	return []menuGroup{
 		{title: "安装与服务", items: []string{"更新", "服务管理"}},
-		{title: "站点与证书", items: []string{"站点管理", "添加反向代理", "添加静态网站", "SSL 证书管理"}},
+		{title: "站点管理", items: []string{"站点管理", "添加反向代理", "添加静态网站"}},
 		{title: "配置与维护", items: []string{"全局配置", "检查配置", "查看日志", "备份与恢复"}},
 		{title: "网络转发", items: []string{"TCP / UDP 转发"}},
 		{title: "卸载", items: []string{"卸载 System Nginx"}},
@@ -155,10 +155,8 @@ func systemRun(v *ui.UI, m manager) error {
 			case 4:
 				return c.configure(file{}, site{Kind: "static"})
 			case 5:
-				return c.certificates()
-			case 6:
 				return c.global()
-			case 7:
+			case 6:
 				if e := m.check(); e != nil {
 					return e
 				}
@@ -166,13 +164,13 @@ func systemRun(v *ui.UI, m manager) error {
 					return e
 				}
 				return reload()
-			case 8:
+			case 7:
 				return c.logs()
-			case 9:
+			case 8:
 				return c.backups("")
-			case 10:
+			case 9:
 				return c.configure(file{}, site{Kind: "tcp"})
-			case 11:
+			case 10:
 				return c.uninstallSystem()
 			}
 			return nil

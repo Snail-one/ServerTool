@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"snail_tool/internal/nginx/ssl"
 )
 
 func TestDeploymentPaths(t *testing.T) {
@@ -17,7 +19,7 @@ func TestDeploymentPaths(t *testing.T) {
 	if e != nil || d.Cert != shared+"/tls.crt" || d.Key != shared+"/privkey.pem" {
 		t.Fatal(d, e)
 	}
-	for _, bad := range []string{"relative.pem", shared + "/../x", d.Cert, d.Cert + "/key", m.main, m.dir("acme") + "/account.conf", shared + "/bad;file"} {
+	for _, bad := range []string{"relative.pem", shared + "/../x", d.Cert, d.Cert + "/key", m.main, ssl.AcmeHome + "/account.conf", shared + "/bad;file"} {
 		if m.validatePaths(deployment{d.Cert, bad}) == nil {
 			t.Errorf("accepted %q", bad)
 		}

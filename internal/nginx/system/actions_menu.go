@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"snail_tool/internal/nginx/common"
+	"snail_tool/internal/nginx/ssl"
 	"snail_tool/internal/storage"
 	"snail_tool/internal/ui"
 )
@@ -32,7 +33,7 @@ func (c console) actionMenu(sites []file) error {
 			names = append(names, s.Name)
 		}
 	}
-	records, err := filepath.Glob(filepath.Join(c.dir("certs"), "*", "deployment.json"))
+	records, err := filepath.Glob(filepath.Join(ssl.Root, "*", "deployment.json"))
 	if err != nil {
 		return err
 	}

@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"snail_tool/internal/nginx/common"
+	"snail_tool/internal/nginx/ssl"
 	"snail_tool/internal/storage"
 )
 
@@ -47,7 +48,7 @@ func (m manager) validatePaths(d deployment) error {
 		if !pathOK(p) || filepath.Dir(p) == "/" || p == m.main || p == m.cronPath || filepath.Base(p) == "deployment.json" || filepath.Base(p) == "after-install.sh" {
 			return fmt.Errorf("请使用规范的绝对文件路径：%q", p)
 		}
-		for _, dir := range []string{m.dir("acme"), m.dir("http"), m.dir("stream")} {
+		for _, dir := range []string{ssl.AcmeHome, m.dir("http"), m.dir("stream")} {
 			if strings.HasPrefix(p, dir+"/") {
 				return fmt.Errorf("不能写入配置或 acme.sh 工作目录：%s", p)
 			}

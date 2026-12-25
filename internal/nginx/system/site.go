@@ -10,10 +10,11 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"snail_tool/internal/nginx/ssl"
 )
 
 const marker = "# ServerTool nginx v1 "
-const challengeRoot = "/var/lib/nginx/snail-acme"
 
 type site struct {
 	Name, Kind, Target, Cert, Key         string
@@ -52,7 +53,7 @@ func (s site) render() (string, error) {
 	if s.Cache > 0 {
 		fmt.Fprintf(&pre, "proxy_cache_path /var/cache/%s keys_zone=%s:10m max_size=512m inactive=1h;\n", id, id)
 	}
-	http := fmt.Sprintf("    listen %d;\n    server_name %s;\n    location ^~ /.well-known/acme-challenge/ { root %s; auth_basic off; allow all; }\n", s.Port, s.Name, challengeRoot)
+	http := fmt.Sprintf("    listen %d;\n    server_name %s;\n    location ^~ /.well-known/acme-challenge/ { root %s; auth_basic off; allow all; }\n", s.Port, s.Name, ssl.AcmeWebroot)
 	fmt.Fprintln(&b, "server {")
 	fmt.Fprint(&b, http)
 	if s.Cert != "" {

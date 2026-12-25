@@ -1,0 +1,257 @@
+package nginx
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+
+	"snail_tool/internal/nginx/common"
+	nginxcontainer "snail_tool/internal/nginx/container"
+	"snail_tool/internal/nginx/ssl"
+	nginxsystem "snail_tool/internal/nginx/system"
+	"snail_tool/internal/ui"
+)
+
+func sslManagement(v *ui.UI) error {
+	for !v.InputEnded() {
+		ui.StartPage("Nginx", "SSL 证书管理")
+		certs, err := ssl.List()
+		if err != nil {
+			return err
+		}
+		if len(certs) == 0 {
+			fmt.Println("  暂无证书")
+		} else {
+			for _, cert := range certs {
+				source := "acme.sh"
+				if cert.Source == "imported" {
+					source = "导入"
+				}
+				fmt.Printf("  %s  %s  %s\n", cert.Domain, source, common.Expiry(cert.Cert))
+			}
+		}
+		enabled, _, err := ssl.RenewalStatus()
+		if err != nil {
+			return err
+		}
+		renewal := "未启用"
+		if enabled {
+			renewal = "已启用"
+		}
+		fmt.Printf("  自动续签：%s\n\n", renewal)
+		ui.MenuOption("1", "申请 acme.sh 证书")
+		ui.MenuOption("2", "导入已有证书")
+		ui.MenuOption("3", "应用到系统 Nginx 站点")
+		ui.MenuOption("4", "应用到容器 Nginx 站点")
+		ui.MenuOption("5", "删除证书")
+		if enabled {
+			ui.MenuOption("6", "关闭自动续签")
+		} else {
+			ui.MenuOption("6", "启用自动续签")
+		}
+		ui.MenuOption("7", "证书续签后动作")
+		ui.MenuExit("0/q", "返回")
+		choice, err := common.Choose(v, 7)
+		if err != nil {
+			return err
+		}
+		switch choice {
+		case 0:
+			ui.RunAction(v, "申请证书失败", func() error { return issueCertificate(v) })
+		case 1:
+			ui.RunAction(v, "导入证书失败", func() error { return importCertificate(v) })
+		case 2:
+			ui.RunAction(v, "应用证书到系统 Nginx 失败", func() error { return applyCertificate(v, false) })
+		case 3:
+			ui.RunAction(v, "应用证书到容器 Nginx 失败", func() error { return applyCertificate(v, true) })
+		case 4:
+			ui.RunAction(v, "删除证书失败", func() error { return deleteCertificate(v) })
+		case 5:
+			ui.RunAction(v, "切换自动续签失败", func() error { return toggleRenewal(v) })
+		case 6:
+			ui.RunAction(v, "证书动作配置失败", func() error { return nginxsystem.CertificateActions(v) })
+		}
+	}
+	return ui.ErrReturnToMenu
+}
+
+func issueCertificate(v *ui.UI) error {
+	ui.StartPage("Nginx", "SSL 证书管理", "申请 acme.sh 证书")
+	methods := []string{"HTTP 验证（公网 80 端口）", "Cloudflare DNS 验证（支持泛域名）"}
+	method, err := common.Pick(v, methods)
+	if err != nil {
+		return err
+	}
+	if _, err := ssl.AcmeBinary(); err != nil {
+		return err
+	}
+	ui.StartPage("Nginx", "SSL 证书管理", "申请 acme.sh 证书")
+	f := common.Form{V: v}
+	domainName := strings.ToLower(strings.TrimSpace(f.Ask("域名（泛域名保留 *.）", "")))
+	if f.Err != nil {
+		return f.Err
+	}
+	if !common.Domain(strings.TrimPrefix(domainName, "*.")) {
+		return fmt.Errorf("域名无效")
+	}
+	zone, token := "", ""
+	if method == 1 {
+		zone = f.Ask("Cloudflare Zone ID", "")
+		if f.Err != nil {
+			return f.Err
+		}
+		if !regexp.MustCompile(`^[a-fA-F0-9]{32}$`).MatchString(zone) {
+			return fmt.Errorf("Zone ID 应为 32 位十六进制字符")
+		}
+		token, err = v.AskSecret("Cloudflare API Token（acme.sh 将保存用于续签）：")
+		if err != nil {
+			return err
+		}
+		if ui.IsReturnChoice(token) {
+			return ui.ErrReturnToMenu
+		}
+		if !regexp.MustCompile(`^[A-Za-z0-9_-]+$`).MatchString(token) {
+			return fmt.Errorf("Token 格式无效")
+		}
+	}
+	email := f.Ask("Let's Encrypt 账户邮箱", "")
+	if f.Err != nil {
+		return f.Err
+	}
+	if !regexp.MustCompile(`^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$`).MatchString(email) {
+		return fmt.Errorf("邮箱无效")
+	}
+	if err := common.Confirm(v, "同意 Let's Encrypt 服务条款并为 "+domainName+" 签发证书？"); err != nil {
+		return err
+	}
+	verify := "http"
+	if method == 1 {
+		verify = "dns"
+	}
+	if err := ssl.Issue(domainName, verify, zone, token, email); err != nil {
+		return err
+	}
+	ui.PrintSuccessCard("证书申请完成",
+		ui.CardField{Label: "域名", Value: domainName},
+		ui.CardField{Label: "证书", Value: ssl.CertPath(domainName)},
+		ui.CardField{Label: "私钥", Value: ssl.KeyPath(domainName)},
+	)
+	return nil
+}
+
+func importCertificate(v *ui.UI) error {
+	ui.StartPage("Nginx", "SSL 证书管理", "导入已有证书")
+	f := common.Form{V: v}
+	domainName := strings.ToLower(strings.TrimSpace(f.Ask("域名（泛域名保留 *.）", "")))
+	if f.Err != nil {
+		return f.Err
+	}
+	if !common.Domain(strings.TrimPrefix(domainName, "*.")) {
+		return fmt.Errorf("域名无效")
+	}
+	certSource := strings.TrimSpace(f.Ask("证书链文件路径（宿主机绝对路径）", ""))
+	keySource := strings.TrimSpace(f.Ask("私钥文件路径（宿主机绝对路径）", ""))
+	if f.Err != nil {
+		return f.Err
+	}
+	if certSource == "" || keySource == "" {
+		return fmt.Errorf("请填写证书链和私钥路径")
+	}
+	if err := common.Confirm(v, "将以上证书导入统一证书库 "+ssl.Dir(domainName)+"？"); err != nil {
+		return err
+	}
+	cert, err := ssl.Import(domainName, certSource, keySource)
+	if err != nil {
+		return err
+	}
+	ui.PrintSuccessCard("证书导入完成",
+		ui.CardField{Label: "域名", Value: cert.Domain},
+		ui.CardField{Label: "证书", Value: cert.Cert},
+		ui.CardField{Label: "私钥", Value: cert.Key},
+	)
+	return nil
+}
+
+func pickCertificate(v *ui.UI, prompt string) (ssl.Certificate, error) {
+	certs, err := ssl.List()
+	if err != nil {
+		return ssl.Certificate{}, err
+	}
+	if len(certs) == 0 {
+		return ssl.Certificate{}, fmt.Errorf("统一证书库暂无证书，请先申请或导入")
+	}
+	labels := make([]string, len(certs))
+	for i, cert := range certs {
+		labels[i] = cert.Domain + "  " + common.Expiry(cert.Cert)
+	}
+	index, err := common.Pick(v, labels)
+	if err != nil {
+		return ssl.Certificate{}, err
+	}
+	return certs[index], nil
+}
+
+func applyCertificate(v *ui.UI, toContainer bool) error {
+	ui.StartPage("Nginx", "SSL 证书管理", "应用证书")
+	cert, err := pickCertificate(v, "选择证书")
+	if err != nil {
+		return err
+	}
+	if toContainer {
+		return nginxcontainer.ApplyCertificate(v, cert.Domain)
+	}
+	return nginxsystem.ApplyCertificate(v, cert.Domain)
+}
+
+func deleteCertificate(v *ui.UI) error {
+	ui.StartPage("Nginx", "SSL 证书管理", "删除证书")
+	cert, err := pickCertificate(v, "选择证书")
+	if err != nil {
+		return err
+	}
+	systemRefs, err := nginxsystem.CertificateReferences(cert.Domain)
+	if err != nil {
+		return err
+	}
+	containerRefs, err := nginxcontainer.CertificateReferences(cert.Domain)
+	if err != nil {
+		return err
+	}
+	refs := append(systemRefs, containerRefs...)
+	if len(refs) > 0 {
+		return fmt.Errorf("证书仍被以下配置引用：%s", strings.Join(refs, "、"))
+	}
+	if err := common.Confirm(v, "从统一证书库删除 "+cert.Domain+" 的证书和私钥？"); err != nil {
+		return err
+	}
+	if err := ssl.Delete(cert.Domain); err != nil {
+		return err
+	}
+	fmt.Println("证书已删除：" + cert.Domain)
+	return nil
+}
+
+func toggleRenewal(v *ui.UI) error {
+	enabled, _, err := ssl.RenewalStatus()
+	if err != nil {
+		return err
+	}
+	if enabled {
+		if err := common.Confirm(v, "关闭每日自动续签？"); err != nil {
+			return err
+		}
+		if err := ssl.DisableRenewal(); err != nil {
+			return err
+		}
+		fmt.Println("自动续签已关闭")
+		return nil
+	}
+	if err := common.Confirm(v, "写入每日续签任务 "+ssl.CronPath+"？"); err != nil {
+		return err
+	}
+	if err := ssl.EnableRenewal(); err != nil {
+		return err
+	}
+	fmt.Println("已配置自动续签，每天 03:23 检查证书")
+	return nil
+}

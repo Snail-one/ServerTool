@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"snail_tool/internal/nginx/ssl"
 	"snail_tool/internal/storage"
 	platform "snail_tool/internal/system"
 )
@@ -28,7 +29,7 @@ func output(cmd string, args ...string) (string, error) {
 }
 func active() bool { _, err := output("systemctl", "is-active", "--quiet", "nginx"); return err == nil }
 func detect() (manager, error) {
-	m := manager{cronPath: "/etc/cron.d/snail-nginx-acme", main: "/etc/nginx/nginx.conf", store: storage.BackupStore{Root: storage.DataDir, Module: "nginx"}}
+	m := manager{cronPath: ssl.CronPath, main: "/etc/nginx/nginx.conf", store: storage.BackupStore{Root: storage.DataDir, Module: "nginx"}}
 	if platform.CommandExists("nginx") {
 		v, err := output("nginx", "-V")
 		if err != nil {

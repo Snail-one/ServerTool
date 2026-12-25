@@ -5,6 +5,7 @@ import (
 
 	"snail_tool/internal/nginx/common"
 	nginxcontainer "snail_tool/internal/nginx/container"
+	"snail_tool/internal/nginx/ssl"
 	nginxsystem "snail_tool/internal/nginx/system"
 	platform "snail_tool/internal/system"
 	"snail_tool/internal/ui"
@@ -58,13 +59,15 @@ func Run(v *ui.UI) error {
 		containerField, containerBadge, hasContainers := nginxcontainer.Summary()
 		ui.PrintInfoCard("Nginx Status", systemField, containerField)
 		fmt.Println()
+		certs, _ := ssl.List()
 		ui.MenuSection("Management")
 		ui.MenuOptionStatus("1", "System Nginx", systemBadge)
 		ui.MenuOptionStatus("2", "Container Nginx", containerBadge)
-		total := 2
+		ui.MenuOptionStatus("3", "SSL 证书管理", ui.SoftwareBadge(fmt.Sprintf("%d 张", len(certs)), len(certs) > 0))
+		total := 3
 		if installed || hasContainers || nginxcontainer.AnyUninstallable() {
-			total = 3
-			ui.MenuOption("3", "卸载 Nginx")
+			total = 4
+			ui.MenuOption("4", "卸载 Nginx")
 		}
 		ui.MenuExit("0/q", "返回")
 		choice, err := common.Choose(v, total)
@@ -81,6 +84,10 @@ func Run(v *ui.UI) error {
 				return nginxcontainer.Run(v)
 			})
 		case 2:
+			ui.RunAction(v, "SSL 证书管理失败", func() error {
+				return sslManagement(v)
+			})
+		case 3:
 			ui.RunAction(v, "卸载 Nginx 失败", func() error {
 				return uninstallFromManagement(v)
 			})

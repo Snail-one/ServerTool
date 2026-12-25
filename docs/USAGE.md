@@ -382,7 +382,7 @@ Docker 配置目录页在菜单上方以信息卡汇总服务代理、构建与�
 
 ## Nginx 管理
 
-从主菜单按 `7` 进入后，顶部 `Nginx Status` 信息面板显示 `System Nginx` 和 `Container Nginx` 的状态，下方在 `Management` 中选择 `1 System Nginx` 或 `2 Container Nginx` 两种管理方式；检测到已安装的 System Nginx 或运行中 / 已停止的 Container Nginx 时额外显示 `3 卸载 Nginx`，进入二级菜单分别选择 `1 System Nginx` 或 `2 Container Nginx` 卸载，停止的容器也会列出。System Nginx 页面另有 `12 卸载 System Nginx`，Container Nginx 页面另有 `9 卸载容器`，卸载容器时可选择是否同时删除 `/var/lib/snailtool/nginx/` 数据目录。主菜单徽标优先显示系统 Nginx 运行中，其次显示容器运行中、已安装或未安装。System Nginx 页面显示运行状态、版本、开机自启、配置检查、主配置路径及托管文件启用数量；未安装时仅提供安装，已安装时第 1 项显示“更新”，菜单按“安装与服务”“站点与证书”“配置与维护”“网络转发”分类。安装入口使用系统软件源，Nginx、stream 模块、acme.sh 和 cron 可以分别安装，软件包名称和可用性取决于发行版。Container Nginx 自动检测 Docker / Podman 中运行中的 Nginx 容器，存在多个时选择要管理的容器；未检测到时可直接安装 Nginx 容器，选择运行时、容器名称、镜像，以及是否使用宿主网络模式（host network）；桥接模式可分别设置宿主机 HTTP 端口和 HTTPS 端口，宿主网络模式不写端口映射并直接监听宿主机端口。确认后写入 Compose 配置、拉取镜像并启动容器。容器数据统一放在 `/var/lib/snailtool/nginx/` 下，包含 `docker-compose.yml`、`conf.d/`、`html/` 和 `certs/`，其中三个目录分别挂载到容器内 `/etc/nginx/conf.d`、`/usr/share/nginx/html` 和 `/etc/nginx/certs`，首次创建会写入默认站点配置与首页文件。安装时通过 Docker Compose 或 Podman Compose 执行 `pull` 和 `up -d` 启动容器。容器内 Nginx 的配置、网站文件和证书目录与系统安装 Nginx 的 `/etc/nginx/nginx.conf`、`/etc/nginx/snailtool/` 配置和证书目录完全独立，互不读写。页面显示运行时、容器、镜像、端口映射和挂载路径，提供查看完整配置、测试配置、测试并重载、SSL 证书管理、查看日志、查看挂载路径、重启容器和切换容器。SSL 证书管理可将已有证书导入 `certs/` 并在 `conf.d/` 生成 HTTPS 站点配置，支持静态首页或反向代理目标，删除配置和证书后自动测试并重载容器内 Nginx。
+从主菜单按 `7` 进入后，顶部 `Nginx Status` 信息面板显示 `System Nginx` 和 `Container Nginx` 的状态，下方 `Management` 包含 `1 System Nginx`、`2 Container Nginx`、`3 SSL 证书管理`，检测到已安装的 System Nginx 或运行中 / 已停止的 Container Nginx 时额外显示 `4 卸载 Nginx`，进入二级菜单分别选择 `1 System Nginx` 或 `2 Container Nginx` 卸载，停止的容器也会列出。System Nginx 页面另有 `11 卸载 System Nginx`，Container Nginx 页面另有 `9 卸载容器`，卸载容器时可选择是否同时删除 `/var/lib/snailtool/nginx/` 数据目录。主菜单徽标优先显示系统 Nginx 运行中，其次显示容器运行中、已安装或未安装。System Nginx 页面显示运行状态、版本、开机自启、配置检查、主配置路径及托管文件启用数量；未安装时仅提供安装，已安装时第 1 项显示“更新”，菜单按“安装与服务”“站点管理”“配置与维护”“网络转发”“卸载”分类，不再包含独立 SSL 菜单。安装入口使用系统软件源，Nginx、stream 模块、acme.sh 和 cron 可以分别安装，软件包名称和可用性取决于发行版。Container Nginx 自动检测 Docker / Podman 中运行中的 Nginx 容器，存在多个时选择要管理的容器；未检测到时可直接安装 Nginx 容器，选择运行时、容器名称、镜像，以及是否使用宿主网络模式（host network）；桥接模式可分别设置宿主机 HTTP 端口和 HTTPS 端口，宿主网络模式不写端口映射并直接监听宿主机端口。确认后写入 Compose 配置、拉取镜像并启动容器。容器数据统一放在 `/var/lib/snailtool/nginx/` 下，包含 `docker-compose.yml`、`conf.d/` 和 `html/`，分别挂载到容器内 `/etc/nginx/conf.d` 和 `/usr/share/nginx/html`；统一证书目录 `/var/lib/snailtool/certs` 挂载到容器内 `/etc/nginx/certs`，统一验证目录 `/var/lib/snailtool/acme-webroot` 挂载到 `/var/lib/nginx/snail-acme`。首次创建会写入默认站点配置与首页文件。安装时通过 Docker Compose 或 Podman Compose 执行 `pull` 和 `up -d` 启动容器。页面显示运行时、容器、镜像、端口映射和挂载路径，提供查看完整配置、测试配置、测试并重载、配置 HTTPS 站点、查看日志、查看挂载路径、重启容器和切换容器。`配置 HTTPS 站点` 从统一证书库选择已有域名证书并在 `conf.d/` 生成配置，支持静态首页或反向代理目标，删除配置后保留统一证书库中的证书。
 
 ### 创建站点
 
@@ -395,32 +395,29 @@ Docker 配置目录页在菜单上方以信息卡汇总服务代理、构建与�
 
 反向代理支持用 `3000|3001` 设置 HTTP 轮询负载均衡。高级参数支持 `/api/=8080,/img/=9000` 多路径转发，保留原始 URI。HTTPS 上游通过系统 CA 验证证书。还可设置请求头、超时、缓冲、请求体上限、每秒请求数、IP 或 CIDR 白名单以及已有 htpasswd 文件。仅为公开响应开启缓存，启用时需打开缓冲并关闭 WebSocket 和 Basic Auth。自定义请求头会以明文写入配置和备份，请勿填写密钥。
 
-`11 TCP / UDP 转发` 需要已加载的 stream 模块。设置规则名称、协议、监听端口和目标，例如 `127.0.0.1:5432`。默认监听所有 IPv4 接口，请先确认防火墙范围。已有自定义 stream 块时请通过原文编辑管理。
+`10 TCP / UDP 转发` 需要已加载的 stream 模块。设置规则名称、协议、监听端口和目标，例如 `127.0.0.1:5432`。默认监听所有 IPv4 接口，请先确认防火墙范围。已有自定义 stream 块时请通过原文编辑管理。
 
 ### 证书、日志和容器
 
-- 进入 `6 SSL 证书管理` 查看托管站点证书剩余天数、引用已有证书链和私钥，或使用 acme.sh 向 Let's Encrypt 申请 ECC 证书。程序先在 PATH 查找 `acme.sh`，再查找 `/root/.acme.sh/acme.sh`。签发与部署分别确认，签发后也可选择“仅部署”。
-- HTTP 验证要求域名指向此服务器，站点在公网 80 端口可访问。验证目录为 `/var/lib/nginx/snail-acme`。
-- Cloudflare DNS 验证使用内置的 `dns_cf`，输入对应域名的 Zone ID 和具有该区域 DNS 编辑权限的 API Token。Token 通过隐藏输入传入子进程环境，acme.sh 会保留凭据用于续签。泛域名如 `*.example.org` 会同时申请根域名。
-- acme.sh 工作目录为主配置同目录下的 `snailtool/acme/`，与其他 acme.sh 实例隔离。账户、证书和 DNS 凭据保存在此目录。首次部署默认使用 `snailtool/certs/域名/fullchain.pem` 和 `privkey.pem`。可分别输入两个绝对文件路径，例如 `/srv/proxy/tls/tls.crt` 和 `/srv/proxy/tls/tls.key`。修改证书链目录时，原来同目录的私钥默认跟随移动。缺少的目录会以 `0700` 创建，已有目录权限不变。请使用管理员控制的目录，避免软链接、硬链接和公开可读的私钥。
-- 更换路径时选择“为站点申请 / 部署证书 → 仅部署已签发的 acme.sh ECC 证书”，无需重新签发。回车沿用上次部署位置。acme.sh 通过 `--install-cert` 记录最新的两个路径，续签只更新这一组文件。更换后旧文件保留，取消后续站点配置保存也不会撤销证书部署。请确认 Nginx 引用新路径，其他服务需同步调整挂载，可通过证书动作配置重载。
-- 首次成功签发证书后自动写入 `/etc/cron.d/snail-nginx-acme`，每天本地时间 03:23 运行 `acme.sh --cron` 检查到期证书。请确保 cron 服务已运行并支持 `/etc/cron.d`。续签部署后按该证书的动作列表执行，默认检查配置并重载运行中的 nginx.service。可在证书菜单检查、关闭或重新启用定时任务。手动关闭后保留仅含注释的任务文件，再次申请证书也保持关闭。签发失败、跳过重复签发或仅部署已有证书时不会创建任务。断开托管站点不会删除续签任务。
-- 移出续签列表使用 `--remove`，保留 acme.sh 内部文件，不吊销证书。可再确认删除部署的证书和私钥，删除前需确认其他服务和容器未引用。
-- 站点访问日志在 `/var/log/nginx/snail-域名.log`。菜单 `9` 显示日志文件或 systemd 日志最近 100 行。自定义安装需确保日志目录可用。
-- 进入 `Container Nginx` 管理方式查看运行中容器的配置、挂载和日志，执行测试、测试后重载、重启容器或管理独立 SSL 证书。系统 Nginx 的站点表单管理宿主机文件，不会改写容器内部文件；容器 HTTPS 配置位于 `/var/lib/snailtool/nginx/conf.d/`，证书位于 `/var/lib/snailtool/nginx/certs/`。
+- 顶层 `Nginx → SSL 证书管理` 统一管理所有证书，证书保存在 `/var/lib/snailtool/certs/<域名>/fullchain.pem` 和 `privkey.pem`，系统 Nginx 和容器 Nginx 共用同一份证书；acme.sh 工作目录为 `/var/lib/snailtool/acme/`，验证目录为 `/var/lib/snailtool/acme-webroot`，容器通过 Compose 挂载统一证书和验证目录。进入菜单可查看剩余天数与来源，执行以下操作：申请 acme.sh 证书、导入已有证书、应用到系统 Nginx 站点、应用到容器 Nginx 站点、删除证书、启用或关闭自动续签、配置证书续签后动作。程序先在 PATH 查找 `acme.sh`，再查找 `/root/.acme.sh/acme.sh`。
+- HTTP 验证要求域名指向此服务器且 80 端口可访问；Cloudflare DNS 验证使用 `dns_cf`，输入对应域名的 Zone ID 和具有该区域 DNS 编辑权限的 API Token，Token 通过隐藏输入传入子进程环境并由 acme.sh 保存用于续签。泛域名如 `*.example.org` 会同时申请根域名。
+- 导入证书时校验证书与私钥匹配及域名一致后写入统一证书目录。应用到系统站点会更新站点配置中的证书路径、HTTPS 端口和强制跳转；应用到容器站点会生成或更新 `conf.d/` 下的 HTTPS 配置，并执行容器内 `nginx -t` 与重载。删除证书前会检查系统与容器配置引用，仍被引用时拒绝删除。
+- 首次成功签发证书后自动写入 `/etc/cron.d/snailtool-nginx-acme`，每天本地时间 03:23 运行 `acme.sh --cron` 检查到期证书；可在 SSL 证书管理菜单启用或关闭自动续签。续签后按该证书的动作列表执行，默认重载运行中的系统 Nginx 和检测到的容器内 Nginx。
+- 站点访问日志在 `/var/log/nginx/snail-域名.log`。System Nginx 菜单 `8` 显示日志文件或 systemd 日志最近 100 行。自定义安装需确保日志目录可用。
+- 进入 `Container Nginx` 管理方式查看运行中容器的配置、挂载和日志，执行测试、测试后重载、重启容器或配置 HTTPS 站点。系统 Nginx 的站点表单管理宿主机文件，不会改写容器内部文件；容器 HTTPS 配置位于 `/var/lib/snailtool/nginx/conf.d/`，证书引用统一证书库 `/var/lib/snailtool/certs/`。
 
 ### 证书部署和续签后的动作
 
-进入“7 Nginx → 6 SSL 证书管理 → 9 证书部署 / 续签后执行动作”。选择申请证书时的主域名。多个应用共用同一张泛域名证书时，选择对应的 `*.example.org`，将所有应用的动作加入同一列表。
+进入“7 Nginx → 3 SSL 证书管理 → 7 证书续签后动作”。选择申请证书时的主域名。多个应用共用同一张泛域名证书时，选择对应的 `*.example.org`，将所有应用的动作加入同一列表。
 
 - 按 `a` 增加动作。可选宿主机 Nginx、重启 Docker / Podman 容器、检查并重载容器内 Nginx、重载或重启 systemd 服务、执行脚本或单行 shell 命令。容器及服务列表显示当前运行的项目，输入 `1,3` 可多选。容器按名称保存，使用 root 可见的运行时。
 - 按 `d` 可批量删除。清空后保存即关闭该证书的全部动作，自动续签仍然有效。
 - 按 `t` 并确认会立刻以 root 执行当前列表，包括尚未保存的动作。重启可能中断服务。容器内 Nginx 会先执行 `nginx -t`，通过后才执行 `nginx -s reload`。
 - 按 `s` 保存，按 `0/q` 放弃修改。保存不会执行动作。已部署但还未绑定动作文件的证书，首次保存会通过 acme.sh 将证书重新写入已记录的路径以绑定回调。
 - 每次部署或续签更新文件后按添加顺序执行，单项命令失败时继续后续项，并返回失败状态。动作失败不会撤销已经更新的证书。排除故障后可用 `t` 重试。
-- 动作保存在主配置同目录下的 `snailtool/certs/域名/after-install.sh`，由 acme.sh 通过 `--reloadcmd` 调用。重新部署或更改证书路径会保留动作。请在菜单中修改动作。自定义命令由 `/bin/sh` 以根目录为工作目录执行，命令内容以明文保存，请勿包含密钥。脚本应使用管理员控制的绝对路径并具有执行权限。
+- 动作保存在统一证书目录 `/var/lib/snailtool/certs/域名/after-install.sh`，由 acme.sh 通过 `--reloadcmd` 调用。重新部署或更改证书路径会保留动作。请在菜单中修改动作。自定义命令由 `/bin/sh` 以根目录为工作目录执行，命令内容以明文保存，请勿包含密钥。脚本应使用管理员控制的绝对路径并具有执行权限。
 
-例如，宿主机和名为 `edge` 的 Docker 容器共用一张证书时，保留默认宿主机动作，按 `a` 选择“重载 Docker 容器内 Nginx”，选中 `edge` 后按 `s` 保存。容器需要已挂载相应证书目录，且 Nginx 配置指向挂载的证书文件。
+例如，宿主机和名为 `edge` 的 Docker 容器共用一张证书时，保留默认宿主机动作，按 `a` 选择“重载 Docker 容器内 Nginx”，选中 `edge` 后按 `s` 保存。容器使用统一证书挂载目录 `/etc/nginx/certs`，其 Nginx 配置指向 `/etc/nginx/certs/域名/fullchain.pem` 和 `privkey.pem`。
 
 ### 配置、备份和清理
 
