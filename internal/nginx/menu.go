@@ -63,10 +63,14 @@ func Run(v *ui.UI) error {
 		ui.MenuSection("Management")
 		ui.MenuOptionStatus("1", "System Nginx", systemBadge)
 		ui.MenuOptionStatus("2", "Container Nginx", containerBadge)
+		fmt.Println()
+		ui.MenuSection("证书管理")
 		ui.MenuOptionStatus("3", "SSL 证书管理", ui.SoftwareBadge(fmt.Sprintf("%d 张", len(certs)), len(certs) > 0))
 		total := 3
 		if installed || hasContainers || nginxcontainer.AnyUninstallable() {
 			total = 4
+			fmt.Println()
+			ui.MenuSection("维护")
 			ui.MenuOption("4", "卸载 Nginx")
 		}
 		ui.MenuExit("0/q", "返回")
