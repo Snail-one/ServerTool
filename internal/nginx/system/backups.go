@@ -105,44 +105,111 @@ func (m manager) backupRows(filter string) ([]backupRow, error) {
 			}
 			continue
 		}
-		row.count = len(saved)
 		snapshot := saved[0].Before.Path == m.main
-		matched := filter == ""
 		for _, item := range saved {
 			if item.Before.Path != item.After.Path || item.Before.Text != item.After.Text || item.Before.Exists != item.After.Exists {
 				snapshot = false
 			}
-			if strings.TrimSuffix(item.Before.Path, ".off") == strings.TrimSuffix(filter, ".off") {
-				matched = true
-			}
 		}
-		if !matched {
+		// Filtered views restore one file/object only. Count only the files
+		// relevant to the selected backup object instead of the whole batch.
+		if filter != "" {
+			matched := 0
+			var first file
+			for _, item := range saved {
+				if strings.TrimSuffix(item.Before.Path, ".off") == strings.TrimSuffix(filter, ".off") {
+					matched++
+					if matched == 1 {
+						first = item.Before
+						if !first.Exists {
+							first = item.After
+						}
+					}
+				}
+			}
+			if matched == 0 {
+				continue
+			}
+			row.count = matched
+			if snapshot {
+				row.kind, row.name = "快照", "主配置与全部托管文件"
+			} else {
+				row.kind, row.name = m.backupObject(first)
+			}
+			rows = append(rows, row)
 			continue
 		}
 		if snapshot {
+			row.count = len(saved)
 			row.kind, row.name = "快照", "主配置与全部托管文件"
 			rows = append(rows, row)
 			continue
 		}
-		seen := make(map[[2]string]bool)
+		counts := make(map[[2]string]int)
+		var order [][2]string
 		for _, item := range saved {
 			f := item.Before
 			if !f.Exists {
 				f = item.After
 			}
-			if filter != "" && strings.TrimSuffix(f.Path, ".off") != strings.TrimSuffix(filter, ".off") {
-				continue
+			kind, name := m.backupObject(f)
+			key := [2]string{kind, name}
+			if _, ok := counts[key]; !ok {
+				order = append(order, key)
 			}
-			row.kind, row.name = m.backupObject(f)
-			key := [2]string{row.kind, row.name}
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
-			rows = append(rows, row)
+			counts[key]++
+		}
+		for _, key := range order {
+			r := row
+			r.kind, r.name = key[0], key[1]
+			r.count = counts[key]
+			rows = append(rows, r)
 		}
 	}
 	return rows, nil
+}
+
+func (m manager) backupObjectOfChange(item change) (string, string) {
+	f := item.Before
+	if !f.Exists {
+		f = item.After
+	}
+	return m.backupObject(f)
+}
+
+// scopeBatch returns only the files that belong to the selected backup object
+// (or single-file filter). Full snapshots restore all files; a version shown
+// under a specific object must never silently revert unrelated files.
+func (m manager) scopeBatch(saved []change, filter string, group backupGroup) ([]change, error) {
+	if filter != "" {
+		var scoped []change
+		for _, item := range saved {
+			if strings.TrimSuffix(item.Before.Path, ".off") == strings.TrimSuffix(filter, ".off") {
+				scoped = append(scoped, item)
+			}
+		}
+		if len(scoped) == 0 {
+			return nil, fmt.Errorf("备份中不包含该配置文件")
+		}
+		return scoped, nil
+	}
+	if group.kind == "" || group.kind == "快照" {
+		return saved, nil
+	}
+	if group.kind == "异常" {
+		return nil, fmt.Errorf("备份内容异常，无法恢复")
+	}
+	var scoped []change
+	for _, item := range saved {
+		kind, name := m.backupObjectOfChange(item)
+		if kind == group.kind && name == group.name {
+			scoped = append(scoped, item)
+		}
+	}
+	if len(scoped) == 0 {
+		return nil, fmt.Errorf("备份中不包含对象 %s", group.name)
+	}
+	return scoped, nil
 }
 
 // history() is newest first. Preserve that order at both navigation levels.
@@ -223,25 +290,40 @@ func printVersions(rows []backupRow, width int) {
 	}
 }
 
-func (c console) backupDetails(row backupRow) error {
+func (c console) backupDetails(row backupRow, filter string, group backupGroup) error {
 	c.page("备份详情")
-	ui.PrintInfoCard("备份详情", ui.CardField{Label: "备份时间", Value: row.date}, ui.CardField{Label: "备份文件", Value: row.path})
 	saved, err := loadBatch(row.path)
 	if err != nil {
 		return err
 	}
-	ui.MenuSection("备份包含的文件")
-	for _, item := range saved {
+	scoped, err := c.scopeBatch(saved, filter, group)
+	if err != nil {
+		return err
+	}
+	fields := []ui.CardField{
+		{Label: "备份时间", Value: row.date},
+		{Label: "备份文件", Value: row.path},
+		{Label: "恢复范围", Value: fmt.Sprintf("%d 个文件", len(scoped))},
+	}
+	if len(scoped) < len(saved) {
+		fields = append(fields, ui.CardField{Label: "同批次其他文件", Value: fmt.Sprintf("%d 个，不修改", len(saved)-len(scoped))})
+	}
+	ui.PrintInfoCard("备份详情", fields...)
+	ui.MenuSection("备份包含的文件（本次恢复范围）")
+	for _, item := range scoped {
 		note := ""
 		if !item.Before.Exists {
 			note = ui.WarningText("  恢复时移除")
 		}
 		fmt.Println("  " + item.Before.Path + note)
 	}
-	if len(saved) > 1 {
-		fmt.Println(ui.WarningText("此版本包含多个文件，确认后将整批恢复。"))
+	if len(saved) > len(scoped) {
+		fmt.Println(ui.MutedText(fmt.Sprintf("  同一备份批次共 %d 个文件，其余 %d 个文件不属于当前对象，恢复时不会修改。", len(saved), len(saved)-len(scoped))))
 	}
-	batch, err := c.restoreBatch(saved)
+	if len(scoped) > 1 {
+		fmt.Println(ui.WarningText("此版本涉及多个文件，确认后将一并恢复。"))
+	}
+	batch, err := c.restoreBatch(scoped)
 	if err != nil {
 		return err
 	}
@@ -271,7 +353,7 @@ func (c console) backupVersions(filter string, g backupGroup) error {
 		if err != nil {
 			return err
 		}
-		ui.RunAction(c.v, "备份恢复失败，已返回历史版本", func() error { return c.child(title).backupDetails(g.versions[i]) })
+		ui.RunAction(c.v, "备份恢复失败，已返回历史版本", func() error { return c.child(title).backupDetails(g.versions[i], filter, g) })
 		rows, err := c.backupRows(filter)
 		if err != nil {
 			return err

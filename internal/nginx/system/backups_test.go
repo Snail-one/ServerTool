@@ -75,6 +75,77 @@ func TestBackupListShortcutsAndDetails(t *testing.T) {
 	}
 }
 
+func TestBackupScopedRestoreOnlyAffectedObject(t *testing.T) {
+	m := fixture(t)
+	write := func(path, content string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fallbackPath := m.fallbackPath()
+	sitePath := filepath.Join(m.dir("http"), "dw.dantapi.top.conf")
+	write(fallbackPath, "old fallback\n")
+	write(sitePath, "old site\n")
+	fallback, err := read(fallbackPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site, err := read(sitePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	main, err := read(m.main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = m.backup([]change{fallback.set("new fallback\n"), site.set("new site\n"), main.set("new main\n")}); err != nil {
+		t.Fatal(err)
+	}
+	write(fallbackPath, "current fallback\n")
+	write(sitePath, "current site\n")
+	write(m.main, "current main\n")
+
+	rows, err := m.backupRows("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fallbackGroup backupGroup
+	for _, g := range groupBackups(rows) {
+		if g.kind == "默认兜底" {
+			fallbackGroup = g
+		}
+	}
+	if len(fallbackGroup.versions) != 1 || fallbackGroup.versions[0].count != 1 {
+		t.Fatalf("fallback group versions = %+v", fallbackGroup)
+	}
+	saved, err := loadBatch(fallbackGroup.versions[0].path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scoped, err := m.scopeBatch(saved, "", fallbackGroup)
+	if err != nil || len(scoped) != 1 || scoped[0].Before.Path != fallbackPath {
+		t.Fatalf("scoped = %+v, %v", scoped, err)
+	}
+
+	text := backupOutput(t, m, fallbackPath, "1\ny\n\nq\n")
+	if !strings.Contains(text, "同批次共 3 个文件") && !strings.Contains(text, "恢复时不会修改") {
+		t.Fatalf("missing scope notice:\n%s", text)
+	}
+	gotFallback, _ := read(fallbackPath)
+	gotSite, _ := read(sitePath)
+	gotMain, _ := read(m.main)
+	if gotFallback.Text != "old fallback\n" {
+		t.Fatalf("fallback not restored: %q", gotFallback.Text)
+	}
+	if gotSite.Text != "current site\n" || gotMain.Text != "current main\n" {
+		t.Fatalf("unrelated files changed: site=%q main=%q", gotSite.Text, gotMain.Text)
+	}
+}
+
 func TestBackupListFilteredRestore(t *testing.T) {
 	m := fixture(t)
 	f, err := read(m.main)
