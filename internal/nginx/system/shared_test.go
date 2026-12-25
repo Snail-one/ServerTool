@@ -24,10 +24,17 @@ func TestSharedMigrationAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := m.dir("http")
+	manualSite := s
+	manualSite.Name = "manual.example.org"
+	manualSite.Port = 8081
+	manual, err := manualSite.renderFor(common.Inline)
+	if err != nil {
+		t.Fatal(err)
+	}
 	original := map[string]string{
 		"first.conf":           legacy,
 		"disabled.conf.off":    legacy,
-		"manual.conf":          legacy + "# manually modified\n",
+		"manual.conf":          manual + "# manually modified\n",
 		common.UpgradeFilename: common.UpgradeMap,
 	}
 	for name, body := range original {
@@ -36,7 +43,7 @@ func TestSharedMigrationAndRestore(t *testing.T) {
 		}
 	}
 	batch, err := m.migrateProxies()
-	if err != nil || len(batch) != len(common.SharedFiles)+3 {
+	if err != nil || len(batch) != len(common.SharedFiles)+4 {
 		t.Fatal("migration", len(batch), err)
 	}
 	count := 0
@@ -53,13 +60,13 @@ func TestSharedMigrationAndRestore(t *testing.T) {
 			t.Fatal(err)
 		}
 		decoded, ok := decode(f.Text)
-		if !ok || decoded != s || !strings.Contains(f.Text, "include snailtool/common/proxy.conf;") || !strings.Contains(f.Text, "client_max_body_size 100m;") || !strings.Contains(f.Text, "proxy_read_timeout 60s;") {
+		if !ok || decoded.Name != s.Name || decoded.Target != s.Target || decoded.Port != s.Port || decoded.Size != s.Size || decoded.Timeout != s.Timeout || !decoded.Local.Size || !decoded.Local.Timeout || !strings.Contains(f.Text, "include snailtool/common/proxy.conf;") || !strings.Contains(f.Text, "client_max_body_size 100m;") || !strings.Contains(f.Text, "proxy_read_timeout 60s;") {
 			t.Fatalf("settings lost: %s", f.Text)
 		}
 	}
 	f, _ := read(filepath.Join(dir, "manual.conf"))
-	if f.Text != original["manual.conf"] {
-		t.Fatal("changed manual file")
+	if !strings.Contains(f.Text, "include snailtool/common/proxy.conf;") || !strings.Contains(f.Text, "# manually modified") {
+		t.Fatal("manual config not migrated while preserving comment", f.Text)
 	}
 	if next, err := m.migrateProxies(); err != nil || len(next) != 0 {
 		t.Fatal("repeat migration", err, next)

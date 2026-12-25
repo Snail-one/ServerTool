@@ -1,9 +1,9 @@
 package container
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -16,22 +16,20 @@ import (
 	"snail_tool/internal/ui"
 )
 
-const containerSiteMarker = "# ServerTool container nginx v1 "
-
 var (
 	containerCompose443         = regexp.MustCompile(`(?m)^\s*-\s*["']?[0-9]+:443["']?\s*$`)
 	containerComposeHostNetwork = regexp.MustCompile(`(?m)^\s*network_mode:\s*["']?host["']?\s*$`)
 )
 
 type containerSite struct {
-	Domain      string           `json:"domain"`
-	Target      string           `json:"target"`
-	CertDomain  string           `json:"cert_domain,omitempty"`
-	Local       common.Overrides `json:",omitzero"`
-	SizeMB      int              `json:",omitempty"`
-	Timeout     int              `json:",omitempty"`
-	Buffer      bool             `json:",omitempty"`
-	Independent bool             `json:"independent,omitempty"`
+	Domain      string
+	Target      string
+	CertDomain  string
+	Local       common.Overrides
+	SizeMB      int
+	Timeout     int
+	Buffer      bool
+	Independent bool
 }
 
 func (s containerSite) certificateName() string {
@@ -67,7 +65,6 @@ func (s containerSite) renderFor(layout common.Layout) (string, error) {
 	}
 	certPath := ssl.ContainerCertPath(certName)
 	keyPath := ssl.ContainerKeyPath(certName)
-	meta, _ := json.Marshal(s)
 	if s.Target != "" {
 		target, err := common.Normalize(s.Target)
 		if err != nil {
@@ -86,7 +83,6 @@ func (s containerSite) renderFor(layout common.Layout) (string, error) {
 			proxy.Buffer = s.Buffer
 		}
 		var b strings.Builder
-		fmt.Fprintln(&b, containerSiteMarker+string(meta))
 		if err := proxy.StartServer(&b); err != nil {
 			return "", err
 		}
@@ -102,8 +98,7 @@ func (s containerSite) renderFor(layout common.Layout) (string, error) {
     location / {
         try_files $uri $uri/ =404;
     }`
-	return fmt.Sprintf(`%s%s
-server {
+	return fmt.Sprintf(`server {
     listen 80;
     server_name %s;
 
@@ -125,27 +120,63 @@ server {
 
 %s
 }
-`, containerSiteMarker, meta, name, name, certPath, keyPath, body), nil
+`, name, name, certPath, keyPath, body), nil
 }
 
+// decodeContainerSite inspects a native container site file and converts it to
+// the form model. No metadata is stored in or required from the file.
 func decodeContainerSite(text string) (containerSite, bool) {
-	line, _, _ := strings.Cut(text, "\n")
-	if !strings.HasPrefix(line, containerSiteMarker) {
+	parsed, err := common.InspectSource(text, "site.conf", "http")
+	if err != nil || parsed == nil {
 		return containerSite{}, false
 	}
-	var s containerSite
-	if json.Unmarshal([]byte(strings.TrimPrefix(line, containerSiteMarker)), &s) != nil {
+	switch parsed.Kind {
+	case "proxy", "static", "spa", "index":
+	default:
 		return containerSite{}, false
 	}
-	out, err := s.render()
-	if err == nil && out != text && s.Target != "" {
-		layout := common.Inline
-		if common.UsesSplitFiles(text) {
-			layout = common.SplitLayout
+	s := containerSite{
+		Domain:      parsed.Name,
+		Target:      common.ShortTarget(parsed.Target),
+		Independent: parsed.Target != "" && parsed.Source == common.SourceIndependent,
+	}
+	certDomain := parsed.Cert
+	const certPrefix = "/etc/nginx/certs/"
+	if strings.HasPrefix(certDomain, certPrefix) {
+		rest := strings.TrimPrefix(certDomain, certPrefix)
+		if idx := strings.IndexByte(rest, '/'); idx > 0 {
+			base := strings.ReplaceAll(rest[:idx], "_wildcard.", "*.")
+			if base != s.Domain {
+				s.CertDomain = base
+			}
 		}
-		out, err = s.renderFor(layout)
 	}
-	return s, err == nil && out == text
+	if parsed.Overrides.SizeSet {
+		s.Local.Size = true
+		s.SizeMB = parsed.SizeMB
+	}
+	if parsed.Overrides.TimeoutSet {
+		s.Local.Timeout = true
+		s.Timeout = parsed.Timeout
+	}
+	if parsed.Overrides.BufferSet {
+		s.Local.Buffer = true
+		s.Buffer = parsed.Buffer
+	}
+	if s.Target != "" && s.Independent {
+		if !s.Local.Size {
+			s.SizeMB = 1024
+			s.Local.Size = true
+		}
+		if !s.Local.Timeout {
+			s.Timeout = 300
+			s.Local.Timeout = true
+		}
+		if !s.Local.Buffer {
+			s.Local.Buffer = true
+		}
+	}
+	return s, true
 }
 
 func ensureContainerCompose443() error {
@@ -263,7 +294,7 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 		}
 		text := string(data)
 		site, ok := decodeContainerSite(text)
-		if !ok || !strings.HasPrefix(filepath.Base(confPath), "snail-") {
+		if !ok {
 			c.page(filepath.Base(confPath))
 			ui.PrintInfoCard("原文配置", ui.CardField{Label: "配置文件", Value: confPath}, ui.CardField{Label: "配置来源", Value: "待核对", Detail: "无法识别为托管站点，请核对原文件。"})
 			return nil
@@ -350,39 +381,34 @@ func (c console) configureContainerHTTPS(container nginxContainer) error {
 }
 
 func (c console) toggleContainerSiteLayout(container nginxContainer, site containerSite, confPath string) error {
-	size, timeout, buffer := 1024, 300, false
-	if site.Local.Size {
-		size = site.SizeMB
-	}
-	if site.Local.Timeout {
-		timeout = site.Timeout
-	}
-	if site.Local.Buffer {
-		buffer = site.Buffer
-	}
-	next := site
-	next.Independent = !site.Independent
-	if next.Independent {
-		next.SizeMB, next.Timeout, next.Buffer = size, timeout, buffer
-		next.Local = common.Overrides{Size: true, Timeout: true, Buffer: true}
-	} else {
-		next.SizeMB, next.Timeout, next.Buffer = 0, 0, false
-		next.Local = common.Overrides{}
-		if size != 1024 {
-			next.SizeMB, next.Local.Size = size, true
-		}
-		if timeout != 300 {
-			next.Timeout, next.Local.Timeout = timeout, true
-		}
-		if buffer {
-			next.Buffer, next.Local.Buffer = true, true
-		}
-	}
-	text, err := next.render()
+	data, exists, err := storage.ReadRegularFile(confPath)
 	if err != nil {
 		return err
 	}
-	change, err := readChange(confPath, text)
+	if !exists {
+		return fmt.Errorf("配置文件不存在：%s", confPath)
+	}
+	text := string(data)
+	parsed, err := common.InspectSource(text, confPath, "http")
+	if err != nil {
+		return err
+	}
+	if parsed.Source == common.SourceCustom || parsed.Source == common.SourceUnknown {
+		return fmt.Errorf("站点配置来源无法可靠识别，请手动编辑")
+	}
+	var next string
+	if parsed.Source == common.SourceIndependent {
+		next, err = common.RemoveInlinedCommon(text, parsed.PrimaryServer(), sharedDir(), common.ContainerDir)
+	} else {
+		next, err = common.InlineCommonIncludes(text, parsed.Config, sharedDir())
+	}
+	if err != nil {
+		return err
+	}
+	if next == text {
+		return nil
+	}
+	change, err := readChange(confPath, next)
 	if err != nil {
 		return err
 	}
@@ -486,16 +512,52 @@ func (c console) configureContainerHTTPSFor(container nginxContainer, preset con
 			return fmt.Errorf("证书无法用于 %s：%w", name, err)
 		}
 	}
-	text, err := site.render()
-	if err != nil {
-		return err
-	}
 	confPath := containerConfPath(name)
 	targetLabel := "静态首页"
 	if target != "" {
 		targetLabel = "代理 " + target
 	}
 	fmt.Printf("域名：%s\n目标：%s\n配置：%s\n证书：%s\n私钥：%s\n", name, targetLabel, confPath, ssl.CertPath(site.certificateName()), ssl.KeyPath(site.certificateName()))
+	// Existing site: apply a targeted edit instead of re-rendering the file,
+	// preserving comments, custom locations and unrelated directives.
+	if data, exists, err := storage.ReadRegularFile(confPath); err != nil {
+		return err
+	} else if exists {
+		text := string(data)
+		parsed, err := common.InspectSource(text, confPath, "http")
+		if err != nil {
+			return err
+		}
+		next := text
+		if parsed.Target != target {
+			if parsed.Target == "" || target == "" {
+				return fmt.Errorf("已有站点不支持自动切换静态首页与反向代理，请手动编辑")
+			}
+			if parsed.Dynamic {
+				return fmt.Errorf("代理目标为动态变量表达式，请手动编辑")
+			}
+			normalized, err := common.Normalize(target)
+			if err != nil {
+				return err
+			}
+			next, err = common.SetProxyTargetInSite(next, parsed, normalized)
+			if err != nil {
+				return err
+			}
+		}
+		if next == text {
+			return nil
+		}
+		change, err := readChange(confPath, next)
+		if err != nil {
+			return err
+		}
+		return c.saveContainerConfigs(container, &change)
+	}
+	text, err := site.render()
+	if err != nil {
+		return err
+	}
 	change, err := readChange(confPath, text)
 	if err != nil {
 		return err
@@ -504,13 +566,22 @@ func (c console) configureContainerHTTPSFor(container nginxContainer, preset con
 }
 
 func CertificateReferences(domainName string) ([]string, error) {
-	paths, err := filepath.Glob(filepath.Join(containerDataRoot, "conf.d", "snail-*.conf"))
+	dir := filepath.Join(containerDataRoot, "conf.d")
+	entries, err := os.ReadDir(dir)
 	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
 		return nil, err
 	}
 	var refs []string
 	certPath := ssl.ContainerCertPath(domainName)
-	for _, path := range paths {
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.Type().IsRegular() || !strings.HasSuffix(name, ".conf") || strings.HasPrefix(name, ".") || name == common.UpgradeFilename || name == "default.conf" {
+			continue
+		}
+		path := filepath.Join(dir, name)
 		data, exists, err := storage.ReadRegularFile(path)
 		if err != nil {
 			return nil, err

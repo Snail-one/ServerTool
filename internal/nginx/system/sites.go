@@ -62,6 +62,41 @@ func (c console) configure(old file, s site) error {
 	}
 	useHTTPS := s.Cert != ""
 	useAdvanced := false
+	selectedPort := 0
+	if old.Exists {
+		if parsed, err := common.InspectSource(old.Text, old.Path, group); err == nil && parsed != nil {
+			seen := map[int]bool{}
+			var ports []int
+			for _, server := range parsed.Servers {
+				for _, listen := range server.Listens {
+					if listen.Port == 0 || seen[listen.Port] {
+						continue
+					}
+					if !s.stream() && listen.SSL {
+						continue
+					}
+					seen[listen.Port] = true
+					ports = append(ports, listen.Port)
+				}
+			}
+			sort.Ints(ports)
+			if len(ports) > 1 {
+				labels := make([]string, len(ports))
+				for i, p := range ports {
+					labels[i] = strconv.Itoa(p)
+				}
+				ui.MenuSection("选择要修改的监听项")
+				idx, err := common.Pick(c.v, labels)
+				if err != nil {
+					return err
+				}
+				selectedPort = ports[idx]
+				s.Port = selectedPort
+			} else if len(ports) == 1 {
+				selectedPort = ports[0]
+			}
+		}
+	}
 
 	askStep := func(fn func(f *common.Form) error) error {
 		f := common.Form{V: c.v}
@@ -402,19 +437,31 @@ func (c console) configure(old file, s site) error {
 		s.Key = ""
 		s.Redirect = false
 	}
-	text, e := s.render()
-	if e != nil {
-		return e
-	}
 	if old.Exists {
-		if old.Text == text {
+		parsed, err := common.InspectSource(old.Text, old.Path, group)
+		if err != nil {
+			return err
+		}
+		previous := siteFromParsed(parsed)
+		if selectedPort != 0 {
+			previous.Port = selectedPort
+		}
+		nextText, err := applySiteChanges(old.Text, previous, s)
+		if err != nil {
+			return err
+		}
+		if nextText == old.Text {
 			return c.save(nil)
 		}
-		batch, err := c.withUpgradeMap([]change{old.set(text)}, text)
+		batch, err := c.withUpgradeMap([]change{old.set(nextText)}, nextText)
 		if err != nil {
 			return err
 		}
 		return c.save(batch)
+	}
+	text, e := s.render()
+	if e != nil {
+		return e
 	}
 	batch, e := c.newConfig(group, strings.ReplaceAll(s.Name, "*.", "wildcard-"), text)
 	if e != nil {
@@ -609,7 +656,8 @@ func (c console) siteDetail(x file) error {
 	for !c.v.InputEnded() {
 		c.page(filepath.Base(x.Path))
 		s, ok := decode(x.Text)
-		if ok {
+		parsed, perr := common.InspectSource(x.Text, x.Path, "http")
+		if ok && perr == nil {
 			target := s.Target
 			if s.Kind == "proxy" {
 				target = common.ProxyTarget(target)
@@ -620,8 +668,14 @@ func (c console) siteDetail(x file) error {
 				common.SourceField(x.Text),
 				{Label: "监听端口", Value: strconv.Itoa(s.Port)},
 				{Label: "目标", Value: target},
-				{Label: "配置文件", Value: x.Path},
 			}
+			if parsed.Dynamic {
+				fields = append(fields, ui.CardField{Label: "目标类型", Value: "动态变量", Detail: "表达式：" + parsed.Target})
+			}
+			if parsed.UpstreamRef != "" {
+				fields = append(fields, ui.CardField{Label: "上游引用", Value: parsed.UpstreamRef})
+			}
+			fields = append(fields, ui.CardField{Label: "配置文件", Value: x.Path})
 			if s.Cert != "" {
 				fields = append(fields,
 					ui.CardField{Label: "HTTPS", Value: fmt.Sprintf("%d · %s", s.TLS, expiry(s.Cert))},
@@ -639,7 +693,7 @@ func (c console) siteDetail(x file) error {
 		fmt.Println()
 		layoutAction := -1
 		layoutLabel := ""
-		if ok && s.Kind == "proxy" {
+		if ok && s.Kind == "proxy" && perr == nil && parsed.Source != common.SourceCustom && parsed.Source != common.SourceUnknown {
 			layoutLabel = "改为独立配置"
 			if s.Independent {
 				layoutLabel = "改为共享配置"
@@ -774,12 +828,27 @@ func (c console) siteDetail(x file) error {
 }
 
 func (c console) toggleSiteLayout(x file, s site) error {
-	next := s
-	next.Independent = !s.Independent
-	next.Local = common.Overrides{}
-	text, err := next.render()
+	parsed, err := common.InspectSource(x.Text, x.Path, "http")
 	if err != nil {
 		return err
+	}
+	var text string
+	if parsed.Source == common.SourceCustom || parsed.Source == common.SourceUnknown {
+		return fmt.Errorf("站点配置来源无法可靠识别，请手动编辑")
+	}
+	if parsed.Source == common.SourceIndependent {
+		// Independent -> shared: remove directives identical to common files
+		// and restore include directives.
+		text, err = common.RemoveInlinedCommon(x.Text, parsed.PrimaryServer(), c.dir("common"), common.SystemDir)
+	} else {
+		// Shared/partial -> independent: inline the referenced common files.
+		text, err = common.InlineCommonIncludes(x.Text, parsed.Config, c.dir("common"))
+	}
+	if err != nil {
+		return err
+	}
+	if text == x.Text {
+		return c.save(nil)
 	}
 	batch, err := c.withUpgradeMap([]change{x.set(text)}, text)
 	if err != nil {

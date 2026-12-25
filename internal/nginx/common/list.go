@@ -16,31 +16,7 @@ const (
 	OtherGroup  = "其他配置"
 )
 
-// SiteSource is only called for verified templates. Inspect the emitted
-// directives so an explicit override equal to the default is still visible.
-func SiteSource(text string) (string, string) {
-	if !strings.Contains(text, "include "+SystemDir+"/proxy.conf;") && !strings.Contains(text, "include "+ContainerDir+"/proxy.conf;") {
-		return "独立配置", ""
-	}
-	var local []string
-	for _, item := range []struct{ directive, label string }{
-		{"client_max_body_size", "上传限制"}, {"proxy_read_timeout", "读写超时"}, {"proxy_buffering", "响应缓冲"},
-	} {
-		if strings.Contains(text, "\n        "+item.directive+" ") {
-			local = append(local, item.label)
-		}
-	}
-	if len(local) > 0 {
-		return "部分独立", "独立设置：" + strings.Join(local, "、")
-	}
-	return "公共配置", ""
-}
-
-func SourceField(text string) ui.CardField {
-	mode, detail := SiteSource(text)
-	return ui.CardField{Label: "配置来源", Value: mode, Detail: detail}
-}
-
+// SiteSource is defined in source.go and inspects the native configuration.
 func ProxyTarget(raw string) string {
 	parts := strings.Split(raw, "|")
 	for i, p := range parts {

@@ -33,10 +33,6 @@ func containerSiteConfigs() (containerList, error) {
 			continue
 		}
 		path := filepath.Join(dir, name)
-		if !strings.HasPrefix(name, "snail-") {
-			other = append(other, path)
-			continue
-		}
 		data, exists, err := storage.ReadRegularFile(path)
 		if err != nil {
 			return list, err

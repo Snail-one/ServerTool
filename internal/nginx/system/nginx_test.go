@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"snail_tool/internal/nginx/common"
 	"snail_tool/internal/nginx/ssl"
 	"snail_tool/internal/storage"
 )
@@ -37,11 +38,21 @@ func TestRender(t *testing.T) {
 			t.Fatal(want)
 		}
 	}
-	if got, ok := decode(text); !ok || got != s {
-		t.Fatal("round trip failed")
+	if got, ok := decode(text); !ok {
+		t.Fatal("native parse failed")
+	} else {
+		if got.Name != s.Name || got.Kind != s.Kind || got.Port != s.Port || got.Size != s.Size || got.Timeout != s.Timeout || got.Buffer != s.Buffer || got.Rate != s.Rate || got.Cache != s.Cache || got.Routes != s.Routes || got.Headers != s.Headers || got.Allow != s.Allow {
+			t.Fatalf("parsed fields differ:\nwant=%+v\ngot =%+v", s, got)
+		}
+		if parsed, err := common.InspectSource(text, "site.conf", "http"); err != nil || parsed.UpstreamRef == "" || parsed.Target != "http://"+parsed.UpstreamRef {
+			t.Fatalf("upstream reference not recognized: %+v %v", parsed, err)
+		}
+		if !got.Local.Size || !got.Local.Timeout || !got.Local.Buffer {
+			t.Fatalf("explicit overrides should be detected: %+v", got.Local)
+		}
 	}
-	if _, ok := decode(text + "# edit"); ok {
-		t.Fatal("manual edit lost")
+	if _, ok := decode(text + "# edit"); !ok {
+		t.Fatal("manual comment edit broke native parsing")
 	}
 	for _, bad := range []string{"0", "65536", "x;return", "a\nb", "http://user@host", "https://host/abc", "a:12345;", "https://x:0", "x:123|;", "x$host"} {
 		s.Target = bad

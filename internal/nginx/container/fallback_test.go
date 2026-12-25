@@ -362,7 +362,7 @@ func TestContainerSharedMigrationAndOverride(t *testing.T) {
 		t.Fatal(err)
 	}
 	changes, err := migrateContainerProxies()
-	if err != nil || len(changes) != len(common.SharedFiles)+2 {
+	if err != nil || len(changes) != len(common.SharedFiles)+3 {
 		t.Fatal(len(changes), err)
 	}
 	if err = engine.applyConfigs(changes); err != nil {
@@ -390,9 +390,16 @@ func TestContainerSharedMigrationAndOverride(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(path)
-	want, _ := s.render()
-	if string(got) != want {
-		t.Fatal("did not restore inheritance")
+	text := string(got)
+	for _, want := range []string{"include /etc/nginx/conf.d/common/proxy.conf;", "proxy_pass http://127.0.0.1:8080;"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q after restoring inheritance:\n%s", want, text)
+		}
+	}
+	for _, removed := range []string{"client_max_body_size", "proxy_read_timeout", "proxy_buffering"} {
+		if strings.Contains(text, removed) {
+			t.Fatalf("override %q was not removed:\n%s", removed, text)
+		}
 	}
 	if changes, err = migrateContainerProxies(); err != nil || len(changes) != 0 {
 		t.Fatal("repeat migration", err, changes)

@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"snail_tool/internal/nginx/common"
 	"snail_tool/internal/nginx/ssl"
 	"snail_tool/internal/storage"
 )
@@ -261,40 +262,62 @@ func (m manager) checkListeners(batch []change) error {
 	if hasFallback {
 		used["tcp/80"], used["tcp/443"] = "http", "http"
 	}
-	for _, x := range planned {
-		if !x.Exists || !strings.HasSuffix(x.Path, ".conf") {
+	for path, x := range planned {
+		if !x.Exists || !strings.HasSuffix(path, ".conf") {
 			continue
 		}
-		s, ok := decode(x.Text)
-		if !ok {
+		group := "http"
+		if filepath.Base(filepath.Dir(path)) == "stream" {
+			group = "stream"
+		}
+		parsed, err := common.InspectSource(x.Text, path, group)
+		if err != nil || parsed == nil {
 			continue
 		}
-		if hasFallback && !s.stream() && (s.Port == 443 || s.Cert != "" && s.TLS == 80) {
-			return fmt.Errorf("与默认兜底配置冲突，80 用于 HTTP，443 用于 HTTPS")
-		}
-		protocol := "tcp"
-		if s.Kind == "udp" {
-			protocol = "udp"
-		}
-		ports := []int{s.Port}
-		if s.Cert != "" {
-			ports = append(ports, s.TLS)
-		}
-		for _, p := range ports {
-			key := fmt.Sprintf("%s/%d", protocol, p)
-			prev := used[key]
-			if prev != "" && (prev != "http" || s.stream()) {
-				return fmt.Errorf("监听冲突 %s：%s", key, x.Path)
-			}
-			if s.stream() {
-				used[key] = x.Path
-			} else {
-				used[key] = "http"
-				name := key + "/" + strings.ToLower(s.Name)
-				if used[name] != "" {
-					return fmt.Errorf("域名和端口重复 %s", name)
+		for _, server := range parsed.Servers {
+			names := server.Names
+			seenListen := map[string]bool{}
+			for _, listen := range server.Listens {
+				if listen.Port == 0 {
+					continue
 				}
-				used[name] = x.Path
+				protocol := "tcp"
+				if parsed.Stream() && listen.UDP {
+					protocol = "udp"
+				}
+				key := fmt.Sprintf("%s/%d", protocol, listen.Port)
+				if seenListen[key] {
+					continue
+				}
+				seenListen[key] = true
+				prev := used[key]
+				if hasFallback && parsed.Stream() && (listen.Port == 80 || listen.Port == 443) {
+					return fmt.Errorf("与默认兜底配置冲突，80 用于 HTTP，443 用于 HTTPS：%s", path)
+				}
+				if hasFallback && !parsed.Stream() && !listen.SSL && listen.Port == 443 {
+					return fmt.Errorf("与默认兜底配置冲突，443 用于 HTTPS：%s", path)
+				}
+				if parsed.Stream() {
+					if prev != "" {
+						return fmt.Errorf("监听冲突 %s：%s", key, path)
+					}
+					used[key] = path
+					continue
+				}
+				if prev != "" && prev != "http" {
+					return fmt.Errorf("监听冲突 %s：%s", key, path)
+				}
+				used[key] = "http"
+				for _, name := range names {
+					if name == "" || name == "_" {
+						continue
+					}
+					domainKey := key + "/" + strings.ToLower(name)
+					if used[domainKey] != "" {
+						return fmt.Errorf("域名和端口重复 %s", domainKey)
+					}
+					used[domainKey] = path
+				}
 			}
 		}
 	}

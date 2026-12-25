@@ -34,20 +34,28 @@ func (m manager) siteList(files []file, main string) siteList {
 		}
 		states[state]++
 		row := common.SiteRow{Group: common.OtherGroup, State: state, Name: filepath.Base(f.Path), Kind: "原文配置", Source: "待核对"}
-		if s, ok := decode(f.Text); ok {
-			row.Name, row.Kind = s.Name, siteKinds[s.Kind]
-			row.Source, _ = common.SiteSource(f.Text)
-			ports, target := strconv.Itoa(s.Port), s.Target
-			if s.stream() {
+		group := "http"
+		if filepath.Base(filepath.Dir(f.Path)) == "stream" {
+			group = "stream"
+		}
+		parsed, err := common.InspectSource(f.Text, f.Path, group)
+		if err == nil && parsed.Kind != "unknown" && parsed.Kind != "" {
+			row.Name, row.Kind = parsed.Name, siteKinds[parsed.Kind]
+			row.Source = parsed.Source
+			ports := strconv.Itoa(parsed.Port)
+			target := parsed.Target
+			if parsed.Stream() {
 				row.Group = common.StreamGroup
 			} else {
 				row.Group, row.Protocol = common.HTTPGroup, "HTTP"
-				if s.Kind == "proxy" {
+				if parsed.Kind == "proxy" {
 					target = common.ProxyTarget(target)
 				}
-				if s.Cert != "" {
-					row.Protocol, row.Cert = "HTTPS", s.Cert
-					ports += fmt.Sprintf(" / %d", s.TLS)
+				if parsed.TLSPort != 0 || parsed.Cert != "" {
+					row.Protocol, row.Cert = "HTTPS", parsed.Cert
+					if parsed.TLSPort != 0 {
+						ports += fmt.Sprintf(" / %d", parsed.TLSPort)
+					}
 				}
 			}
 			row.Route = ports + " → " + target

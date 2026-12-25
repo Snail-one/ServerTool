@@ -82,24 +82,37 @@ func (m manager) migrateProxies() ([]change, error) {
 		if filepath.Dir(f.Path) != m.dir("http") {
 			continue
 		}
-		s, ok := decode(f.Text)
-		if !ok {
+		parsed, err := common.InspectSource(f.Text, f.Path, "http")
+		if err != nil || parsed.Kind == "unknown" {
 			if common.UsesSplitFiles(f.Text) {
 				return nil, fmt.Errorf("手动修改的站点仍引用旧版公共文件，请先核对 %s", f.Path)
 			}
 			fmt.Println("跳过未识别或手动修改的配置", f.Path)
 			continue
 		}
-		if s.Kind != "proxy" {
+		if parsed.Kind != "proxy" {
 			continue
 		}
-		merge = merge || common.UsesSplitFiles(f.Text)
+		split := common.UsesSplitFiles(f.Text)
+		merge = merge || split
 		found = true
-		ws = ws || s.Socket
-		s.Independent = false
-		text, err := s.render()
-		if err != nil {
-			return nil, err
+		ws = ws || parsed.Socket || common.NeedsUpgradeMap(f.Text)
+		text := f.Text
+		if split {
+			text, err = common.RemoveSplitIncludes(text, parsed.Config)
+			if err != nil {
+				return nil, err
+			}
+			parsed, err = common.InspectSource(text, f.Path, "http")
+			if err != nil {
+				return nil, err
+			}
+		}
+		if split || parsed.Source == common.SourceIndependent {
+			text, err = common.RemoveInlinedCommon(text, parsed.PrimaryServer(), m.dir("common"), common.SystemDir)
+			if err != nil {
+				return nil, err
+			}
 		}
 		if text != f.Text {
 			batch = append(batch, f.set(text))
