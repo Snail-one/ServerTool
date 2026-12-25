@@ -160,6 +160,11 @@ func extractAcmeArchive(archive []byte, staging string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("解析 acme.sh 归档失败: %w", err)
 		}
+		// GitHub source archives include a PAX global header before the
+		// actual entries. It is metadata, not a file to extract.
+		if header.Typeflag == tar.TypeXGlobalHeader || header.Typeflag == tar.TypeXHeader {
+			continue
+		}
 		name := filepath.Clean(strings.TrimPrefix(header.Name, "./"))
 		if name == "." || name == "" || filepath.IsAbs(name) || name == ".." || strings.HasPrefix(name, ".."+string(os.PathSeparator)) {
 			return "", fmt.Errorf("acme.sh 归档包含不安全路径：%s", header.Name)

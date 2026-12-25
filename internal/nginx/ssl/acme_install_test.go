@@ -99,6 +99,36 @@ func TestInstallAcmeDownloadsOfficialArchiveAndPreservesConfig(t *testing.T) {
 	}
 }
 
+func TestExtractAcmeArchiveSkipsGlobalPAXHeader(t *testing.T) {
+	var buffer bytes.Buffer
+	gz := gzip.NewWriter(&buffer)
+	writer := tar.NewWriter(gz)
+	if err := writer.WriteHeader(&tar.Header{
+		Name:       "pax_global_header",
+		Typeflag:   tar.TypeXGlobalHeader,
+		Format:     tar.FormatPAX,
+		PAXRecords: map[string]string{"comment": "test commit"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	body := "#!/bin/sh\nexit 0\n"
+	if err := writer.WriteHeader(&tar.Header{Name: "acme.sh-master/acme.sh", Typeflag: tar.TypeReg, Mode: 0755, Size: int64(len(body))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.Write([]byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	_ = writer.Close()
+	_ = gz.Close()
+	root, err := extractAcmeArchive(buffer.Bytes(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "acme.sh")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestExtractAcmeArchiveRejectsTraversal(t *testing.T) {
 	var buffer bytes.Buffer
 	gz := gzip.NewWriter(&buffer)
