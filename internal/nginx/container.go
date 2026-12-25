@@ -3,11 +3,42 @@ package nginx
 import (
 	"fmt"
 	"net"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
+	"snail_tool/internal/storage"
 	"snail_tool/internal/system"
 	"snail_tool/internal/ui"
+)
+
+var containerDataRoot = filepath.Join(storage.DataDir, "nginx", "containers")
+
+const (
+	containerDefaultConfig = `server {
+    listen 80;
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+}
+`
+	containerDefaultIndex = `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>Nginx</title>
+</head>
+<body>
+  <h1>Nginx is running</h1>
+  <p>Managed by ServerTool</p>
+</body>
+</html>
+`
 )
 
 type nginxContainer struct {
@@ -134,16 +165,17 @@ func (c console) pickContainer(v *ui.UI, containers []nginxContainer) (nginxCont
 	return containers[index], nil
 }
 
-func showNoContainers(v *ui.UI) error {
-	ui.StartPage("Nginx", "容器内 Nginx")
-	field := ui.CardField{Label: "状态", Value: "未检测到运行中的容器"}
-	if !system.CommandExists("docker") && !system.CommandExists("podman") {
-		field.Detail = "未安装 Docker 或 Podman，请先安装并启动 Nginx 容器"
-	} else {
-		field.Detail = "请先启动 Nginx 容器，再返回重试"
+func availableEngines() []string {
+	var engines []string
+	for _, engine := range []string{"docker", "podman"} {
+		if system.CommandExists(engine) {
+			engines = append(engines, engine)
+		}
 	}
-	ui.PrintInfoCard("容器内 Nginx", field)
-	ui.MenuExit("0/q", "返回")
+	return engines
+}
+
+func waitForReturn(v *ui.UI) error {
 	for {
 		choice, err := v.Ask("请选择：")
 		if err != nil {
@@ -154,6 +186,140 @@ func showNoContainers(v *ui.UI) error {
 		}
 		ui.InvalidChoice()
 	}
+}
+
+func (c console) noNginxMenu(runningCount, engineCount int) (int, error) {
+	ui.StartPage("Nginx", "容器内 Nginx")
+	field := ui.CardField{Label: "状态", Value: "未检测到运行中的 Nginx 容器"}
+	switch {
+	case engineCount == 0:
+		field.Detail = "未安装 Docker 或 Podman，请先安装容器运行时"
+	case runningCount == 0:
+		field.Detail = "可安装 Nginx 容器（拉取镜像并启动）"
+	default:
+		field.Detail = "可安装新的 Nginx 容器，或从运行中的容器中选择"
+	}
+	ui.PrintInfoCard("容器内 Nginx", field)
+	fmt.Println()
+	if engineCount == 0 {
+		ui.MenuExit("0/q", "返回")
+		return 0, waitForReturn(c.v)
+	}
+	ui.MenuOption("1", "安装 Nginx 容器")
+	total := 1
+	if runningCount > 0 {
+		total++
+		ui.MenuOption(strconv.Itoa(total), "从运行中的容器中选择")
+	}
+	ui.MenuExit("0/q", "返回")
+	return c.choose(total)
+}
+
+func writeIfMissing(path, content string, mode os.FileMode) error {
+	info, err := os.Lstat(path)
+	if err == nil {
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("路径不是普通文件：%s", path)
+		}
+		return nil
+	}
+	if !os.IsNotExist(err) {
+		return err
+	}
+	return os.WriteFile(path, []byte(content), mode)
+}
+
+func prepareContainerData(name string) (conf, html, certs string, err error) {
+	root := filepath.Join(containerDataRoot, name)
+	if err = storage.EnsurePrivateDir(root); err != nil {
+		return "", "", "", err
+	}
+	conf = filepath.Join(root, "conf.d")
+	html = filepath.Join(root, "html")
+	certs = filepath.Join(root, "certs")
+	for _, dir := range []string{conf, html, certs} {
+		info, statErr := os.Lstat(dir)
+		if os.IsNotExist(statErr) {
+			if err = os.Mkdir(dir, 0755); err != nil {
+				return "", "", "", err
+			}
+		} else if statErr != nil {
+			return "", "", "", statErr
+		} else if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			return "", "", "", fmt.Errorf("容器数据路径不是普通目录：%s", dir)
+		}
+		if err = os.Chmod(dir, 0755); err != nil {
+			return "", "", "", err
+		}
+	}
+	if err = writeIfMissing(filepath.Join(conf, "default.conf"), containerDefaultConfig, 0644); err != nil {
+		return "", "", "", err
+	}
+	if err = writeIfMissing(filepath.Join(html, "index.html"), containerDefaultIndex, 0644); err != nil {
+		return "", "", "", err
+	}
+	return conf, html, certs, nil
+}
+
+func (c console) installContainer() error {
+	engines := availableEngines()
+	if len(engines) == 0 {
+		return fmt.Errorf("未安装 Docker 或 Podman，请先安装容器运行时")
+	}
+	engine := engines[0]
+	if len(engines) > 1 {
+		index, err := c.pick(engines)
+		if err != nil {
+			return err
+		}
+		engine = engines[index]
+	}
+	f := &form{v: c.v}
+	name := strings.TrimSpace(f.ask("容器名称", "nginx"))
+	image := strings.TrimSpace(f.ask("Nginx 镜像", "nginx:latest"))
+	port := f.number("宿主机 HTTP 端口", 80)
+	if f.err != nil {
+		return f.err
+	}
+	if !containerName.MatchString(name) {
+		return fmt.Errorf("容器名称无效")
+	}
+	if image == "" || len(strings.Fields(image)) != 1 || strings.HasPrefix(image, "-") {
+		return fmt.Errorf("镜像名称无效")
+	}
+	if port < 1 || port > 65535 {
+		return fmt.Errorf("端口无效")
+	}
+	names, err := output(engine, "ps", "-a", "--format", "{{.Names}}")
+	if err == nil {
+		for _, existing := range strings.Split(names, "\n") {
+			if strings.TrimSpace(existing) == name {
+				return fmt.Errorf("容器名称已存在：%s", name)
+			}
+		}
+	}
+	mapping := fmt.Sprintf("%d:80", port)
+	dataDir := filepath.Join(containerDataRoot, name)
+	if err := c.confirm(fmt.Sprintf("拉取镜像 %s，并以容器 %s 启动（端口 %d → 80，数据目录 %s）？", image, name, port, dataDir)); err != nil {
+		return err
+	}
+	if err := system.Run(engine, "pull", image); err != nil {
+		return err
+	}
+	conf, html, certs, err := prepareContainerData(name)
+	if err != nil {
+		return err
+	}
+	if err := system.Run(engine, "run", "-d", "--name", name, "--restart", "unless-stopped", "-p", mapping,
+		"-v", conf+":/etc/nginx/conf.d",
+		"-v", html+":/usr/share/nginx/html",
+		"-v", certs+":/etc/nginx/certs",
+		image); err != nil {
+		return err
+	}
+	fmt.Println("Nginx 容器已创建：" + name)
+	fmt.Println("数据目录：" + filepath.Dir(conf))
+	return nil
 }
 
 func containerMenuGroups() []menuGroup {
@@ -200,18 +366,36 @@ func containerRun(v *ui.UI) error {
 	forceAll := false
 	for !v.InputEnded() {
 		all := runningContainers()
-		if len(all) == 0 {
-			return showNoContainers(v)
-		}
-		candidates := nginxContainers()
-		if forceAll || len(candidates) == 0 {
-			candidates = all
-		}
+		detected := nginxContainers()
 		var selected nginxContainer
-		if !forceAll && len(candidates) == 1 {
-			selected = candidates[0]
-		} else {
-			picked, err := c.pickContainer(v, candidates)
+		switch {
+		case forceAll && len(all) > 0:
+			picked, err := c.pickContainer(v, all)
+			if err != nil {
+				return err
+			}
+			selected = picked
+		case forceAll:
+			forceAll = false
+			continue
+		case len(detected) == 1:
+			selected = detected[0]
+		case len(detected) > 1:
+			picked, err := c.pickContainer(v, detected)
+			if err != nil {
+				return err
+			}
+			selected = picked
+		default:
+			action, err := c.noNginxMenu(len(all), len(availableEngines()))
+			if err != nil {
+				return err
+			}
+			if action == 0 {
+				ui.RunAction(v, "安装 Nginx 容器失败", c.installContainer)
+				continue
+			}
+			picked, err := c.pickContainer(v, all)
 			if err != nil {
 				return err
 			}

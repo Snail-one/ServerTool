@@ -2,6 +2,7 @@ package nginx
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -95,6 +96,43 @@ func TestContainerNginxDetectedInInfoPanel(t *testing.T) {
 	fields := modeFields(false, containers)
 	if len(fields) != 2 || fields[0].Label != "系统 Nginx" || fields[0].Value != "未安装" || fields[1].Label != "容器内 Nginx" || fields[1].Value != "运行中" || !strings.Contains(fields[1].Detail, "Docker · web · nginx:1.27") {
 		t.Fatalf("unexpected mode panel: %+v", fields)
+	}
+}
+
+func TestInstallNginxContainerRunsPullAndRun(t *testing.T) {
+	bin := t.TempDir()
+	trace := filepath.Join(t.TempDir(), "trace")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$TRACE\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("TRACE", trace)
+	root := filepath.Join(t.TempDir(), "containers")
+	previousRoot := containerDataRoot
+	containerDataRoot = root
+	t.Cleanup(func() { containerDataRoot = previousRoot })
+	c := console{v: scripted(t, "\n\n\ny\n")}
+	if err := c.installContainer(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf := filepath.Join(root, "nginx", "conf.d")
+	html := filepath.Join(root, "nginx", "html")
+	certs := filepath.Join(root, "nginx", "certs")
+	wantRun := fmt.Sprintf("run -d --name nginx --restart unless-stopped -p 80:80 -v %s:/etc/nginx/conf.d -v %s:/usr/share/nginx/html -v %s:/etc/nginx/certs nginx:latest\n", conf, html, certs)
+	for _, want := range []string{"pull nginx:latest\n", wantRun} {
+		if !strings.Contains(string(data), want) {
+			t.Fatalf("trace missing %q: %q", want, string(data))
+		}
+	}
+	for _, file := range []string{filepath.Join(conf, "default.conf"), filepath.Join(html, "index.html")} {
+		if _, err := os.Stat(file); err != nil {
+			t.Fatalf("missing initialized file %s: %v", file, err)
+		}
 	}
 }
 
