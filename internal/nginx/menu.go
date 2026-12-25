@@ -28,27 +28,25 @@ func Cleanup(account *platform.Account) error {
 }
 
 func uninstallFromManagement(v *ui.UI) error {
-	installed := nginxsystem.Installed()
-	hasContainers := nginxcontainer.AnyUninstallable()
-	switch {
-	case !installed && !hasContainers:
-		return fmt.Errorf("未检测到可卸载的 System Nginx 或 Container Nginx")
-	case installed && !hasContainers:
-		return nginxsystem.Uninstall(v)
-	case !installed:
-		return nginxcontainer.Uninstall(v)
-	}
+	_, systemBadge, _ := nginxsystem.Summary()
+	_, containerBadge, _ := nginxcontainer.Summary()
 	ui.StartPage("Nginx", "卸载 Nginx")
 	ui.MenuSection("选择卸载对象")
-	ui.MenuOption("1", "System Nginx")
-	ui.MenuOption("2", "Container Nginx")
+	ui.MenuOptionStatus("1", "System Nginx", systemBadge)
+	ui.MenuOptionStatus("2", "Container Nginx", containerBadge)
 	ui.MenuExit("0/q", "返回")
 	choice, err := common.Choose(v, 2)
 	if err != nil {
 		return err
 	}
 	if choice == 0 {
+		if !nginxsystem.Installed() {
+			return fmt.Errorf("未检测到可卸载的 System Nginx")
+		}
 		return nginxsystem.Uninstall(v)
+	}
+	if !nginxcontainer.AnyUninstallable() {
+		return fmt.Errorf("未检测到可卸载的 Container Nginx 容器")
 	}
 	return nginxcontainer.Uninstall(v)
 }
