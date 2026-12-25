@@ -1,6 +1,7 @@
 package container
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -137,7 +138,7 @@ func isNginxContainer(container nginxContainer) bool {
 }
 
 func containerField(containers []nginxContainer) ui.CardField {
-	field := ui.CardField{Label: "Container Nginx", Value: fmt.Sprintf("运行中 %d 个", len(containers))}
+	field := ui.CardField{Label: "容器 Nginx", Value: fmt.Sprintf("运行中 %d 个", len(containers))}
 	if len(containers) == 1 {
 		c := containers[0]
 		field.Value = "运行中"
@@ -187,8 +188,8 @@ func containerInfoFields(c nginxContainer) []ui.CardField {
 }
 
 func (c console) pickContainer(v *ui.UI, containers []nginxContainer) (nginxContainer, error) {
-	ui.StartPage("Nginx", "Container Nginx")
-	ui.MenuSection("Select Container")
+	c.page("选择容器")
+	ui.MenuSection("选择容器")
 	for i, item := range containers {
 		label := fmt.Sprintf("%s · %s · %s", engineTitle(item.engine), item.name, item.image)
 		if item.state != "" && item.state != "running" {
@@ -228,7 +229,7 @@ func waitForReturn(v *ui.UI) error {
 }
 
 func (c console) noNginxMenu(runningCount, engineCount int) (int, error) {
-	ui.StartPage("Nginx", "Container Nginx")
+	c.page()
 	field := ui.CardField{Label: "状态", Value: "未检测到运行中的 Nginx 容器"}
 	switch {
 	case engineCount == 0:
@@ -238,7 +239,7 @@ func (c console) noNginxMenu(runningCount, engineCount int) (int, error) {
 	default:
 		field.Detail = "可安装新的 Nginx 容器，或从运行中的容器中选择"
 	}
-	ui.PrintInfoCard("Container Nginx", field)
+	ui.PrintInfoCard("容器 Nginx", field)
 	fmt.Println()
 	if engineCount == 0 {
 		ui.MenuExit("0/q", "返回")
@@ -330,7 +331,7 @@ func (c console) installContainer() error {
 	if len(engines) == 0 {
 		return fmt.Errorf("未安装 Docker 或 Podman，请先安装容器运行时")
 	}
-	ui.StartPage("Nginx", "Container Nginx", "安装 Nginx 容器")
+	c.page("安装 Nginx 容器")
 	engine := engines[0]
 	if len(engines) > 1 {
 		index, err := c.pick(engines)
@@ -339,58 +340,94 @@ func (c console) installContainer() error {
 		}
 		engine = engines[index]
 	}
-	f := common.Form{V: c.v}
-	name := strings.TrimSpace(f.Ask("容器名称", "nginx"))
-	image := strings.TrimSpace(f.Ask("Nginx 镜像", "nginx:latest"))
-	hostNetwork := f.Yes("使用宿主网络模式（host network，不映射端口，直接监听宿主机 80/443）", false)
+	name, image := "nginx", "nginx:latest"
+	hostNetwork := false
 	port := 80
 	httpsPort := 0
-	if !hostNetwork {
-		port = f.Number("宿主机 HTTP 端口", 80)
-		httpsRaw := strings.TrimSpace(f.Ask("宿主机 HTTPS 端口（- 不映射）", "443"))
-		if f.Err == nil && httpsRaw != "" {
-			value, err := strconv.Atoi(httpsRaw)
-			if err != nil || value < 1 || value > 65535 {
-				return fmt.Errorf("HTTPS 端口无效")
+	httpsRaw := "443"
+	composePath := filepath.Join(containerDataRoot, "docker-compose.yml")
+	c.page("安装 Nginx 容器")
+	steps := []ui.PromptStep{
+		{Run: func() error {
+			f := common.Form{V: c.v}
+			name = strings.TrimSpace(f.Ask("容器名称", name))
+			if f.Err != nil {
+				return f.Err
 			}
-			httpsPort = value
-		}
-	}
-	if f.Err != nil {
-		return f.Err
-	}
-	if !containerName.MatchString(name) {
-		return fmt.Errorf("容器名称无效")
-	}
-	if !containerImageName.MatchString(image) {
-		return fmt.Errorf("镜像名称无效")
-	}
-	if !hostNetwork && (port < 1 || port > 65535) {
-		return fmt.Errorf("端口无效")
-	}
-	names, err := output(engine, "ps", "-a", "--format", "{{.Names}}")
-	if err == nil {
-		for _, existing := range strings.Split(names, "\n") {
-			if strings.TrimSpace(existing) == name {
-				return fmt.Errorf("容器名称已存在：%s", name)
+			if !containerName.MatchString(name) {
+				return fmt.Errorf("容器名称无效")
 			}
-		}
+			names, err := output(engine, "ps", "-a", "--format", "{{.Names}}")
+			if err == nil {
+				for _, existing := range strings.Split(names, "\n") {
+					if strings.TrimSpace(existing) == name {
+						return fmt.Errorf("容器名称已存在：%s", name)
+					}
+				}
+			}
+			return nil
+		}},
+		{Run: func() error {
+			f := common.Form{V: c.v}
+			image = strings.TrimSpace(f.Ask("Nginx 镜像", image))
+			if f.Err != nil {
+				return f.Err
+			}
+			if !containerImageName.MatchString(image) {
+				return fmt.Errorf("镜像名称无效")
+			}
+			return nil
+		}},
+		{Run: func() error {
+			f := common.Form{V: c.v}
+			hostNetwork = f.Yes("使用宿主网络模式（host network，不映射端口，直接监听宿主机 80/443）", hostNetwork)
+			return f.Err
+		}},
+		{Enabled: func() bool { return !hostNetwork }, Run: func() error {
+			f := common.Form{V: c.v}
+			port = f.Number("宿主机 HTTP 端口", port)
+			if f.Err != nil {
+				return f.Err
+			}
+			if port < 1 || port > 65535 {
+				return fmt.Errorf("端口无效")
+			}
+			return nil
+		}},
+		{Enabled: func() bool { return !hostNetwork }, Run: func() error {
+			f := common.Form{V: c.v}
+			httpsRaw = strings.TrimSpace(f.Ask("宿主机 HTTPS 端口（- 不映射）", httpsRaw))
+			if f.Err != nil {
+				return f.Err
+			}
+			httpsPort = 0
+			if httpsRaw != "" {
+				value, err := strconv.Atoi(httpsRaw)
+				if err != nil || value < 1 || value > 65535 {
+					return fmt.Errorf("HTTPS 端口无效")
+				}
+				httpsPort = value
+			}
+			return nil
+		}},
+		{Run: func() error {
+			portSummary := "宿主网络模式（直接监听宿主机端口）"
+			if !hostNetwork {
+				portSummary = fmt.Sprintf("HTTP %d → 80", port)
+				if httpsPort > 0 {
+					portSummary += fmt.Sprintf("，HTTPS %d → 443", httpsPort)
+				} else {
+					portSummary += "，未映射 HTTPS"
+				}
+			}
+			return common.Confirm(c.v, fmt.Sprintf("写入 %s，拉取镜像 %s，并以容器 %s 启动（%s）？", composePath, image, name, portSummary))
+		}},
+	}
+	if err := common.RunSteps(steps...); err != nil {
+		return err
 	}
 	compose, err := composeupdate.Runtime(engine).DetectComposeCommand()
 	if err != nil {
-		return err
-	}
-	composePath := filepath.Join(containerDataRoot, "docker-compose.yml")
-	portSummary := "宿主网络模式（直接监听宿主机端口）"
-	if !hostNetwork {
-		portSummary = fmt.Sprintf("HTTP %d → 80", port)
-		if httpsPort > 0 {
-			portSummary += fmt.Sprintf("，HTTPS %d → 443", httpsPort)
-		} else {
-			portSummary += "，未映射 HTTPS"
-		}
-	}
-	if err := c.confirm(fmt.Sprintf("写入 %s，拉取镜像 %s，并以容器 %s 启动（%s）？", composePath, image, name, portSummary)); err != nil {
 		return err
 	}
 	if _, _, _, _, err := prepareContainerData(name, image, port, httpsPort, hostNetwork); err != nil {
@@ -491,10 +528,10 @@ func containerModeBadge(containers []nginxContainer) string {
 
 func Summary() (ui.CardField, string, bool) {
 	containers := nginxContainers()
-	field := ui.CardField{Label: "Container Nginx", Value: "未运行", Detail: "未检测到运行中的 Nginx 容器"}
+	field := ui.CardField{Label: "容器 Nginx", Value: "未运行", Detail: "未检测到运行中的 Nginx 容器"}
 	if len(containers) > 0 {
 		field = containerField(containers)
-		field.Label = "Container Nginx"
+		field.Label = "容器 Nginx"
 	}
 	return field, containerModeBadge(containers), len(containers) > 0
 }
@@ -511,16 +548,21 @@ func Run(v *ui.UI) error {
 	return containerRun(v)
 }
 
-func Published(view *ui.UI) (string, error) {
-	return console{v: view}.published()
+func Published(view *ui.UI, path ...string) (string, error) {
+	c := console{v: view}
+	if len(path) > 0 {
+		c.absolute = true
+		c.path = append([]string{"Nginx"}, path...)
+	}
+	return c.published()
 }
 
 func Uninstall(v *ui.UI) error {
 	containers := allNginxContainers()
 	if len(containers) == 0 {
-		return fmt.Errorf("未检测到 Container Nginx 容器")
+		return fmt.Errorf("未检测到可卸载的容器 Nginx")
 	}
-	c := console{v: v}
+	c := console{v: v, absolute: true, path: []string{"Nginx", "卸载 Nginx"}}
 	if len(containers) == 1 {
 		return c.uninstallContainer(containers[0])
 	}
@@ -533,56 +575,60 @@ func Uninstall(v *ui.UI) error {
 
 func containerRun(v *ui.UI) error {
 	c := console{v: v}
-	forceAll := false
+	forceSelection := false
 	for !v.InputEnded() {
 		all := runningContainers()
-		detected := nginxContainers()
-		var selected nginxContainer
-		switch {
-		case forceAll && len(all) > 0:
-			picked, err := c.pickContainer(v, all)
-			if err != nil {
-				return err
-			}
-			selected = picked
-		case forceAll:
-			forceAll = false
-			continue
-		case len(detected) == 1:
-			selected = detected[0]
-		case len(detected) > 1:
-			picked, err := c.pickContainer(v, detected)
-			if err != nil {
-				return err
-			}
-			selected = picked
-		default:
-			action, err := c.noNginxMenu(len(all), len(availableEngines()))
+		if len(all) == 0 {
+			action, err := c.noNginxMenu(0, len(availableEngines()))
 			if err != nil {
 				return err
 			}
 			if action == 0 {
 				ui.RunAction(v, "安装 Nginx 容器失败", c.installContainer)
-				continue
 			}
-			picked, err := c.pickContainer(v, all)
+			continue
+		}
+		detected := nginxContainers()
+		candidates := detected
+		if len(candidates) == 0 {
+			candidates = all
+		}
+		var selected nginxContainer
+		fromSelection := forceSelection
+		if !forceSelection && len(detected) == 1 {
+			selected = detected[0]
+		} else {
+			picked, err := c.pickContainer(v, candidates)
 			if err != nil {
-				return err
+				return ui.ErrReturnToMenu
 			}
 			selected = picked
+			forceSelection = true
+			fromSelection = true
 		}
-		forceAll = false
 		for !v.InputEnded() {
-			ui.StartPage("Nginx", "Container Nginx")
-			ui.PrintInfoCard("Container Nginx", containerInfoFields(selected)...)
+			c.page()
+			ui.PrintInfoCard("容器 Nginx", containerInfoFields(selected)...)
 			fmt.Println()
 			action, err := c.pickGroups(containerMenuGroups())
 			if err != nil {
-				return err
+				if fromSelection {
+					break
+				}
+				return ui.ErrReturnToMenu
 			}
 			if action == 7 {
-				forceAll = true
-				break
+				picked, err := c.pickContainer(v, all)
+				if err != nil {
+					if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
+						continue
+					}
+					return err
+				}
+				selected = picked
+				forceSelection = true
+				fromSelection = true
+				continue
 			}
 			ui.RunAction(v, "容器内 Nginx 操作未完成", func() error {
 				return c.containerAction(action, selected)
@@ -592,65 +638,109 @@ func containerRun(v *ui.UI) error {
 	return ui.ErrReturnToMenu
 }
 
+func (c console) engineChoices() []string {
+	var engines []string
+	for _, engine := range []string{"docker", "podman"} {
+		if system.CommandExists(engine) {
+			engines = append(engines, engine)
+		}
+	}
+	return engines
+}
+
+func (c console) published() (string, error) {
+	engines := c.engineChoices()
+	if len(engines) == 0 {
+		return "", fmt.Errorf("未安装 Docker 或 Podman")
+	}
+	for !c.v.InputEnded() {
+		engine := "docker"
+		if len(engines) > 1 {
+			c.child("选择容器").page()
+			index, err := c.pick(engines)
+			if err != nil {
+				return "", err
+			}
+			engine = engines[index]
+		} else {
+			engine = engines[0]
+		}
+		out, err := output(engine, "ps", "--format", "{{.ID}} {{.Names}} {{.Image}}")
+		if err != nil {
+			return "", err
+		}
+		if out == "" {
+			return "", fmt.Errorf("没有运行中的容器")
+		}
+		rows := strings.Split(out, "\n")
+		for !c.v.InputEnded() {
+			c.child("选择容器", engineTitle(engine)).page()
+			j, err := c.pick(rows)
+			if err != nil {
+				if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
+					break
+				}
+				return "", err
+			}
+			parts := strings.Fields(rows[j])
+			if len(parts) < 2 || !domain(parts[0]) {
+				return "", fmt.Errorf("容器 ID 无效")
+			}
+			id := parts[0]
+			portOut, err := output(engine, "port", id)
+			if err != nil {
+				return "", err
+			}
+			var labels, targets []string
+			for _, row := range strings.Split(portOut, "\n") {
+				_, addr, ok := strings.Cut(row, "/tcp -> ")
+				if !ok {
+					continue
+				}
+				host, p, e := net.SplitHostPort(addr)
+				if e != nil {
+					continue
+				}
+				switch host {
+				case "0.0.0.0", "":
+					host = "127.0.0.1"
+				case "::":
+					host = "::1"
+				}
+				labels = append(labels, row)
+				targets = append(targets, net.JoinHostPort(host, p))
+			}
+			if len(labels) == 0 {
+				ui.RunAction(c.v, "选择容器端口失败", func() error {
+					return fmt.Errorf("容器 %s 没有可用的 TCP 端口映射", rows[j])
+				})
+				continue
+			}
+			for !c.v.InputEnded() {
+				c.child("选择容器", engineTitle(engine), parts[0], "选择容器端口").page()
+				index, err := c.pick(labels)
+				if err != nil {
+					if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
+						break
+					}
+					return "", err
+				}
+				return targets[index], nil
+			}
+		}
+	}
+	return "", ui.ErrReturnToMenu
+}
+
 func (c console) runtime() (string, string, error) {
-	ui.StartPage("Nginx", "选择容器")
-	engines := []string{"docker", "podman"}
+	engines := c.engineChoices()
+	if len(engines) == 0 {
+		return "", "", fmt.Errorf("未安装 Docker 或 Podman")
+	}
+	c.child("选择容器").page()
 	i, e := c.pick(engines)
 	if e != nil {
 		return "", "", e
 	}
-	engine := engines[i]
-	out, e := output(engine, "ps", "--format", "{{.ID}} {{.Names}} {{.Image}}")
-	if e != nil {
-		return "", "", e
-	}
-	if out == "" {
-		return "", "", fmt.Errorf("没有运行中的容器")
-	}
-	rows := strings.Split(out, "\n")
-	ui.StartPage("Nginx", "选择容器", engineTitle(engine))
-	j, e := c.pick(rows)
-	if e != nil {
-		return "", "", e
-	}
-	parts := strings.Fields(rows[j])
-	if len(parts) < 2 || !domain(parts[0]) {
-		return "", "", fmt.Errorf("容器 ID 无效")
-	}
-	return engine, parts[0], nil
-}
-func (c console) published() (string, error) {
-	engine, id, e := c.runtime()
-	if e != nil {
-		return "", e
-	}
-	out, e := output(engine, "port", id)
-	if e != nil {
-		return "", e
-	}
-	var labels, targets []string
-	for _, row := range strings.Split(out, "\n") {
-		_, addr, ok := strings.Cut(row, "/tcp -> ")
-		if !ok {
-			continue
-		}
-		host, p, e := net.SplitHostPort(addr)
-		if e != nil {
-			continue
-		}
-		switch host {
-		case "0.0.0.0", "":
-			host = "127.0.0.1"
-		case "::":
-			host = "::1"
-		}
-		labels = append(labels, row)
-		targets = append(targets, net.JoinHostPort(host, p))
-	}
-	ui.StartPage("Nginx", "选择容器端口")
-	i, e := c.pick(labels)
-	if e != nil {
-		return "", e
-	}
-	return targets[i], nil
+	return engines[i], "", nil
 }

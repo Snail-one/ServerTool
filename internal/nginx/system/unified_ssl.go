@@ -8,7 +8,7 @@ import (
 	"snail_tool/internal/ui"
 )
 
-func ApplyCertificate(view *ui.UI, domainName string) error {
+func ApplyCertificate(view *ui.UI, domainName string, path ...string) error {
 	domainName = strings.ToLower(strings.TrimSpace(domainName))
 	if !ssl.Has(domainName) {
 		return fmt.Errorf("统一证书库中不存在 %s 的证书", domainName)
@@ -18,6 +18,10 @@ func ApplyCertificate(view *ui.UI, domainName string) error {
 		return err
 	}
 	c := console{manager: m, v: view}
+	if len(path) > 0 {
+		c.absolute = true
+		c.path = append([]string{"Nginx"}, path...)
+	}
 	files, err := c.list()
 	if err != nil {
 		return err
@@ -39,8 +43,15 @@ func ApplyCertificate(view *ui.UI, domainName string) error {
 		sites = append(sites, s)
 	}
 	if len(labels) == 0 {
-		return fmt.Errorf("没有可由表单修改的系统 Nginx 站点")
+		c.page()
+		ui.PrintInfoCard("可应用站点",
+			ui.CardField{Label: "状态", Value: "暂无可应用证书的系统 Nginx 站点", Detail: "请先在 站点管理 中添加站点"},
+		)
+		c.v.PauseWithPrompt("按回车返回 SSL 证书管理…")
+		return ui.ErrCancelAction
 	}
+	c.page()
+	fmt.Println()
 	index, err := c.pick(labels)
 	if err != nil {
 		return err
@@ -69,7 +80,7 @@ func CertificateActions(view *ui.UI) error {
 	if err != nil {
 		return err
 	}
-	c := console{manager: m, v: view}
+	c := console{manager: m, v: view, absolute: true, path: []string{"Nginx", "SSL 证书管理"}}
 	files, err := c.list()
 	if err != nil {
 		return err

@@ -30,7 +30,7 @@ func scripted(t *testing.T, answers string) *ui.UI {
 }
 func TestSystemMenuRendersCategoriesAndKeepsOptionOrder(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
-	c := console{fixture(t), scripted(t, "8\n")}
+	c := console{manager: fixture(t), v: scripted(t, "8\n")}
 	output, err := os.CreateTemp(t.TempDir(), "nginx-menu-output")
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +84,7 @@ func TestSystemFieldsShowsNotInstalledPanel(t *testing.T) {
 func TestCreateProxyForm(t *testing.T) {
 	for _, answer := range []string{"n", "y", "q"} {
 		m := fixture(t)
-		c := console{m, scripted(t, "example.org\n3000\n\n\n\n\n"+answer+"\n")}
+		c := console{manager: m, v: scripted(t, "example.org\n3000\n\n\n\n\n"+answer+"\n")}
 		err := c.configure(file{}, site{Kind: "proxy"})
 		if answer == "y" {
 			if err != nil {
@@ -95,7 +95,7 @@ func TestCreateProxyForm(t *testing.T) {
 				t.Fatal(files, e)
 			}
 		} else {
-			if !errors.Is(err, ui.ErrReturnToMenu) {
+			if !errors.Is(err, ui.ErrReturnToMenu) && !errors.Is(err, ui.ErrCancelAction) {
 				t.Fatal(err)
 			}
 			if _, e := os.Stat(m.dir("http")); !os.IsNotExist(e) {
@@ -120,7 +120,7 @@ printf broken > "${10}"
 		t.Fatal(e)
 	}
 	t.Setenv("CF_Token", "")
-	c := console{fixture(t), scripted(t, "2\n0123456789abcdef0123456789abcdef\nfake-secret\nadmin@example.org\ny\n\n\n\n\ny\nn\n")}
+	c := console{manager: fixture(t), v: scripted(t, "2\n0123456789abcdef0123456789abcdef\nfake-secret\nadmin@example.org\ny\n\n\n\n\ny\nn\n")}
 	s := example()
 	s.Name = "*.example.org"
 	dir := c.certDir(s.Name)
@@ -178,7 +178,7 @@ func TestRealAcmeInstall(t *testing.T) {
 	}
 	s.Cert = shared + "/tls.crt"
 	s.Key = shared + "/private/tls.key"
-	c := console{m, scripted(t, "3\n"+s.Cert+"\n"+s.Key+"\n\n\ny\nn\n")}
+	c := console{manager: m, v: scripted(t, "3\n"+s.Cert+"\n"+s.Key+"\n\n\ny\nn\n")}
 	if err := c.issue(file{}, example()); !errors.Is(err, ui.ErrReturnToMenu) {
 		t.Fatal(err)
 	}
@@ -241,13 +241,13 @@ func TestAutoRenewalAfterIssue(t *testing.T) {
 	issue := func(status string) {
 		t.Helper()
 		t.Setenv("ISSUE_STATUS", status)
-		c := console{m, scripted(t, "2\n0123456789abcdef0123456789abcdef\nfake-token\nadmin@example.org\ny\nq\n")}
+		c := console{manager: m, v: scripted(t, "2\n0123456789abcdef0123456789abcdef\nfake-token\nadmin@example.org\ny\nq\n")}
 		err := c.issue(file{}, example())
 		if status == "1" {
 			if err == nil || !strings.Contains(err.Error(), "签发失败") {
 				t.Fatal(err)
 			}
-		} else if !errors.Is(err, ui.ErrReturnToMenu) {
+		} else if !errors.Is(err, ui.ErrReturnToMenu) && !errors.Is(err, ui.ErrCancelAction) {
 			t.Fatal(err)
 		}
 	}
@@ -270,7 +270,7 @@ func TestAutoRenewalAfterIssue(t *testing.T) {
 	if !strings.Contains(job, "23 3 * * * root "+bin+"/acme.sh --cron --home "+ssl.AcmeHome+"\n") {
 		t.Fatal(job)
 	}
-	c := console{m, scripted(t, "y\ny\n")}
+	c := console{manager: m, v: scripted(t, "y\ny\n")}
 	if err := c.schedule(disableRenewal); err != nil {
 		t.Fatal(err)
 	}
@@ -292,5 +292,88 @@ func TestAutoRenewalAfterIssue(t *testing.T) {
 		if readJob() != existing {
 			t.Fatal("existing job overwritten")
 		}
+	}
+}
+
+func TestConfigureFormBackPreservesValues(t *testing.T) {
+	m := fixture(t)
+	c := console{manager: m, v: scripted(t, "example.org\n3000\n\n0\ny\n8080\n\n\ny\n")}
+	if err := c.configure(file{}, site{Kind: "proxy"}); err != nil {
+		t.Fatal(err)
+	}
+	files, err := m.list()
+	if err != nil || len(files) != 1 {
+		t.Fatal(files, err)
+	}
+	text := files[0].Text
+	if !strings.Contains(text, "listen 8080;") || !strings.Contains(text, "proxy_set_header Upgrade $http_upgrade;") {
+		t.Fatalf("back navigation lost values:\n%s", text)
+	}
+}
+
+func TestSiteHistoryReturnsToSiteDetailThenList(t *testing.T) {
+	m := fixture(t)
+	s := example()
+	s.Name = "example.org"
+	text, err := s.render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch, err := m.newConfig("http", "example.org", text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = m.apply(batch); err != nil {
+		t.Fatal(err)
+	}
+	v := scripted(t, "1\n4\nq\n0\nq\nparent-next\n")
+	c := console{manager: m, v: v}
+	if err := c.sites(); !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatalf("sites did not return to parent: %v", err)
+	}
+	if next, err := v.Ask("parent"); err != nil || next != "parent-next" {
+		t.Fatalf("navigation consumed wrong input: %q, %v", next, err)
+	}
+}
+
+func TestExistingConfigDetailReturnsToList(t *testing.T) {
+	m := fixture(t)
+	v := scripted(t, "i\n1\n"+m.main+"\nq\nq\nq\nparent-next\n")
+	c := console{manager: m, v: v}
+	if err := c.sites(); !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatalf("sites did not return to parent: %v", err)
+	}
+	if next, err := v.Ask("parent"); err != nil || next != "parent-next" {
+		t.Fatalf("navigation consumed wrong input: %q, %v", next, err)
+	}
+}
+
+func TestGlobalNestedMenuReturnsToGlobal(t *testing.T) {
+	m := fixture(t)
+	v := scripted(t, "4\nq\nq\nparent-next\n")
+	c := console{manager: m, v: v}
+	if err := c.global(); !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatalf("global did not return to parent: %v", err)
+	}
+	if next, err := v.Ask("parent"); err != nil || next != "parent-next" {
+		t.Fatalf("navigation consumed wrong input: %q, %v", next, err)
+	}
+}
+
+func TestCertificateActionDomainListReturnsToItsOwnMenu(t *testing.T) {
+	m := fixture(t)
+	if err := os.MkdirAll(ssl.Dir("example.org"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ssl.Dir("example.org"), "deployment.json"), []byte(`{"Cert":"/tmp/c","Key":"/tmp/k"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	v := scripted(t, "1\nq\nq\nparent-next\n")
+	c := console{manager: m, v: v, absolute: true, path: []string{"Nginx", "SSL 证书管理"}}
+	if err := c.actionMenu(nil); !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatalf("action menu error = %v", err)
+	}
+	if next, err := v.Ask("parent"); err != nil || next != "parent-next" {
+		t.Fatalf("navigation consumed wrong input: %q, %v", next, err)
 	}
 }

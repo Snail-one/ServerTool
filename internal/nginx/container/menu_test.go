@@ -38,7 +38,7 @@ func TestContainerNginxDetectedInInfoPanel(t *testing.T) {
 		t.Fatalf("unexpected containers: %+v", containers)
 	}
 	field, badge, ok := Summary()
-	if !ok || field.Label != "Container Nginx" || field.Value != "运行中" || !strings.Contains(field.Detail, "Docker · web · nginx:1.27") || !strings.Contains(badge, "运行中 1") {
+	if !ok || field.Label != "容器 Nginx" || field.Value != "运行中" || !strings.Contains(field.Detail, "Docker · web · nginx:1.27") || !strings.Contains(badge, "运行中 1") {
 		t.Fatalf("unexpected mode panel: %+v %q %t", field, badge, ok)
 	}
 }
@@ -199,5 +199,72 @@ esac
 		if got, e := c.published(); e != nil || got != want {
 			t.Fatal(got, e)
 		}
+	}
+}
+
+func TestPublishedPortBackReturnsToContainerList(t *testing.T) {
+	bin := t.TempDir()
+	for _, engine := range []string{"docker", "podman"} {
+		if e := os.WriteFile(filepath.Join(bin, engine), []byte(`#!/bin/sh
+case "$1" in
+ps) echo 'abc123 myapp image' ;;
+port) echo '80/tcp -> 0.0.0.0:4000' ;;
+*) exit 1 ;;
+esac
+`), 0700); e != nil {
+			t.Fatal(e)
+		}
+	}
+	t.Setenv("PATH", bin)
+	c := console{v: scripted(t, "1\n1\nq\n1\n1\n")}
+	got, err := c.published()
+	if err != nil || got != "127.0.0.1:4000" {
+		t.Fatalf("published = %q, %v", got, err)
+	}
+}
+
+func TestContainerManagementReturnsToSelectionList(t *testing.T) {
+	bin := t.TempDir()
+	script := `#!/bin/sh
+case "$1" in
+ps) printf 'a1|web1|nginx:latest|nginx -g daemon off;|running\na2|web2|nginx:latest|nginx -g daemon off;|running\n' ;;
+port) exit 0 ;;
+inspect) exit 0 ;;
+*) exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	v := scripted(t, "1\nq\nq\nparent-next\n")
+	if err := Run(v); !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatalf("Run error = %v", err)
+	}
+	if next, err := v.Ask("parent"); err != nil || next != "parent-next" {
+		t.Fatalf("navigation consumed wrong input: %q, %v", next, err)
+	}
+}
+
+func TestSwitchContainerCancelReturnsToCurrentManagement(t *testing.T) {
+	bin := t.TempDir()
+	script := `#!/bin/sh
+case "$1" in
+ps) printf 'a1|web1|nginx:latest|nginx -g daemon off;|running\n' ;;
+port) exit 0 ;;
+inspect) exit 0 ;;
+*) exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	v := scripted(t, "8\nq\nq\nparent-next\n")
+	if err := Run(v); !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatalf("Run error = %v", err)
+	}
+	if next, err := v.Ask("parent"); err != nil || next != "parent-next" {
+		t.Fatalf("navigation consumed wrong input: %q, %v", next, err)
 	}
 }

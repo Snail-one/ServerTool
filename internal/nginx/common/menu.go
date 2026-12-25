@@ -1,12 +1,44 @@
 package common
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 
 	"snail_tool/internal/ui"
 )
+
+// RunSteps runs prompt steps with 0 going back to the previous page and
+// q/cancel returning ErrCancelAction without replaying earlier pages.
+func RunSteps(steps ...ui.PromptStep) error {
+	var history []int
+	for index := 0; index < len(steps); {
+		step := steps[index]
+		if step.Enabled != nil && !step.Enabled() {
+			index++
+			continue
+		}
+		err := step.Run()
+		if errors.Is(err, ui.ErrCancelAction) {
+			return ui.ErrCancelAction
+		}
+		if errors.Is(err, ui.ErrReturnToMenu) {
+			if len(history) == 0 {
+				return ui.ErrReturnToMenu
+			}
+			index = history[len(history)-1]
+			history = history[:len(history)-1]
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		history = append(history, index)
+		index++
+	}
+	return nil
+}
 
 type Form struct {
 	V   *ui.UI
@@ -25,8 +57,13 @@ func (f *Form) Ask(label, def string) string {
 		f.Err = e
 		return def
 	}
-	if ui.IsReturnChoice(s) {
+	s = strings.TrimSpace(s)
+	if s == "0" {
 		f.Err = ui.ErrReturnToMenu
+		return def
+	}
+	if ui.IsReturnChoice(s) {
+		f.Err = ui.ErrCancelAction
 		return def
 	}
 	if s == "-" {
@@ -69,14 +106,27 @@ func (f *Form) Yes(label string, def bool) bool {
 }
 
 func Confirm(view *ui.UI, label string) error {
-	yes, e := view.Confirm(label + " (y/N)：")
-	if e != nil {
-		return e
+	for {
+		value, err := view.Ask(label + " (y/N)：")
+		if err != nil {
+			return err
+		}
+		value = strings.TrimSpace(value)
+		if value == "0" {
+			return ui.ErrReturnToMenu
+		}
+		if ui.IsReturnChoice(value) {
+			return ui.ErrCancelAction
+		}
+		switch strings.ToLower(value) {
+		case "y", "yes":
+			return nil
+		case "", "n", "no":
+			return ui.ErrCancelAction
+		default:
+			fmt.Println(ui.WarningText("请输入 y 或 n，或输入 0/q 返回"))
+		}
 	}
-	if !yes {
-		return ui.ErrReturnToMenu
-	}
-	return nil
 }
 
 func Pick(view *ui.UI, items []string) (int, error) {

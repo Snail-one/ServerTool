@@ -1,479 +1,356 @@
-# ServerTool 使用指南
+# ServerTool 项目架构、目录、外部程序与清理范围
 
-本文说明交互菜单、状态检测、Go 环境管理及安装更新的详细行为。安装与启动见 [README](../README.md)，命令、参数、环境变量和退出状态见 [CLI 参数说明](CLI.md)。
+本文面向维护者，说明代码结构、运行时读写的目录、调用的外部程序，以及各入口会清理、恢复或删除哪些内容。命令行参数见 [CLI 参数说明](CLI.md)，安装与构建见 [README](../README.md)。
 
-## 功能与交互
+## 1. 项目架构
 
-- 防火墙管理：主菜单第 1 项，检测并按确认安装 nftables，按 `sshd -T` 生效配置识别 SSH 端口，生成 `/etc/nftables.conf`
-- 容器管理：检测 Docker 和 Podman，按所选运行时进入对应菜单；容器操作以真实子命令显示，支持 `start`、`stop`、`restart`、`pause`/`unpause`、`inspect`、`logs`、`logs -f`、`exec`、Compose `down` 和非强制 `rm`；Compose 项目支持 `up -d`、`stop`、`restart`、不删除卷的 `down`，以及批量更新和重建；Docker 配置支持服务代理、构建与容器代理、日志轮转；选择安装 Podman 后，确认才会更新软件包索引并安装；资源清理按影响展示各类 prune 命令并逐次确认；卸载运行时可选择保留数据，完全卸载则经过强确认后永久删除确认页列出的数据，Docker 卸载会保留 containerd 软件包及 `/var/lib/containerd`
-- SSH 管理：顶部信息卡显示配置用户、SSH 端口、密钥登录、密码登录和 Root 登录策略，端口及认证策略读取自 `sshd -T`，返回菜单时自动更新；读取失败显示原因，仍可进入各项功能。按类型、指纹和备注查看当前用户的 SSH 公钥，输入编号可进入单把公钥的替换与删除页面、写入 SSH 随机端口与禁用密码登录等安全配置、查看当前 SSH 生效安全配置。公钥菜单的“编辑文件”自动依次查找 `vim`、`vi`、`nano` 并直接打开，不再选择编辑器；均未安装时提示安装编辑器
-- 配置管理：主菜单第 3 项。“终端环境”下依次为 `1 Bash 配置`、`2 Bash 自动补全`、`3 Vim 配置`、`4 tmux 配置`。“网络环境”中的 `5 HTTP/HTTPS 代理` 管理目标用户的 `~/.bashrc` 代理环境变量。普通用户的 Bash 提示符使用紫色用户名，root 使用纯橘色 `#FF7F00`，当前目录均为蓝色。选项 `4 tmux 配置` 写入底部状态栏样式，显示会话名称、窗口、主机名及日期时间，当前窗口使用蓝色背景；仅更新托管区块，保留其他配置，重复执行不会重复追加。配置写入目标用户（sudo 发起用户）的家目录；新建 tmux 服务时自动加载，已有会话执行 `tmux source-file ~/.tmux.conf` 生效。tmux 可从“系统工具 → 常用命令行工具”安装
-- 清理配置：支持按项清理 SSH、Vim、Bash、tmux、代理、防火墙、UPS、Docker 和 Go 环境配置；选项 11 单独按模块或全部清理备份，选项 12 清理全部配置并在成功后删除整个软件数据目录，选项 13 直接删除整个软件数据目录 `/var/lib/snailtool`，选项 14 扫描并清理系统临时目录、配置目录、软件数据目录及安装目录中因异常中断留下的本工具临时文件
-- 系统工具：主菜单第 4 项，“软件管理”下依次为 `1 常用命令行工具` 和 `2 软件包自动更新`。“系统管理”下的 `3 Swap 管理` 显示已启用的总容量，支持创建、删除和调整 `/swapfile`，默认创建容量为 1024 MiB，启用后写入 `/etc/fstab`。`4 UPS（NUT）` 管理 UPS，按 `c` 查看本次启动信息。常用工具按 curl、wget、bash-completion、tmux、btop、unzip、jq、ripgrep（rg）、tree、build-essential 排列；build-essential 提供 C/C++ 编译环境，并按包管理器选择对应编译工具包；bash-completion 提供 Bash 命令自动补全。所有工具均支持单独安装和批量安装
-- 开发环境：主菜单第 8 项，包含 `1 Go 语言环境`。Go 语言环境从 Go 官方 API 获取全部稳定版本，在 `/opt/go` 安装、更新、切换和卸载 amd64/arm64 Go，并为目标用户配置 PATH
+ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命令行命令共用同一入口；安装、卸载由独立的 `scripts/install.sh` 完成。配置和服务修改集中在 Go 包内，通过原子写入、备份和校验后生效。
 
-**主菜单 → 5 网络管理 → 1 WireGuard**可安装工具、管理接口和配置，并查看对端状态。
+### 1.1 入口与脚本
 
-SSH 管理的 `1 SSH 公钥`、`2 Root SSH 登录策略`、`3 SSH 安全策略` 和 `4 查看生效配置` 各自独立分页，按“访问与认证”“策略与诊断”分类。安全策略页先显示当前状态，选择 `1 配置安全策略` 后进入配置流程。安全策略和 Root 登录策略在进入页面及修改后自动读取状态。查看生效配置页按连接与认证、登录限制、转发与环境分组。按 `d` 切换中文概览与对应的指令原值，按 `r` 重新读取 `sshd -T`。各页均可按 `0/q` 返回 SSH 管理。
+| 路径 | 作用 |
+| --- | --- |
+| `main.go` | 进程入口；无参数时检查 root 并启动交互菜单，有参数时交给命令行解析 |
+| `commands.go` | 解析 `help`、`version`、`update`、`uninstall`、`clean-backups`、`clean-data`、`sync-docker-forward` |
+| `scripts/install.sh` | 下载、校验并原子替换程序；`--uninstall` 删除程序并可选择是否删除数据目录 |
+| `scripts/ssh.sh` | 不依赖主程序的独立 SSH 管理脚本，支持普通 Linux 和 Termux，使用独立的 `/var/lib/snailtool`（Termux 默认 `~/.snailtool`） |
+| `scripts/build_linux.sh` | 本地构建 Linux 二进制到 `dist/snail`，注入版本、提交和构建时间 |
+| `scripts/generate_release_notes.sh` | 根据 Git 提交和标签生成发布说明 |
+| `.github/workflows/ci.yml`、`release.yml` | 格式、`go vet`、单元测试、防火墙集成测试及 Release 发布 |
 
-SSH 安全策略不再根据配置用户是否为 root 自动决定禁用 root。配置时保留当前已有的 root 登录限制；当前允许 root 密码登录或未指定策略时，改为仅允许公钥登录。已禁用 root 时，重新配置不会自动恢复。完成安全策略配置后，可进入“SSH 管理 → 2 Root SSH 登录策略”，单独选择“仅允许 root 公钥登录”或“禁用 root SSH 登录（包括公钥）”；此入口只修改 root 登录策略，不改 SSH 端口或其他认证设置。禁用前要求确认已在另一终端使用普通用户公钥登录并验证 sudo 可用，工具无法自动验证这一点。操作前备份并校验配置；如果其他配置覆盖了目标策略则取消重载，校验或重载失败时尝试恢复原配置。请保留当前会话，测试成功后再关闭。
+### 1.2 Go 包结构
 
-工具安装页面统一通过包管理器的本地安装记录判断状态，检测与安装共用软件包映射；工具对应多个包时，全部安装才显示“已安装”。进入系统工具时批量查询一次，菜单徽标、已安装数量及批量安装筛选共用结果，安装后自动刷新，也可在工具页面选择 `r 刷新安装状态`。查询失败显示“检测失败”，不会误判为“未安装”；查询命令设有 5 秒超时。手动下载到 PATH、没有软件包安装记录的工具会显示“未安装”。这套查询不改变工具仅在启动时执行一次的启动检测。
+| 目录 | 职责 |
+| --- | --- |
+| `internal/app` | 主菜单、启动检测；`startup/` 保存本次启动耗时和结果，`status/` 探测用户环境、SSH、UPS、容器和 Go 状态 |
+| `internal/ui`、`internal/input`、`internal/log` | 终端界面、颜色与进度、输入校验、日志输出 |
+| `internal/system` | root 检查、`SUDO_USER` 目标用户解析、命令封装；`packagemanager/` 识别并查询 apt/dnf/yum/pacman/zypper/apk |
+| `internal/storage` | `/var/lib/snailtool` 路径、原子文件写入、符号链接和挂载点检查、备份与保留策略、托管文件哈希、配置区块标记 |
+| `internal/tempguard` | 临时文件保护锁，避免并发安装/清理与中断残留清理冲突 |
+| `internal/selfupdate` | 下载并执行仓库中的安装脚本，处理更新和卸载 |
+| `internal/firewall` | 防火墙菜单和配置；`internal/manager/` 组装环境，`configuration/` 管理 `/etc/nftables.conf`、生成、校验、同步、编辑和首次快照恢复，`access/`、`forward/`、`portmapping/` 管理规则，`settings/` 管理自启、Ping、计数器、内核转发、SSH 访问，`portpolicy/`、`listeners/`、`loadedrules/`、`traffic/` 负责状态和查看 |
+| `internal/ssh` | `keys/` 管理 `authorized_keys`，`security/` 管理 `sshd_config.d/99-custom.conf` 并同步防火墙，`rootlogin/` 管理 Root 登录策略，`status/` 展示 `sshd -T` |
+| `internal/configuration` | `bash/`、`completion/`、`vim/`、`tmux/`、`proxy/` 配置目标用户环境；`markerupgrade/` 批量升级旧配置标记 |
+| `internal/tools` | `commands/` 常用命令行工具；`unattended/` APT 自动更新；`swap/`、`ups/`、`golang/` 分别管理 Swap、NUT 和 Go；`startupinfo/` 展示启动信息 |
+| `internal/container` | 运行时检测；`docker/`、`podman/` 包含安装、卸载、容器列表、Compose 和资源清理；`compose/update/` 为两者共用的 Compose 命令封装；`docker/dockerconfig/` 管理服务代理、客户端代理和日志轮转 |
+| `internal/nginx` | `system/` 管理系统 Nginx、站点、证书部署和事务回滚；`container/` 管理容器 Nginx 和 Compose；`ssl/` 管理统一证书库、acme.sh 和续签；`common/` 提供共用校验和表单 |
+| `internal/network` | `wireguard/` 管理 WireGuard 工具、接口配置、对端、运行状态和快速配置 |
+| `internal/development` | 开发环境菜单（Go） |
+| `internal/cleanup` | 清理菜单；`backups/` 清理备份和旧备份，`softwaredata/` 删除数据目录，`temps/` 清理中断残留，`vscodeserver/` 卸载 VS Code Server |
+| `internal/version` | 构建版本、提交、日期和平台信息 |
 
-主菜单按“安全防护”“系统管理”“应用服务”“开发工具”分类，其中“应用服务”包含容器管理和 Nginx；使用彩色徽标显示工具版本，并在固定状态列显示 SSH 配置、容器运行时、Nginx 和 Go 语言环境状态。配置管理、系统工具和网络管理只显示名称。所有界面使用统一的橙色主视觉、`ServerTool › 功能 › 子功能` 路径标题、对齐的彩色快捷键和中文选择提示，并以 `0/q 返回`（同时兼容 `exit` 和输入“返回”）退出当前菜单；主菜单使用 `0/q 退出`。操作名称保持主文字，命令或影响说明统一显示为灰色 `-- 说明`，日志统一使用 `[信息]`、`[警告]` 和 `[错误]`。菜单和日志配色在非交互输出、`TERM=dumb` 或设置 `NO_COLOR` 时会自动关闭，空输入或无效输入不会执行容器清理。
+### 1.3 一致性与安全机制
 
-在支持清屏的交互终端中，进入子菜单、翻页或返回上一步会重新显示当前页面及其路径。重定向输出或使用 `TERM=dumb` 时保留连续记录。Compose 项目执行操作后重新查询状态。
+- 交互菜单需要 root；需要写入用户目录时以 `SUDO_USER` 为目标用户，否则取当前用户。
+- 配置写入前通常先校验、备份并检查文件未变化；写入使用同目录临时文件同步后原子替换。Nginx 批量配置和防火墙规则在失败时执行相应的回滚或保留提示。
+- 原生配置使用带 `SNAIL` 标记的托管区块，Vim 使用双引号注释；Docker 和 UPS 另外在备份目录保存 `.managed.sha256`，内容与写入记录不符时拒绝清理。
+- 删除路径前检查软链接、非普通文件、公共系统目录和挂载点；清理备份会核对文件身份和修改时间。
+- Go 程序直接使用标准库处理 HTTP 下载、SHA-256、gzip/tar 解包和证书校验；不调用 `curl`、`wget`、`tar` 或 `openssl` 完成这些工作。
 
-托管配置区块统一使用 `# ===== BEGIN SNAIL <模块名> CONFIG =====` 和对应的 `END` 标记。Vim 使用双引号作为注释符。旧版标记仍可识别和清理，重新写入对应区块时使用新格式。无需手动改名。若同一区块同时存在新旧标记、缺少一端或标记重复，请先核对原文件及备份。
+## 2. 程序运行使用的目录
 
-**批量升级旧标记**。运行 `sudo snail`，进入「3 配置管理 → m 升级配置标记」。预览按文件列出旧名称和新名称，`BEGIN` 与 `END` 成对更新。回车、`n` 或 `0/q` 取消。输入 `y` 后先复核所有待升级文件，再逐个原子替换，不重新生成配置、不加载防火墙规则、不重启服务。
+本节列出程序运行时会读取、创建、修改或删除的目录，以及生成的配置所引用的目录。`<用户>` 表示 `SUDO_USER` 或当前用户，`<域名>` 表示证书或站点域名；`backups/` 下的子目录按源文件的绝对路径还原层级（去掉开头的 `/`），例如 `/etc/nftables.conf` 对应 `backups/firewall/etc/nftables.conf.*`。
 
-- 检查当前配置用户的 `~/.bashrc` 和 `~/.ssh/authorized_keys`，以及系统文件 `/etc/ssh/sshd_config`、`/etc/ssh/sshd_config.d/99-custom.conf`、`/etc/nftables.conf`、`/etc/sysctl.d/99-snail-forwarding.conf`。通过 sudo 启动时使用 `SUDO_USER` 的主目录。
-- 不存在的文件和已升级的区块自动跳过。已停用的 `SNAIL COMMAND` 和 `SNAIL SSH PORTS` 不改名。标记异常或路径包含软链接时停止，待升级文件存在硬链接、特殊权限位或扩展访问控制列表时也会停止。
-- 升级标记不生成备份。若预览后文件发生变化，复核时会停止升级。写入期间失败时停止后续操作，已完成的文件不自动回滚。排除问题后可重新扫描，只升级剩余旧标记。
-
-菜单及确认框支持 `0`、`q`、`exit` 和“返回”直接回到上一层，取消操作无需再按一次回车。多步骤配置中的返回会回到实际显示过的上一个选择或输入页，只有第一步返回才退出到所属菜单；条件不适用而跳过的步骤不会出现在返回路径中。参数输入支持 `q`、`exit` 和“返回”回到上一步；数值字段中的 `0` 仍按该字段规则校验。普通 `(y/N)` 确认框仅 `y/yes` 会确认执行，直接回车取消；有明确默认值或要求输入指定短语的确认仍按提示处理，可选设置中的 `n/no` 仍表示不启用该设置。成功、失败或查看详情后的阅读暂停保持一次。清理配置完成后回到清理选择页；Compose 项目操作完成后回到项目列表。多运行时的清理和卸载先返回运行时选择；卸载确认返回卸载方式。
-
-Linux 交互终端中，按 `←` / `→` 移动光标，按 `Home` / `End` 或 `Ctrl+A` / `Ctrl+E` 跳到行首或行尾。`Backspace` 删除前一个字符，`Delete` 删除后一个字符，`Ctrl+W` 删除前一个单词，`Ctrl+U` 清空整行。输入框不保存历史，`↑` / `↓` 不会调出以前的内容。每次只粘贴一行。支持括号粘贴模式的终端会标记粘贴范围，工具会整段拒绝含换行的粘贴。旧终端只能根据连续到达的输入判断多行粘贴。管道输入仍逐行读取。
-
-从 SSH 管理回到主菜单时会刷新 SSH 状态，从容器管理返回时会刷新容器运行时的安装状态。清理配置后会同时刷新两项。启动信息保留本次启动时的检测结果。
-
-启动和刷新主菜单时，容器检测只检查 Docker、Podman 命令及 Docker 客户端版本。进入容器管理时，如果 Docker 客户端正常，会运行一次 `docker info`，超时时间为 10 秒。超时后仍可进入 Docker 菜单。要重新检测服务，请返回主菜单再进入容器管理。
-
-所有交互输入统一检查 UTF-8 编码、乱码替换字符、控制字符和不可见格式字符，发现异常时提示重新输入，不会自动删除异常字符后继续写入。单行上限为 64 KiB，超长内容整行丢弃，不会残留到下一次选择；支持 Windows CRLF 换行、中文描述及正常的制表符分隔。普通确认框输入其他内容会重新询问；输入结束时退出交互菜单；未以换行提交的操作或确认不会执行，读取失败也不会视为确认。菜单编号和端口仅接受十进制数字，不接受正负号、全角数字或小数；端口范围为 1–65535。
-
-SSH 公钥菜单用 `a` 添加公钥、`v` 编辑文件、`x` 清空列表中的公钥。添加时一次粘贴一行，按回车结束。按编号进入单把公钥后，用 `r` 替换或 `d` 删除。粘贴普通公钥进行替换时会沿用原条目的登录选项。清空公钥会保留注释和列表之外的内容。UPS 描述保留中文及内部引号，并在写入配置前转义引号和反斜杠。Docker 日志轮转会拒绝超出数值范围的大小及文件数量。
-
-## 数据与备份目录
-
-工具持久数据根目录为 `/var/lib/snailtool/`。防火墙、SSH、Docker、UPS 共用备份逻辑，分别存入 `backups/firewall/`、`backups/ssh/`、`backups/docker/`、`backups/ups/`；各模块下保留来源文件的绝对路径层级，避免不同目录中的同名文件混淆。例如：
+### 2.1 运行目录树
 
 ```text
-/var/lib/snailtool/backups/
-├── firewall/etc/nftables.conf.bak.时间戳-随机后缀
-├── ssh/etc/ssh/sshd_config.d/99-custom.conf.bak.时间戳-随机后缀
-├── nginx/etc/nginx/nginx.conf.bak.时间戳-数字后缀
-├── docker/etc/docker/daemon.json.bak.时间戳-随机后缀
-└── ups/etc/nut/ups.conf.original.json
+/
+├── etc/                                     系统配置和数据
+│   ├── apt/
+│   │   ├── apt.conf.d/                      自动更新策略、更新范围、软件包白名单
+│   │   ├── keyrings/                        docker.asc（安装写入，卸载删除）
+│   │   └── sources.list.d/                  docker.sources / docker.list
+│   ├── cron.d/                              snailtool-nginx-acme 续签任务
+│   ├── docker/                              daemon.json（日志轮转）
+│   ├── nginx/                               系统 Nginx 主配置目录（以 nginx -V 为准）
+│   │   ├── snailtool/
+│   │   │   ├── http/                        托管 HTTP 站点配置
+│   │   │   └── stream/                      托管 TCP/UDP 转发配置
+│   │   ├── conf.d/                          读取已有 Nginx 配置（可导入）
+│   │   ├── sites-enabled/                   读取已有站点配置
+│   │   ├── sites-available/                 读取已有站点配置
+│   │   └── http.d/                          读取已有 HTTP 配置
+│   ├── nut/                                 NUT 六份配置文件和首次备份来源
+│   ├── pki/
+│   │   ├── rpm-gpg/                         docker-ce.asc（RPM 系 Docker 安装）
+│   │   └── tls/certs/                       系统 CA 证书包（只读）
+│   ├── ssh/
+│   │   ├── sshd_config                      SSH INCLUDE 托管区块
+│   │   └── sshd_config.d/                   99-custom.conf 及其他 *.conf（读取端口）
+│   ├── ssl/                                 系统 CA 证书包（只读）
+│   ├── sysctl.d/                            99-snail-forwarding.conf
+│   ├── systemd/system/
+│   │   ├── snail-docker-forward.service     Docker 放行标记同步服务
+│   │   ├── docker.service、docker.socket   Docker 卸载处理
+│   │   ├── docker.service.d/                http-proxy.conf 服务代理
+│   │   ├── apt-daily.timer.d/               90-servertool-schedule.conf
+│   │   └── apt-daily-upgrade.timer.d/       90-servertool-schedule.conf
+│   ├── wireguard/                           <接口名>.conf
+│   └── yum.repos.d/                         docker-ce.repo（RPM 系 Docker 安装）
+├── home/
+│   └── <用户>/                              目标用户主目录；root 时为 /root/
+│       ├── .ssh/                            authorized_keys
+│       ├── .docker/                         config.json（构建与容器代理）
+│       ├── .config/containers/              Podman rootless 配置
+│       ├── .vscode-server/                  可被彻底删除
+│       ├── .vscode-server-insiders/         可被彻底删除
+│       └── .vscode-remote/                  旧版目录，可被彻底删除
+├── root/
+│   ├── .acme.sh/                            acme.sh 回退查找目录
+│   └── .config/containers/                  Podman rootful 配置
+├── opt/
+│   └── go/                                  Go 版本管理根目录
+│       ├── goX.Y.Z/
+│       │   ├── bin/                         go、gofmt
+│       │   └── .servertool-managed          工具托管标记
+│       └── current -> goX.Y.Z               当前版本软链接
+├── usr/
+│   ├── local/
+│   │   ├── bin/                             go、gofmt 命令软链接
+│   │   ├── go/                              官方 Go 安装目录（检测/确认后迁移删除）
+│   │   └── sbin/                            默认安装 snail、ups-onbatt-actions.sh、暂存文件
+│   ├── sbin/                                sshd、upsd（检测或执行）
+│   ├── bin/                                 upsc（检测或执行）
+│   ├── lib/
+│   │   ├── nut/                             usbhid-ups 检测
+│   │   └── os-release                       系统发行版信息回退（只读）
+│   ├── libexec/nut/                         usbhid-ups 检测
+│   └── share/
+│       ├── bash-completion/                 bash-completion 检测
+│       └── nginx/html/                      默认静态站点根目录
+├── lib/
+│   └── nut/                                 usbhid-ups 检测
+├── var/
+│   ├── lib/
+│   │   ├── snailtool/                       工具持久数据根目录
+│   │   │   ├── backups/
+│   │   │   │   ├── firewall/
+│   │   │   │   │   ├── state.original.json  防火墙接入前配置和自启状态
+│   │   │   │   │   └── etc/                 nftables.conf.bak.*、.original.json、备份锁
+│   │   │   │   ├── ssh/...                  按源路径保存 sshd 配置备份
+│   │   │   │   ├── docker/...               按源路径保存 Docker 配置备份与 .managed.sha256
+│   │   │   │   ├── ups/...                  按源路径保存 NUT 首次/历史备份与 .managed.sha256
+│   │   │   │   ├── nginx/...                按批次首个源文件路径保存 JSON 快照
+│   │   │   │   └── wireguard/etc/wireguard/ WireGuard 配置历史备份
+│   │   │   ├── certs/
+│   │   │   │   └── <域名>/                  fullchain.pem、privkey.pem、meta.json、deployment.json、after-install.sh
+│   │   │   ├── acme/                        acme.sh 独立工作目录
+│   │   │   ├── acme-webroot/                ACME HTTP 验证目录
+│   │   │   ├── nginx/                       容器 Nginx 数据
+│   │   │   │   ├── docker-compose.yml       Compose 配置
+│   │   │   │   ├── conf.d/                  容器站点配置
+│   │   │   │   └── html/                    容器静态网站目录
+│   │   │   └── tmp/                         配置编辑副本
+│   │   ├── docker/                          Docker 运行时数据（完全卸载时删除）
+│   │   └── containerd/                      containerd 数据（Docker 卸载时保留）
+│   ├── log/
+│   │   ├── nginx/                           Nginx 日志（读取）
+│   │   └── unattended-upgrades/             APT 自动更新日志（读取）
+│   ├── cache/                               Nginx 缓存路径（由生成的配置引用）
+│   ├── www/                                 静态网站默认路径前缀 /var/www/<域名>
+│   └── run/docker.sock                      Docker 本机套接字路径
+├── run/
+│   ├── nut/                                 NUT 配置引用的 pipe/lock 运行时路径
+│   └── user/<UID>/                          Podman rootless 运行时目录（检查并作为环境变量传入）
+├── tmp/                                     临时文件和锁
+│   ├── .servertool-temps-<UID>.lock         临时文件保护锁
+│   ├── .servertool-docker-forward-<UID>.lock Docker 放行标记同步锁
+│   ├── servertool-install.*                 安装脚本临时目录
+│   ├── servertool-action-*.sh               更新/卸载临时脚本
+│   └── servertool-docker-gpg-* 等           其他可识别残留（详见 4.4）
+├── proc/                                    只读虚拟文件系统
+│   ├── swaps                                活动 Swap 信息
+│   ├── self/mountinfo                       删除前挂载点检查
+│   ├── <pid>/                               进程 status、cmdline、exe、cwd、fd
+│   ├── <ppid>/environ                       调用方代理环境检测
+│   └── sys/net/...                          内核 IPv4/IPv6 转发状态
+└── dev/zero                                 Swap 分配回退写入来源
 ```
 
-数据根目录及所有备份子目录按需创建并设置为 `0700`，备份文件为 `0600`，仅 root 可访问。防火墙、SSH、Docker 配置修改通常生成独立备份；工具直接管理的内核转发配置文件不创建备份；每个模块内、每个来源配置文件最多保留最近 **10 份**标准历史备份，新备份完整写入并同步成功后才淘汰超额旧备份。按备份文件修改时间保留较新记录，本次新备份始终保留；不同来源文件互不占用名额。同一备份目录通过私有的 `.snailtool-backup.lock` 串行处理创建与淘汰，避免多个进程同时整理历史。
+说明：`/etc` 下若干目录还会被“清理中断临时文件”直接扫描；`/etc/os-release`、`/etc/timezone`、`/etc/localtime`、`/etc/fstab`、`/etc/nginx/nginx.conf` 等文件位于上述目录中，按需读取或修改。备份目录中的 `...` 表示由源文件绝对路径生成的嵌套子目录，并非固定目录名。
 
-Docker 和 UPS 新写入的配置在对应备份目录保存 `.managed.sha256` 归属记录，供清理前核对当前内容。这些记录不计为历史备份，也不随“清理备份”删除；移除托管设置后清除相应记录，删除整个数据目录时一并移除。旧版本没有记录或记录与文件不符时，不按相似字段、节名推断归属，需手动核对。
+### 2.2 数据根目录 `/var/lib/snailtool/`
 
-UPS 首次备份不参与历史备份淘汰，仍以 JSON 快照单独保存原文件内容、权限和属主，恢复时一并还原。自动上限仅处理统一目录中对应来源文件的标准时间戳备份，不扫描旧位置或删除手工命名文件。已有超额历史在该文件下一次成功备份时整理，没有定时扫描、容量或保留天数限制。新备份写入失败时不淘汰历史；淘汰失败时报告错误、保留已保存的新备份，并停止对应配置写入。
+| 目录 | 说明 |
+| --- | --- |
+| `/var/lib/snailtool/` | 工具持久数据根目录，按需创建并设置为 `0700`；“清理全部配置”“删除软件数据目录”和卸载确认删除时整体删除 |
+| `/var/lib/snailtool/backups/` | 所有模块备份的父目录 |
+| `/var/lib/snailtool/backups/firewall/` | 防火墙备份目录；按来源路径创建 `etc/`，保存 `/etc/nftables.conf` 历史备份、`etc/nftables.conf.original.json`、`.snailtool-backup.lock`，并保存首次状态 `state.original.json` |
+| `/var/lib/snailtool/backups/ssh/` | SSH 备份目录；按来源路径创建 `etc/ssh/`、`etc/ssh/sshd_config.d/` 等子目录 |
+| `/var/lib/snailtool/backups/docker/` | Docker 备份目录；按来源路径创建 `etc/docker/`、`etc/systemd/system/docker.service.d/`、`home/<用户>/.docker/`（或 `DOCKER_CONFIG` 对应路径）等子目录，并保存 `.managed.sha256` |
+| `/var/lib/snailtool/backups/ups/` | UPS 备份目录；按来源路径创建 `etc/nut/`、`/usr/local/sbin/` 对应子目录，保存 `*.original.json`、历史备份和 `.managed.sha256` |
+| `/var/lib/snailtool/backups/nginx/` | Nginx 批量备份目录；按批次首个源文件路径创建子目录（通常为 `etc/nginx/`），保存整批变更的 JSON 快照 |
+| `/var/lib/snailtool/backups/wireguard/` | WireGuard 备份目录；按来源路径创建 `etc/wireguard/`，保存接口配置历史备份 |
+| `/var/lib/snailtool/certs/` | 统一证书库根目录 |
+| `/var/lib/snailtool/certs/<域名>/` | 单个域名的 `fullchain.pem`、`privkey.pem`、`meta.json`、`deployment.json`、`after-install.sh`；泛域名目录名把 `*.` 转为 `_wildcard.` |
+| `/var/lib/snailtool/acme/` | acme.sh 独立工作目录，通过 `acme.sh --home` 使用 |
+| `/var/lib/snailtool/acme-webroot/` | ACME HTTP-01 验证目录，容器内挂载为 `/var/lib/nginx/snail-acme` |
+| `/var/lib/snailtool/nginx/` | 容器 Nginx 数据目录，包含 `docker-compose.yml`、站点配置和网站文件 |
+| `/var/lib/snailtool/nginx/conf.d/` | 容器 Nginx 站点配置，挂载到容器 `/etc/nginx/conf.d`；自动生成的站点配置命名为 `snail-*.conf` |
+| `/var/lib/snailtool/nginx/html/` | 容器 Nginx 静态网站目录，挂载到容器 `/usr/share/nginx/html`；首次创建写入默认首页 |
+| `/var/lib/snailtool/tmp/` | 配置编辑副本目录，保存 `.snail-nftables-edit-*.conf`、`.wireguard-edit-*.conf` |
 
-备份写入、恢复及常规清理只使用新目录和新格式，不迁移旧位置的备份。旧备份可通过独立的“清理旧备份”入口确认删除。实际生效的系统配置和用户配置仍保留原位置；下载、校验、原子替换和 Go 安装事务使用的临时文件不归入持久备份目录。
+### 2.3 用户主目录 `<用户主目录>/`
 
-从“清理配置 → 11 清理备份”进入，可查看当前备份数量、总大小及保留上限，分别清理防火墙、SSH、Docker、UPS、WireGuard、Nginx 备份，或清理全部。操作前显示文件数量和总大小，确认后永久删除所选备份；防火墙和 UPS 首次快照也在手动清理范围内。直接回车、拒绝或未收到确认均保留备份。
+目标用户由 `SUDO_USER` 或当前用户决定；以 root 运行时上述路径落在 `/root/`。
 
-该页面的 `6 清理旧备份` 单独扫描旧位置：`/etc/nftables.conf.bak.时间戳[-随机数字]`、`/etc/ssh/sshd_config.bak.时间戳`、`/etc/ssh/sshd_config.d/*.conf.bak.时间戳`、`/etc/docker/daemon.json.bak.时间戳`，以及 `/etc/nut/` 下六份已知配置（`nut.conf`、`ups.conf`、`upsd.conf`、`upsd.users`、`upsmon.conf`、`upssched.conf`）的 `.bak` 和 `/usr/local/sbin/ups-onbatt-actions.sh.bak`。时间戳采用 `YYYYMMDD_HHMMSS`，也接受后接随机数字的形式。不会泛扫系统中的所有 `.bak` 文件。
+| 目录 | 说明 |
+| --- | --- |
+| `<用户主目录>/` | 用户配置文件和用户级工具目录的父目录 |
+| `<用户主目录>/.ssh/` | 保存 `authorized_keys`，管理 SSH 公钥托管区块 |
+| `<用户主目录>/.docker/` | 保存 Docker 客户端 `config.json`；设置 `DOCKER_CONFIG` 时改用该环境变量目录，不再使用此目录 |
+| `<用户主目录>/.config/containers/` | Podman rootless 用户配置；Podman 完全卸载时删除，rootful 对应 `/root/.config/containers/` |
+| `<用户主目录>/.vscode-server/`、`<用户主目录>/.vscode-server-insiders/`、`<用户主目录>/.vscode-remote/` | VS Code Server 安装目录；仅在“彻底删除 VS Code Server”时删除 |
+| `/root/.acme.sh/` | 未在 PATH 找到 `acme.sh` 时的回退查找目录（实际读取 `/root/.acme.sh/acme.sh`） |
 
-检测后完整列出每个文件的路径、大小和修改时间，并显示文件数量与总大小；用户确认后才删除清单中的文件。路径和名称不能证明备份一定来自本工具，需核对清单。拒绝、回车或输入结束均保留文件；文件在确认期间被修改或替换、匹配路径含软链接时停止。旧备份清理不随“清理全部配置”或卸载自动执行。
+该目录下直接读写的配置文件还包括 `~/.bashrc`、`~/.vimrc`、`~/.tmux.conf`，均只修改带 `SNAIL` 标记的托管区块（`~/.vimrc` 兼容旧版整份模板）。
 
-“清理全部本工具配置”会在确认前展示各项影响及备份合计，全部配置清理成功后删除整个 `/var/lib/snailtool`（包括备份、首次快照、锁文件、隐藏文件、其他文件和子目录），无需再次确认；配置或服务操作失败时立即停止后续清理，并保留数据目录及备份；已完成的步骤不会自动回滚。确认页面同时展示整目录删除范围。数据目录删除失败时明确提示配置已清理、目录删除未完成，不会将整体清理报告为成功。“卸载程序”先询问是否删除整个 `/var/lib/snailtool`，默认保留。选择 `y` 才删除整个目录，包括全部备份、首次快照、锁文件、隐藏文件和子目录，成功后再删除程序；目录删除失败则停止卸载并保留程序。选择 `n`、回车或输入结束均保留数据和备份，只卸载程序；输入 `0/q` 则取消整个卸载。实际生效的系统和用户配置不会随卸载删除。
+### 2.4 系统配置目录
 
-独立的“清理备份”操作只删除已列出的备份文件，保留其他持久数据、无关文件、正在写入的临时文件和空目录。确认后新增的备份不会被删除；已列出的备份被替换或修改时停止清理。备份目录及文件存在软链接或其他异常类型时停止，不跟随链接删除外部内容。
+| 目录 | 说明 |
+| --- | --- |
+| `/etc/` | 直接扫描其子项清理中断临时文件；读取 `/etc/os-release`、`/etc/timezone`、`/etc/localtime`、`/etc/fstab` 等文件；原子写入时在目标文件所在目录创建临时文件 |
+| `/etc/ssh/` | 管理 `/etc/ssh/sshd_config` 中的 `SSH INCLUDE` 区块，并读取 `Include` 的配置 |
+| `/etc/ssh/sshd_config.d/` | 管理工具生成的 `99-custom.conf`（`SSHD` 区块），并读取 `*.conf` 检查 SSH 端口；启动检测和临时文件清理也会访问 |
+| `/etc/docker/` | 管理 `daemon.json` 的 Docker 日志轮转配置；Docker 安装/卸载和临时文件清理也访问此目录 |
+| `/etc/systemd/system/` | 写入 `snail-docker-forward.service` 和 APT 定时器 drop-in 目录；Docker 卸载检查服务单元和 socket 文件 |
+| `/etc/systemd/system/docker.service.d/` | 管理 Docker 服务代理 `http-proxy.conf`；清理时扫描临时文件 |
+| `/etc/systemd/system/apt-daily.timer.d/`、`/etc/systemd/system/apt-daily-upgrade.timer.d/` | 写入 `90-servertool-schedule.conf`，调整 APT 定时器触发时间、时区、随机延迟和补跑 |
+| `/etc/sysctl.d/` | 写入或删除 `99-snail-forwarding.conf`，保存 IPv4/IPv6 转发的持久配置 |
+| `/etc/apt/apt.conf.d/` | 写入自动更新配置 `99-z-servertool-unattended-upgrades.conf`、`99-zz-servertool-update-scope.conf`、`99-zzz-servertool-package-whitelist.conf` |
+| `/etc/apt/sources.list.d/`、`/etc/apt/keyrings/` | Docker 安装写入 `docker.sources`、`docker.asc`；卸载删除对应文件；中断临时文件清理扫描这些目录 |
+| `/etc/yum.repos.d/`、`/etc/pki/rpm-gpg/` | RPM 系发行版安装 Docker 时写入 `docker-ce.repo`、`docker-ce.asc`；卸载删除；临时文件清理扫描 |
+| `/etc/nut/` | 管理 `nut.conf`、`ups.conf`、`upsd.conf`、`upsd.users`、`upsmon.conf`、`upssched.conf` 的 UPS 配置和首次备份/恢复；临时文件清理扫描 |
+| `/etc/cron.d/` | 写入、禁用 `snailtool-nginx-acme`，配置 acme.sh 每日续签任务 |
+| `/etc/nginx/` | 系统 Nginx 配置根目录；主配置实际路径以 `nginx -V` 的 `--conf-path` 为准（默认 `/etc/nginx/nginx.conf`）；读取 `conf.d/`、`sites-enabled/`、`sites-available/`、`http.d/` 中的已有配置 |
+| `<Nginx 主配置目录>/snailtool/http/`、`<Nginx 主配置目录>/snailtool/stream/` | 系统 Nginx 托管站点和 TCP/UDP 转发配置目录；停用文件以 `.conf.off` 结尾 |
+| `/etc/wireguard/` | 读取/创建/编辑/删除接口配置 `<接口名>.conf`，修改前备份到数据目录；卸载工具时保留 |
+| `/etc/ssl/`、`/etc/ssl/certs/`、`/etc/pki/tls/certs/` | 读取系统 CA 证书包路径，用于生成 HTTPS 上游配置 |
+| `/usr/share/bash-completion/` | 检测 `/usr/share/bash-completion/bash_completion` 是否存在；兼容旧路径 `/etc/bash_completion` |
 
-“清理配置 → 13 删除软件数据目录”是独立操作：展示目标路径及删除范围后，确认一次便删除整个 `/var/lib/snailtool`，包括全部备份、首次快照、备份锁、隐藏文件、其他文件和空目录。它直接删除数据目录，现有系统和用户配置、已安装的主程序及其他软件保持原状；如需恢复配置，应先执行对应配置清理。首次快照删除后无法再通过它还原接入前状态。返回、拒绝或未收到确认均不删除；目录不存在时不创建目录。目标及父目录为软链接时停止，内部软链接只删除链接自身；删除范围包含挂载点、备份锁被占用或目录在确认期间被替换时停止。后续配置操作需要备份时会重新创建数据目录。
+### 2.5 安装、运行时和第三方程序目录
 
-## 清理配置范围
+| 目录 | 说明 |
+| --- | --- |
+| `/usr/local/sbin/` | 默认程序安装目录；安装包暂存 `.snail.new.<PID>`；保存 UPS 断电脚本 `ups-onbatt-actions.sh`；清理中断临时文件扫描该目录 |
+| `/usr/local/bin/` | 可选的 `go`、`gofmt` 命令软链接目录；卸载/清理 Go 时只删除指向 `/opt/go/current/bin/` 的链接 |
+| `/usr/local/go/`、`/usr/local/go/bin/` | 官方 Go 安装位置；检测到后在安装/更新或迁移时经确认删除并清理 `~/.bashrc` 中相关环境变量 |
+| `/opt/go/` | Go 版本管理根目录；保存 `goX.Y.Z/`、`current` 软链接、`.servertool-managed` 标记及下载/安装/修复临时项；临时文件清理扫描该目录 |
+| `/opt/go/goX.Y.Z/`、`/opt/go/goX.Y.Z/bin/` | 单个工具管理的 Go 版本目录及其 `go`/`gofmt` 可执行文件 |
+| `/usr/sbin/`、`/sbin/` | 执行 `/usr/sbin/sshd`；检测 `upsd`（`/usr/sbin/upsd`、`/sbin/upsd`） |
+| `/usr/bin/` | 检测或执行 `upsc`（`/usr/bin/upsc`）等系统工具 |
+| `/lib/nut/`、`/usr/lib/nut/`、`/usr/libexec/nut/` | 检测 `usbhid-ups` 驱动是否存在 |
+| `/usr/lib/` | 读取 `/usr/lib/os-release` 作为 `/etc/os-release` 的回退系统信息 |
+| `/usr/share/nginx/html/` | 系统/容器 Nginx 默认静态站点根目录；容器内对应 `/usr/share/nginx/html` |
+| `/var/lib/docker/` | Docker 镜像、容器、卷和运行时数据；仅 Docker 完全卸载时删除，普通卸载保留 |
+| `/var/lib/containerd/` | containerd 数据目录；Docker 卸载不删除，保留该目录和 containerd 软件包 |
+| `/var/log/nginx/` | 读取 Nginx 日志文件并查看 `snail-<域名>.log` 最近内容 |
+| `/var/log/unattended-upgrades/` | 读取 APT 自动更新日志和 dpkg 日志 |
+| `/var/cache/` | Nginx 缓存路径 `/var/cache/<站点/标识>` 由生成的配置引用 |
+| `/var/www/` | 添加静态网站时的默认网站目录前缀（`/var/www/<域名>`），目录不存在时会要求用户提供已有目录 |
+| `/run/nut/` | 生成的 NUT 配置引用 `upssched.pipe` 和 `upssched.lock` 运行时路径 |
+| `/run/user/<UID>/` | Podman rootless 完全卸载时检查并以目标用户设置 `XDG_RUNTIME_DIR` |
+| `/var/run/docker.sock` | 检测 Docker 防火墙后端时连接的本机 Docker 套接字路径 |
 
-从主菜单按 `c` 进入“清理配置”。
+### 2.6 临时目录、锁和虚拟文件系统
 
-“清理配置”先列出十项数字选项和 Nginx 快捷入口，再列出备份、全部配置清理、软件数据目录删除和中断临时文件清理。选项 1–4 分别清理本工具的 SSH 公钥、SSH 安全策略、Vim 和 Bash 配置，选项 6 清理 HTTP/HTTPS 代理配置；选项 11 管理备份；选项 12 执行全部配置清理（包含 Nginx），成功后删除整个 `/var/lib/snailtool` 数据目录；选项 13 独立删除整个软件数据目录；选项 14 只清理可识别的中断临时文件。其他单独入口如下：
+| 目录/路径 | 说明 |
+| --- | --- |
+| `/tmp/`、`${TMPDIR:-/tmp}/` | 存放临时文件和保护锁。Go 程序使用系统临时目录，安装脚本优先使用 `TMPDIR`（默认 `/tmp`） |
+| `/tmp/.servertool-temps-<UID>.lock` | 临时文件保护锁，Go 程序和安装脚本共用；进程退出后保留空锁文件，不随数据目录删除 |
+| `/tmp/.servertool-docker-forward-<UID>.lock` | Docker 放行标记同步服务运行时的锁 |
+| `/tmp/` 及 `/etc` 等目录中的 `servertool-*`、`.servertool-*`、`.snail-*`、`snail-ssh-key-*`、`snail-sshd-*` 等 | 安装、更新、Docker 安装、SSH 校验、原子写入和防火墙校验使用的临时文件；具体匹配规则和清理范围见 4.4 |
+| `/opt/go/`、`/` 下的临时项 | `/opt/go/` 中的 Go 下载/安装/修复/切换/备份残留；根目录 `/` 下的 `.servertool-swap-*`、`.servertool-swap-backup-*` Swap 残留 |
+| `/proc/` | 只读虚拟文件系统：读取 `/proc/swaps`（活动 Swap）、`/proc/self/mountinfo`（挂载点检查）、进程的 `status`/`cmdline`/`exe`/`cwd`/`fd`、父进程 `environ`（代理环境检测）和 Nginx worker 的 `task/<pid>/children`；临时文件清理通过 `/proc` 判断文件是否仍被使用 |
+| `/proc/sys/` | 读取 `/proc/sys/net/ipv4/ip_forward` 和 `/proc/sys/net/ipv6/conf/all/forwarding` 显示内核转发状态 |
+| `/dev/zero` | 仅作 Swap 分配失败时的回退零写入来源 |
 
-| 选项 | 配置 | 清理行为 |
+## 3. 调用的外部程序
+
+Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）；缺少可选命令时会提示或回退。包管理器按可用性选择，不会同时调用多种。
+
+| 功能/模块 | 调用的程序 | 主要用途 |
 | --- | --- | --- |
-| 5 | tmux | 移除目标用户 `~/.tmux.conf` 中的托管区块，保留其他内容；已有 tmux 会话保持当前设置 |
-| 7 | UPS | 停止并禁用相关 NUT 服务；有首次备份的文件恢复其内容、权限和属主，没有备份时仅清理与本工具写入记录一致的配置和原样生成的断电脚本；无记录或被手动修改时保留并报错 |
-| 8 | Docker | 先验证配置与本工具写入记录一致，再移除 `daemon.json` 中的 `log-driver`、`log-opts` 及代理 drop-in 中的 HTTP_PROXY、HTTPS_PROXY、NO_PROXY，保留其他 JSON 和 systemd 设置；缺少记录或文件已修改时停止并保留；按需 daemon-reload，并通过 try-restart 重启正在运行的 Docker 服务 |
-| 9 | Go 环境 | 移除目标用户 `~/.bashrc` 中的 Go 托管 PATH 区块，以及仍指向 `/opt/go/current/bin/` 的 go/gofmt 命令链接，保留其他配置、命令和安装版本 |
-| 10 | 防火墙 | 有首次快照时恢复接入前完整配置、权限、所有者及开机自启，覆盖接入后的文件修改；无首次快照时只移除可识别托管区块，文件没有其他配置时关闭加载该文件的自启；删除当前内核中的 `inet snail` 表，保留其他表 |
-| n | Nginx | 断开托管目录，保留站点文件、证书和网站数据 |
+| 账户与通用 | `getent`、`groups`、`systemctl`、`journalctl`、`sh`、`/bin/sh`、`bash`、`runuser`、`groupdel`、`stty`、`uname` | 读取用户和用户组、服务/定时器/套接字管理、执行脚本和证书动作、以目标用户执行 Podman、删除 docker 组、终端宽度、识别平台和架构 |
+| 软件包管理 | `apt`、`apt-get`、`dnf`、`yum`、`pacman`、`zypper`、`apk`；`dpkg-query`、`rpm` | 安装/卸载工具、nftables、Docker、Podman、Nginx、NUT、WireGuard、vim、bash-completion、unattended-upgrades，并查询已安装状态 |
+| Docker 安装 | `gpg`、`dpkg`、`uname`、`journalctl` | 校验 Docker 仓库密钥指纹、获取 dpkg 架构、读取安装失败日志 |
+| 防火墙 | `nft`、`unshare`、`systemctl`、`sysctl`、`/usr/sbin/sshd`、`ss`、`iptables`、`ip6tables`、`docker`、`dockerd`、`vim`/`vi`/`nano` | 校验/加载/查询/删除规则，隔离比较配置，自启和内核转发，识别 SSH 端口和监听端口，Docker 放行标记同步，编辑配置 |
+| SSH | `/usr/sbin/sshd`、`ssh-keygen`、`systemctl`、`nft`、`ss`、`vim`/`vi`/`nano` | 读取/校验生效配置，验证公钥，重载 ssh/sshd，切换端口时更新防火墙，查看和编辑 `authorized_keys` |
+| 配置管理 | `vim`/`vi`/`nano`、`bash`、包管理器 | 编辑公钥文件，校验 `~/.bashrc` 中的代理环境变量，安装 bash-completion 和 vim |
+| 常用工具 | 系统包管理器 | 安装 curl、wget、tmux、btop、unzip、jq、ripgrep、tree、build-essential 等 |
+| APT 自动更新 | `apt-config`、`apt-get`、`unattended-upgrade`、`systemctl`、`timedatectl`、`systemd-analyze`、`python3` | 读取/校验 APT 策略、安装自动更新包、启动定时器、读取时区和校验日历表达式及包名正则 |
+| Swap | `fallocate`、`mkswap`、`swapon`、`swapoff`、`blkid`、`chattr` | 分配、格式化、启用/停用、识别 Swap；btrfs 上设置 `+C` |
+| UPS（NUT） | 包管理器、`dpkg-query`、`rpm`、`pacman`、`systemctl`、`lsusb`、`upsc` | 安装 NUT、管理 `nut-driver@ups`/`nut-server`/`nut-monitor`、列出 USB 设备、验证 UPS 通信 |
+| 容器管理 | `docker`、`dockerd`、`podman`、`docker compose`/`docker-compose`、`podman compose`/`podman-compose`、`systemctl`、`journalctl`、`gpg`、`dpkg`、`uname`、`runuser`、`groupdel`、`sh` | 容器、镜像、网络、卷、Compose 项目、日志和资源清理；Docker 官方脚本安装通过 `sh` 执行下载脚本；Podman 完全卸载通过 `runuser` 清理用户数据 |
+| Nginx（系统与证书） | `nginx`、`systemctl`、`journalctl`、`tail`、`diff`、`vim`/`vi`/`nano`、`acme.sh`（或 `/root/.acme.sh/acme.sh`）、`/bin/sh` | 检测配置路径、测试/加载/查看配置、管理服务、查看日志、生成差异预览、编辑配置、申请/续签证书和执行证书动作 |
+| Nginx（容器） | `docker`、`podman`、对应 Compose 命令、`systemctl`（证书动作） | 查询/管理 Nginx 容器、执行容器内 `nginx -t`/`nginx -s reload`、Compose 拉取和启动、重启/删除容器 |
+| WireGuard | `wg`、`wg-quick`、`systemctl`、`ip`、包管理器、`vim`/`vi`/`nano` | 生成密钥、查看接口/对端/握手流量、启停接口、设置自启、编辑配置、安装/卸载 `wireguard-tools` |
+| 清理与卸载 | `systemctl`、`nft`、包管理器、`groupdel`、`runuser`、`snail` | 清理防火墙/NUT/Docker/Podman/Nginx/WireGuard/Go；卸载时调用已安装程序自身的 `clean-data --yes` |
 
-单项清理和全部清理都会先确认操作范围。防火墙清理会解除 `inet snail` 表实施的限制；UPS 自动断电处理会停止；Docker 重启可能影响容器。UPS 首次备份损坏、无备份的断电脚本被手动修改，或其他步骤失败时会报告错误并保留统一备份。文件操作拒绝通过软链接修改配置。
+`scripts/install.sh` 另需 `awk`、`chmod`、`flock`、`install`、`mktemp`、`mv`、`sed`、`stat`、`uname`、`curl` 或 `wget`、`sha256sum` 或 `shasum`、`id`、`rm`、`sleep`、`stty`。独立脚本 `scripts/ssh.sh` 使用 `awk`、`sed`、`stat`、`cp`、`chmod`、`chown`、`mv` 以及 `sshd`、`nft` 和系统服务管理命令。
 
-“清理配置 → 14 清理中断临时文件”扫描系统临时目录、`/tmp`、本工具会写入的 `/etc` 配置目录、`/var/lib/snailtool/tmp`、`/var/lib/snailtool/backups/firewall`、默认安装目录 `/usr/local/sbin` 和 `/opt/go`。只匹配本工具自己的残留：原子写入的 `.servertool-atomic-*`、防火墙校验用的 `.snail-nftables-*.conf` 和 `.snail-ssh-ports-*.nft`、防火墙和 WireGuard 编辑副本 `.snail-nftables-edit-*.conf`、`.wireguard-edit-*.conf`，以及首次快照暂存文件 `.firewall-original-*`、默认主程序暂存文件 `.snail.new.<PID>`、临时目录中的安装脚本、Docker 密钥、SSH 校验文件和 `servertool-install.*` 目录，以及 Go 安装、修复、下载和备份残留。其他文件保留。仍被进程打开、或目录中仍有文件被打开、或被用作工作目录的残留会单独提示并保留，不进入删除清单。扫描目录时，其他程序删掉自己的临时文件不会中断本次清理。列出路径后确认才删除；确认后、每一项删除前再次核对文件身份和占用。确认期间文件被替换、名称匹配但类型不符、Go 残留类型或备份归属异常、扫描目录是软链接，或删除范围含挂载点时停止。删除 Go 备份目录后无法再用它恢复中断前的旧版本。
+## 4. 会清理哪些内容
 
-安装、更新和配置操作在临时文件的整个使用期间持有共享保护锁，包括文件已关闭、后续步骤仍需使用它的间隔。选项 14 在扫描和整批删除期间持有独占锁：已有操作未结束时停止清理，清理期间新操作提示稍后重试。确认提示期间不长期占锁，确认后会重新获取锁并复查清单。锁固定保存在 `/tmp/.servertool-temps-UID.lock`，不受 `TMPDIR` 影响，也不随软件数据目录删除；进程退出时系统自动释放占用，保留空锁文件以避免不同进程锁住不同文件。独立安装脚本需要 `flock` 命令。旧版进程不参与该锁协议，升级后应结束旧版安装、更新进程再清理。
+### 4.1 “清理配置”菜单（主菜单 `c`）
 
-“清理全部配置”处理目标用户及上述系统配置，不卸载软件，不删除 Go 安装目录、Docker/Podman 容器、镜像、数据卷、软件源或包管理器密钥。旧位置备份仍需从“清理旧备份”查看完整清单并独立确认。已经运行的终端和 tmux 会话不会自动回退环境或样式，需重新登录或重建会话后查看效果。
-
-### 彻底删除 VS Code Server
-
-从“清理配置 → 15 彻底删除 VS Code Server”进入。请通过普通 SSH 或服务器本机终端运行。通过 `sudo` 启动时，目标用户为 `SUDO_USER`。
-
-确认后，工具会停止目标用户的 VS Code Server 进程并永久删除家目录下的 `~/.vscode-server`、`~/.vscode-server-insiders` 和旧版 `~/.vscode-remote`。远程会话会断开，目录中的远程扩展、设置、缓存和日志会一并删除。项目文件、项目中的 `.vscode` 和其他账户的安装保留。此入口处理 Remote-SSH 的默认安装路径。VS Code 下次连接时会重新安装服务端。
-
-## nftables 防火墙
-
-从“主菜单 → 1 防火墙管理”进入，需要使用 root 权限运行 ServerTool。工具先检测 `nft`，未安装时询问是否通过系统包管理器安装 `nftables`；拒绝安装即返回。
-
-防火墙主配置仍为 `/etc/nftables.conf`，备份保存到 `/var/lib/snailtool/backups/firewall/etc/`。校验和原子写入的临时文件继续在目标文件所在目录创建，完成后清除。
-
-防火墙清理统一从“清理配置 → 10 清理防火墙配置”进入，防火墙管理菜单不另设清理入口。进入后先展示清理范围，确认后删除本工具的 `inet snail` 表，立即解除该表的入站限制，并恢复首次修改前记录的配置文件、权限、所有者和开机自启状态。首次修改前文件不存在时，清理会删除本工具创建的文件。首次快照在生成、编辑、加载配置或切换开机自启之前保存，后续操作不会覆盖；软件安装及其他规则表不属于恢复范围。不会停止或重启整个 nftables 服务，也不执行全局 `flush ruleset`，避免影响 Docker 等其他规则。
-
-首次状态保存在 `/var/lib/snailtool/backups/firewall/state.original.json`，不参与十份历史备份淘汰。单独清理防火墙会额外备份清理前配置，保留首次快照和历史备份；清理全部配置复用相同恢复逻辑，该流程不额外创建备份。手动清理防火墙备份或清理全部备份会删除首次快照，此后将无法完整恢复初始状态。
-
-旧版本已接管的配置没有首次状态记录时，只清理可识别的 SNAIL 配置区块和本工具规则，保留其他文件内容；只有清理后没有其他配置时才关闭加载该文件的开机自启。确认页会明确提示无法完整恢复历史状态，不把当前托管配置冒充首次快照。首次快照损坏、文件或自启状态在确认期间发生变化、规则归属无法确认时停止。操作失败保留恢复资料并报告已完成的范围，可修正后重试；不会显示为完整恢复成功。
-
-进入后，信息卡首先显示“防火墙：已开启 / 未开启”，再显示独立的开机自启状态、IPv4 / IPv6 内核转发状态、已生效的入站默认策略、本工具规则数量、配置同步结果及 nftables 安装状态和版本。“已开启”以当前内核中 `inet snail` 表未停用且存在 `type filter hook input` 的入站基础链为准，不依赖链名、配置文件是否已保存或服务是否设置自启；只有表或普通链不会误报开启，`dormant` 表明确显示已停用。规则数量仅统计本工具表；本工具未开启但检测到其他入站链时会注明，可通过选项 5 查看。每次返回菜单重新读取状态；查询失败显示“检测失败”，未安装 nft 时显示无法检测，不将未知状态误报为关闭。文件路径、来源标记、修改时间及操作说明不再占用状态卡。
-
-进入端口策略、完整规则、配置文件等子页面以及规则操作、加载和开机自启设置时，交互终端会先清屏再显示页面，避免详情接在旧菜单下方。按回车返回后重新绘制父菜单。
-
-“工具接管”单独根据当前配置文件的托管区块标记显示：完整工具配置显示“已接管”；工具区块之外还有其他配置，或只有附加规则 / SSH 放行托管区块时显示“部分接管”；没有工具标记时显示“未接管”。文件不存在、无法读取或标记缺失、重复、顺序损坏时分别注明未接管、无法判断或标记异常。该状态表示配置的管理范围，与规则是否已加载、开机自启及配置是否已同步分别判断；仅存在同名 `inet snail` 表不会显示为已接管。
-
-“配置同步”直接对比文件解析后的规则与当前内核规则：一致显示“已同步”，不一致显示“未同步”并提示输入 r 加载。对比涵盖配置文件生成的表，忽略其他工具维护的无关表；忽略规则句柄、计数器数值等运行数据以及集合元素的排列，保留每条链内的规则顺序、匹配条件和默认策略。工具通过 `unshare --net` 在临时网络命名空间中加载文件，取得规范化规则后自动销毁该环境，对比过程不改变宿主机规则，支持 nft 的变量和 include。缺少 `unshare`（util-linux）、系统不允许创建网络命名空间、配置无法在隔离环境中解析或比较期间文件变化时，显示“无法比较”及原因，不会显示“已同步”。操作返回防火墙菜单时自动刷新状态和对比结果。
-
-菜单按“规则管理”“规则查看”“功能与监控”“配置快捷键”分类：`1 访问规则管理`、`2 转发规则管理`、`3 端口映射管理`；`4 查看配置文件`、`5 查看全部规则`、`6 查看开放端口`；`8 常用功能设置`、`9 实时查看规则`；常用功能设置内包含 `1 开启 / 关闭开机自启`、`2 ICMP 回显（Ping）`、`3 数据包统计`、`4 内核转发`和 `5 SSH 访问`，子页面输入 `0/q` 返回常用功能设置，再输入 `0/q` 返回防火墙管理。橙色快捷键 `c 查看端口策略`、`v 编辑配置文件`、`d 生成默认配置 / 重建基础配置` 和 `r 校验加载配置` 位于全部数字选项下方、`0/q 返回主菜单` 上方。直接回车刷新状态，字母快捷键不区分大小写。选项 5 通过 `nft list ruleset` 查看当前内核中的完整 nftables 规则集，包含所有表和规则；没有规则时明确提示为空。快捷键 `d` 根据文件中是否已有本工具托管标记区分首次生成与重建：没有本工具配置时显示“生成默认配置”，系统自带的 `/etc/nftables.conf` 也属于此情况，已有文件会提示先备份再替换，首次生成成功后自动开启开机自启（支持 systemd 时）；已有本工具配置时显示“重建基础配置”，提示“重新设置端口策略，未转换的旧规则不保留”，保留工具管理的来源规则、完整规则和功能开关。未转入基础端口的旧任意来源规则不保留，生成配置时覆盖。其他手动修改仍被覆盖。文件无法读取时显示“生成基础配置”和状态未知提示，进入后报告具体错误。操作失败会返回防火墙菜单，允许重试。
-
-“防火墙管理 → 8 常用功能设置”中的选项 1 直接显示下一步动作：已关闭时显示“开启开机自启”，已开启时显示“关闭开机自启”；无法切换时显示“开机自启设置”和当前原因分类。常用功能设置顶部显示“功能状态”卡，依次列出开机自启、ICMP 回显、ICMPv6 回显、数据包统计、内核转发和 SSH 访问状态；回显的“已允许”“已拦截”和功能的“已开启”使用橙色。回显和统计共用一次当前内核规则查询，开机自启每次显示前查询一次；操作后返回常用功能设置时刷新状态卡及下一步动作。显示操作并确认后执行 `systemctl enable nftables.service` 或 `systemctl disable nftables.service`。仅改变开机启动设置，不使用 `--now`，不会立即启动、停止服务或清空当前规则。开启前确认服务的启动命令加载 `/etc/nftables.conf`，文件存在且含有效配置，并通过 `nft -c -f` 校验；确认期间文件、服务状态或启动命令变化则停止。关闭不要求配置文件有效，方便在文件缺失或损坏时取消自启。命令后重新查询确认结果；临时开启与持久开启分别显示。没有可用 systemd、服务未安装或已屏蔽、服务使用其他配置路径时明确提示，不会显示为开启成功。首次生成本工具防火墙配置时，在配置成功写入并加载后自动开启开机自启，确认页提前展示该行为；已有本工具配置的重建和 `r` 加载保持当前自启状态。首次开启前检查服务确实加载 `/etc/nftables.conf`，并保留接入前的自启状态用于清理恢复。自动开启失败会明确报告配置已写入并加载、自启未完成，可通过此开关重试；没有 `systemctl` 时仍可生成和加载配置，但明确提示未自动设置开机自启。
-
-快捷键 `c` 的端口策略读取 `nft -j list ruleset` 返回的当前内核规则，不读取配置文件推断生效状态。对本工具 `inet snail` 表的 input 分流，分别显示公网 / 内网、IPv4 / IPv6、TCP / UDP 共八组普通来源放行端口，以及实际的内网来源地址范围。支持数字端口、集合、端口范围和静态命名集合，按链内规则顺序计算放行与丢弃，参考实际 input 默认策略；分流前的全局端口放行会合并到相应端口列表。
-
-安装 Docker CLI 时，页面还会单独显示“Docker 已发布端口”：通过只读的 `docker ps` 和 `docker inspect` 查询当前连接的 Docker 服务，仅提取运行中容器的网络信息。按绑定范围分别成卡，依次显示全部地址、回环地址、指定地址和地址未指定，只展示非空分组；全部地址卡置顶，便于优先查看可能对外暴露的映射，直接路由端口和 host 网络容器另列卡片。同一卡片内再按容器分组，容器名只显示一次，组内按宿主机端口升序列出“宿主机端口 → 容器端口 / 协议 · 绑定范围”，宿主机端口使用橙色突出显示。同一容器同时绑定全部地址和回环地址时，其对应映射分别进入两张卡片。相同宿主机端口、容器端口、协议和绑定范围的 IPv4 / IPv6 映射合并一行，全部地址绑定显示对应地址族，回环和指定地址保留具体 IP；不同宿主机端口、目标端口、协议或绑定范围分别显示，重复绑定去重。仅 `EXPOSE`、未发布的端口以及已停止容器不计入；host 网络容器提示查看实际监听端口，直接路由模式下没有宿主机映射端口的绑定单独注明。Docker 映射通常经过转发规则，独立于上方 input 端口汇总，也不会混入 SSH 端口识别；端口映射不代表已验证外网连通性。没有运行中的已发布端口时明确提示，服务不可访问或查询失败时显示无法读取，不影响本工具端口策略展示；没有 `inet snail` 或其策略无法完整汇总时，仍展示 Docker 查询结果。此页面不会启动 Docker、发布端口或修改任何规则。
-
-来源 IP / 子网放行、来源 + 端口放行及其他条件例外单独列出，显示协议、目标端口及可用的规则 ID / 句柄；同一 ID 的 TCP 和 UDP 规则可合并显示。DHCPv6 客户端的 IPv6 UDP 源端口 547 → 目标端口 546 单独列为系统例外，不会误报为任意来源可访问的普通 UDP 业务端口。回环、已建立连接及 ICMP 控制流量另行注明。
-
-该汇总表示本工具 input 分流规则对新入站业务流量的放行范围，不代表服务正在监听或外网一定可达；其他已加载的入站链会明确列出，云安全组等也可能进一步限制访问。遇到限速、复杂条件、额外跳转、来源条件被加入普通端口链等不能准确归纳的情况，显示“无法完整汇总端口”及原因，使用选项 5 查看完整规则，不会把未知状态显示为全部开放或全部关闭。未加载 `inet snail` 时明确提示未加载；此功能不会加载或修改任何规则，主菜单状态卡保持简洁。
-
-配置前执行 `/usr/sbin/sshd -T`，采用生效配置中的全部 `port`，以及 `listenaddress` 里显式写出的端口；未写端口的监听地址沿用 `port`，同一端口去重。这些端口号会写入选择开放 SSH 的公网或局域网范围，并同时写入该范围的 IPv4 / IPv6、TCP / UDP 列表。公网和局域网默认开放，直接回车保持开放；选择关闭的范围不写入这些端口。`set snail_ssh_port` 仍记录检测到的服务端口，不因关闭访问而清空。命令失败、没有返回端口或端口无效时停止，不另行假定 22；确认写入后再次执行 `sshd -T`，端口变化也会停止，要求重新生成。
-
-本工具防火墙已加载时，通过“SSH 安全配置”手动修改或随机生成新端口，会更新 `/etc/nftables.conf` 中的命名集合 `set snail_ssh_port`。公网、内网及 IPv4 / IPv6 的八组 TCP / UDP 入站名单各自保存实际端口号。仍包含旧 SSH 端口的名单会改成新端口，并保留名单里的其他端口；已经从某份名单删除 SSH 端口的，不会自动加回。持久配置只保存新配置中的全部 `Port` 和带端口的 `ListenAddress`，保留其他业务端口、来源规则和功能设置，修改前按统一策略备份。重载 SSH 前，通过一笔 nft 事务放行新配置端口及当前实际监听端口，保护切换期间的连接，不清空其他规则，也不加载文件中其他待生效的修改；旧监听端口只在当前运行规则中过渡保留，之后重新加载防火墙配置或重启时以更新后的集合为准。不再写入独立的 `SNAIL SSH PORTS` 配置区块；仍使用 `define` 端口列表的配置需先重新生成防火墙配置，不自动迁移。
-
-通常建议只使用一个 SSH 监听端口。输入时仅填写一个端口；存在旧 `Port` 配置时，默认并推荐注释旧配置，保留新端口，选择保留则明确提示可能同时监听多个端口。新配置涉及多个不同端口时会列出端口并提示检查 `Port` 和带端口的 `ListenAddress`；生成防火墙配置时也会提示多个生效配置端口；选择开放的范围会同时写入这些端口。IPv4 / IPv6 使用相同端口号会去重，不作为多个端口。
-
-自动联动仅针对已加载的本工具 `inet snail` 表，未安装 nft 或未加载该表时不会启用防火墙。读取状态、识别现有监听端口、配置校验、备份、保存或加载失败时停止重载 SSH；此时 SSH 配置可能已经写入磁盘，请根据错误修正后重试。加载事务失败会尝试恢复原防火墙文件，文件被其他操作修改时保留该修改并报错。其他表、云安全组仍可能进一步限制连接；保留当前 SSH 会话并测试新端口登录后再退出。
-
-公网、局域网及 IPv4 / IPv6 的 TCP、UDP 分别维护端口名单，共 8 个命名集合，各自通过对应协议规则放行，手动编辑某一列表不会改变其他列表。集合可以留空，空集合不放行新连接。默认各列表写入检测到的 SSH 端口号。生成时先询问是否开放公网 SSH、是否开放局域网 SSH，两项直接回车均默认开放；再询问“是否开放公网 Web 80、443”和“是否开放局域网 Web 80、443”，两项直接回车均默认关闭。选择开放 SSH 会把检测到的端口写入该范围的 TCP、UDP 及 IPv4、IPv6 列表；选择开放 Web 会在该范围同时加入 80、443。某一范围的 SSH 和 Web 都关闭时，对应四个命名集合留空。公网和局域网可分别选择，输入无效内容会重新询问，`0/q` 逐步返回：确认摘要 → 局域网 Web → 公网 Web → 局域网 SSH → 公网 SSH → 防火墙管理。确认摘要展示八组独立端口、SSH 端口及两组内网 IP 范围；选项 4“自定义访问规则”可继续调整任意业务端口和来源名单，采用草稿后返回最终确认页，再选择 1 才写入并加载。选项 3 重新选择 SSH / Web 端口会重新生成草稿，放弃本次自定义调整。
-
-默认内网按来源地址划分，IPv4 为 `192.168.0.0/16`，IPv6 为 `fc00::/7`、`fe80::/10`。保留已建立及关联连接、回环、指定 ICMPv6 控制流量和 DHCPv6 客户端流量，其余入站流量丢弃。转发链单独使用自己的端口、内网范围和来源放行名单，默认不放行新的转发连接；不配置 output 链或 NAT。
-
-默认模板包含 `source_allow` 来源放行链，提供 IPv4 / IPv6 单个 IP、IP 子网的全协议放行及指定 TCP / UDP 端口放行示例，示例全部保持注释。通过“手动编辑配置”替换为实际来源并取消注释，保存退出后自动校验并加载。input 链在公网 / 内网分流前使用 `jump source_allow` 检查规则配置。命中拒绝会丢弃，命中放行则直接放行，未匹配时 `return` 继续正常端口检查；全协议放行的来源不再受后续端口列表限制。
-
-确认页面先展示公网、内网端口、保留的附加规则数量及写入方式摘要，可选择预览完整配置、返回重新选择 SSH / Web 端口，或进入自定义访问规则草稿。选择“校验、写入并立即加载”后，工具使用 `nft -c -f` 校验临时配置；校验成功才将已有 `/etc/nftables.conf` 备份到 `/var/lib/snailtool/backups/firewall/etc/`（备份名含 `.bak.时间戳-随机后缀`，连续操作不会覆盖之前的备份）并原子写入新配置，随后自动执行 `nft -f /etc/nftables.conf` 立即生效，不再单独询问是否加载。确认期间配置被其他操作修改时停止覆盖。校验、备份或写入失败时停止；加载失败则明确提示“已写入但未成功加载”，保留新配置及原文件备份，修正后可输入 r 校验加载配置重试。配置文件以 SNAIL 注释标记，整份文件会被替换，原有内容保存在备份中。重新生成时保留规则配置中的来源规则和完整规则；未转入基础端口的旧任意来源规则不保留，由新配置覆盖。其他手动修改仍以新模板替换。生成的配置先删除再重建 `inet snail` 表，这样才能改掉已经加载的基础链优先级；不全局执行 `flush ruleset`，其他表仍可独立限制连接。
-
-快捷键 `v` 会依次查找 `vim`、`vi`、`nano`，使用第一个可用工具打开 `/var/lib/snailtool/tmp/` 下的配置副本。保存退出后，工具比较实际内容。有变化时先备份旧的 `/etc/nftables.conf`，再保存修改、自动校验并加载。仅打开查看、未保存退出或保存相同内容时，跳过历史备份、校验和加载。校验失败时保留编辑内容和当前内核规则，便于修正后重新保存。
-
-从本工具之外编辑文件后，或加载失败需要重试时，可输入 `r` 校验加载配置。工具重新读取当前 `/etc/nftables.conf` 并校验，随后按状态卡相同方式与当前内核规则进行隔离对比，忽略计数器、句柄等运行数据。确认已同步时提示“配置已同步，无需加载”，不再询问或重复加载；存在差异时，用户确认后执行 `nft -f /etc/nftables.conf` 立即生效。缺少 `unshare`、隔离环境不可用或内核规则无法读取时，明确显示“无法比较”及原因，仍允许用户确认后手动加载。文件不存在、为空、校验失败或比较、确认期间内容变化时停止加载；加载失败会显示 nft 错误。也可手动执行 `sudo nft -f /etc/nftables.conf` 加载。加载功能不修改开机服务。通过本工具修改 SSH 端口会按上述流程自动放行；在工具外修改 SSH 端口时，需要自行更新规则或重新生成防火墙配置。
-
-### 访问规则管理
-
-进入“防火墙管理 → 1 访问规则管理”，统一管理公网 / 内网基础端口、IPv4 / IPv6 内网范围，以及按指定来源额外放行的例外规则。页面展示同一份配置草稿，当前生效范围仍通过“c 查看端口策略”查看。未编辑的列表、Ping、统计和其他手写配置保持原内容。
-
-菜单按用途分为五项：
-
-| 选项 | 管理内容 |
+| 选项 | 清理对象与行为 |
 | --- | --- |
-| 1 端口放行 | 同时修改公网和内网端口，选择 IP 版本、协议及端口操作 |
-| 2 公网端口 | 直接编辑公网基础端口，支持 IPv4 / IPv6、TCP / UDP 单独或同时设置 |
-| 3 内网端口 | 按相同方式直接编辑内网基础端口 |
-| 5 规则配置 | 按来源、目标、网卡和端口放行或拒绝；拒绝插到名单最前 |
-| l 内网 IP 范围 | 位于下方快捷键区。输入 l 或 L，选择 IPv4 或 IPv6 后增删、整表替换、恢复默认或按序号编辑 |
+| 1 SSH 公钥 | 移除 `~/.ssh/authorized_keys` 中 `SSH AUTHORIZED KEYS` 托管区块，保留其他公钥、注释和内容 |
+| 2 SSH 安全策略 | 移除 `/etc/ssh/sshd_config` 中 `SSH INCLUDE` 区块和工具生成的 `99-custom.conf` 中 `SSHD` 区块；非工具生成的配置跳过；有变化时重载 ssh/sshd |
+| 3 Vim | 移除 `~/.vimrc` 中 `VIM` 托管区块；旧版整份模板会清空该文件 |
+| 4 Bash | 移除 `~/.bashrc` 中当前 `BASH` 区块及旧版 `BASH ALIASES`、`COMMAND` 区块 |
+| 5 tmux | 移除 `~/.tmux.conf` 中 `TMUX` 区块；不改变已有 tmux 会话 |
+| 6 HTTP/HTTPS 代理 | 移除 `~/.bashrc` 中 `PROXY` 区块，并在当前进程中取消代理变量 |
+| 7 UPS | 停止并禁用存在的 `nut-monitor.service`、`nut-server.service`、`nut-driver@ups.service`；有 `.original.json` 时恢复原内容、权限和属主；无首次备份时仅移除可识别的工具配置和原样生成的断电脚本，记录缺失或配置被手动修改时保留并报错 |
+| 8 Docker 配置 | 核对 `.managed.sha256` 后，移除 `/etc/docker/daemon.json` 的 `log-driver`/`log-opts`、`http-proxy.conf` 中的 `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY`（文件仅剩空壳时删除），以及目标用户 `config.json` 中工具写入的 `httpProxy`/`httpsProxy`/`noProxy`；保留其他设置和凭据。服务配置有变化时执行 `systemctl daemon-reload`，存在 Docker 服务时 `try-restart docker.service` |
+| 9 Go 环境 | 移除目标用户 `.bashrc` 的 `GO` 托管区块，以及仍指向 `/opt/go/current/bin/` 的 `/usr/local/bin/go`、`gofmt` 软链接；保留已安装 Go 版本 |
+| 10 防火墙 | 删除内核中的 `inet snail` 表；有首次快照时恢复接入前 `/etc/nftables.conf`、权限、属主和 `nftables.service` 自启状态；无快照时只移除以 `SNAIL` 标记识别的区块并仅在无其他配置时关闭自启；不执行全局 `flush ruleset`，保留其他表。单独执行此入口时会先另存当前配置备份 |
+| `n` Nginx | 移除系统 Nginx 主配置中工具管理的 `http`/`stream` 加载入口并重载；保留托管站点、证书、网站内容、全局配置和备份 |
+| 11 清理备份 | 按模块清理或清理全部备份；支持防火墙、SSH、Docker、UPS、WireGuard、Nginx，另外提供清理旧位置备份 |
+| 12 清理全部本工具配置 | 依次执行 1–10 和 Nginx 清理；全部成功后才删除整个 `/var/lib/snailtool/`（含全部备份、快照、锁文件和子目录）；任一步失败即停止并保留数据目录 |
+| 13 删除软件数据目录 | 单独删除整个 `/var/lib/snailtool/`；不修改现有系统配置、用户配置和已安装程序 |
+| 14 清理中断临时文件 | 只清理下方 4.4 列出的可识别残留 |
+| 15 彻底删除 VS Code Server | 停止目标用户由这些安装目录启动的进程，并删除 `~/.vscode-server`、`~/.vscode-server-insiders`、`~/.vscode-remote`；当前终端若由 VS Code Server 启动会拒绝操作 |
 
-“端口放行”直接对公网和内网执行同一次端口操作，不再询问访问范围；两套端口仍独立保存，可通过选项 2、3 分别调整。端口编辑使用独立页面，按“选择 IP 版本 → 选择协议 → 选择操作”三步进行，页面标题保留公网 / 内网范围并显示当前步骤。IP 版本和协议首次直接回车均默认“两者同时”，默认项在菜单旁明确标注；协议页输入 `b` 返回修改 IP 版本，再次选择时保留上次选项作为默认。`0/q` 逐步返回：内容输入 → 操作选择 → 协议选择 → IP 版本 → 访问规则草稿，已有草稿修改保留。内网 IP 范围选择和编辑也使用独立页面；完成修改后，主页面提示输入 `s` 保存或 `r` 还原。保存前校验失败时保留草稿，可继续编辑、预览或重试。
+### 4.2 备份清理与旧备份
 
-底层八组列表仍独立。摘要合并相同配置，并显示实际 SSH 端口号，例如“公网：IPv4 / IPv6 · TCP / UDP → 22783”。不同配置只合并相同部分；旧任意来源规则会单独提示，因此摘要中的基础端口不表示最终放行范围。
+- 备份库存位于 `/var/lib/snailtool/backups/`，只列出符合 `*.bak.YYYYMMDD_HHMMSS-*` 或 `*.original.json` 的普通文件；删除前再次确认文件身份、大小、时间和非软链接状态，确认后新增的文件不会删除。
+- 清理备份包含 UPS 首次备份和防火墙首次快照；删除后无法再通过这些快照恢复接入前状态。`.managed.sha256`、`.snailtool-backup.lock`、隐藏文件和正在写入的文件不在清理清单中。
+- “清理旧备份”只扫描旧版本的固定位置和命名：`/etc/nftables.conf.bak.*`、`/etc/ssh/sshd_config.bak.*`、`/etc/ssh/sshd_config.d/*.conf.bak.*`、`/etc/docker/daemon.json.bak.*`、`/etc/nut/nut.conf.bak`、`ups.conf.bak`、`upsd.conf.bak`、`upsd.users.bak`、`upsmon.conf.bak`、`upssched.conf.bak` 和 `/usr/local/sbin/ups-onbatt-actions.sh.bak`；按时间戳和清单确认后删除，不泛扫其他 `.bak` 文件。
 
-端口支持添加、删除、替换全部端口和清空端口，输入单端口、范围或逗号分隔的多个条目，例如 `80,443,8000-8100`。自动排序、合并重复、重叠及相邻范围；删除 `8050-8060` 可将 `8000-8100` 拆为 `8000-8049,8061-8100`。清空会删掉该名单中的全部端口，包括 SSH 端口，之后该范围不再放行新连接。SSH 服务端口仍记录在 `snail_ssh_port`；通过 SSH 安全配置修改端口时，只更新仍包含旧端口的入站名单。取消选择或输入不会留下部分批量修改。
+### 4.3 其他删除、卸载和回滚入口
 
-内网 IP 范围接受单个 IP 或 CIDR，多个用逗号分隔，自动规范化为网络地址、排序、去重，并合并被更大网段包含的条目。删除精确匹配规范化后的条目，不从大网段中扣除子网；每份名单至少保留一项。IPv4 / IPv6 不混用，拒绝带接口区域的 IPv6 地址及 IPv4 映射地址，可按实际网络加入 IPv6 全球单播地址或网段。
-
-内网 IP 范围决定哪些**来源地址**使用内网基础端口，不直接放行所有端口；其他来源使用公网列表。规则配置先于基础端口匹配：命中拒绝则丢弃，命中放行则直接放行。新建普通端口通过选项 1“端口放行”设置，选项 2、3 可直接进入公网或内网端口。旧的全来源端口例外继续保持原行为并明确显示，可编辑、删除，或在该规则的详情页选择“旧规则转入基础端口”：按原 IP 版本和协议将端口加入公网与内网列表，再从草稿移除此规则。此转换需要主动选择，草稿会同时记录端口增加及例外删除；保存后转为基础策略匹配，仍受其他手写规则约束。重建基础配置不会保留尚未转换的这类规则，生成的新配置直接覆盖它们。已经转入基础端口的端口也不会自动抄入新配置，端口列表仍按本次 SSH / Web 选择重新生成。
-
-所有子页面共用同一份草稿。规则配置的增删编辑只改内存，`0/q` 返回访问规则草稿会保留这些调整；排序页 `s` 只采用顺序并返回。主页面 `p` 预览变更和完整配置，`r` 还原全部修改，`0/q` 在有未保存变更时先询问是否放弃并返回，默认保留草稿；没有变更时直接返回。主页面输入 `s` 即校验、备份、原子保存并加载整份配置，包括文件中其他待加载修改。没有变化时跳过写入、备份和加载。
-
-首次生成 / 重建的“自定义访问规则”复用同一编辑器，`s` 只采用草稿并返回生成确认页，不提前写入或加载。重建仍以新模板为起点，不自动沿用旧端口列表和内网 IP 范围；日常修改通过访问规则管理完成。保存前发现并发修改时停止覆盖；加载失败保留已保存配置和原配置备份，并提示输入 `r` 重试。重新加载可能重置统计。复杂端口表达式无法在基础端口编辑器中解析时会提示修正，规则配置仍可编辑并保留这些表达式；规则托管区块损坏时拒绝修改。
-
-### 转发规则管理
-
-进入“防火墙管理 → 2 转发规则管理”，用与访问规则管理相同的五项管理经过本机转发的流量：端口放行、公网端口、内网端口、内网 IP 范围、规则配置。两份规则配置分开保存，修改访问规则不会改变转发规则。该菜单另有 `6 Docker 流量放行` 和 `7 Docker 放行标记`，并显示 Docker 入站、出站及放行标记的状态。确认后立即应用，有未保存的转发草稿时需先保存或还原。
-
-转发链位于 `inet snail`，`type filter hook forward priority -10; policy drop`。`-10` 在 dstnat `-100` 之后、Docker 的 filter `0` 之前。本链丢弃会立刻结束；本链放行之后，Docker 仍可能丢弃。已建立及关联连接先放行，然后匹配规则配置。Docker 入站和出站默认关闭。开启的方向在端口名单前放行，且不打连接标记。规则配置整段都在 Docker 流量放行和端口名单之前，新的拒绝默认排在这份名单最前。其余流量再按转发内网范围分到内网或公网端口名单，未命中则丢弃。端口是转发后的目标端口。清空端口后不保留 SSH，空名单表示不放行新的转发连接。没有“旧规则转入基础端口”。转发内网范围的恢复默认值与入站内网范围的初始值相同，但是另一份定义。
-
-关闭 Docker 网桥某个方向的放行时，只匹配该方向的新连接继续按转发规则配置和转发端口名单匹配。生成或重建配置时保留已有的转发来源规则和完整规则；转发里未转换的旧任意来源规则不保留。转发端口和转发内网范围以新模板为起点，可在确认页选择“自定义转发规则”调整草稿。已经写好但没有转发链的旧配置，需要先重建基础配置。
-
-### 端口映射管理
-
-进入“防火墙管理 → 3 端口映射管理”，顶部信息卡显示实时的 IPv4 / IPv6 内核转发状态、已保存映射的启停数量和已启用的 SNAT 数量。输入 `n` 新建端口映射，或输入列表序号打开对应映射的详情。详情页提供 `1 编辑映射`、`2 启用或停用映射`、`3 SNAT 设置` 和 `4 删除映射`。确认后立即保存并加载。编辑、启停或设置 SNAT 后回到当前详情，删除后回到列表。新建或编辑时输入一行，字段之间用空格分开：
-
-```text
-协议 本机地址:端口 目标地址:端口 [入站网卡] [来源IP或网段]
-```
-
-| 字段 | 配置方式 |
+| 入口 | 删除/恢复范围 |
 | --- | --- |
-| 协议 | 填 `tcp`、`udp` 或 `both`，其中 `both` 同时匹配 TCP 和 UDP。 |
-| 本机地址和端口 | 填连接到达本机时的目的 IP 和端口。用 `*` 匹配目标协议族的所有本机 IP，例如 `*:80`。 |
-| 目标地址和端口 | 填实际接收流量的 IP 和端口，例如 `192.168.1.20:80`。指定本机 IP 时，本机与目标地址必须同为 IPv4 或同为 IPv6。IPv6 地址用方括号包住，例如 `[fd00::20]:80`。 |
-| 入站网卡 | 可省略。填 `eth0` 只匹配从该网卡进入的流量。省略或填 `-` 匹配任意入站网卡。 |
-| 来源 IP 或网段 | 可省略。填客户端的单个 IP 或 CIDR 网段，例如 `192.168.1.0/24`。只限制来源时，用 `-` 占据网卡的位置。 |
-
-常用写法：
-
-| 需求 | 输入示例 |
-| --- | --- |
-| 任意网卡、任意来源 | `tcp *:80 192.168.1.20:80` |
-| 只匹配从 `eth0` 进入的流量 | `tcp *:80 192.168.1.20:80 eth0` |
-| 任意网卡，只匹配指定来源网段 | `tcp *:80 192.168.1.20:80 - 192.168.1.0/24` |
-| 同时限制入站网卡和来源 | `tcp *:80 192.168.1.20:80 eth0 192.168.1.0/24` |
-| IPv6 端口映射 | `tcp [2001:db8::10]:80 [fd00::20]:80 eth0` |
-
-入口端口也可以填连续范围。目标填单端口时，入口范围内的流量都转到该端口。目标填等长范围时，按顺序一一映射。例如 `both *:80-82 192.168.1.20:80-82`。同时启用的映射若匹配范围重叠，工具会提示冲突。停用的规则保存在配置中，重建基础配置时会保留。
-
-映射适用于从网络进入的新连接。使用标准 `dstnat` 优先级的规则先匹配。远程目标需要开启相应的内核转发、允许转发后的目标端口，并让目标的回包经过本机。出站网卡的放行条件在“转发规则管理”中配置。确认后校验、备份并加载完整配置。
-
-需要把回包引回本机时，在端口映射列表输入序号打开详情，再选择“3 SNAT 设置”。首次输入“出站网卡 转换后的源 IP”，例如 `wg0 10.77.0.1`，确认后保存并生效。协议、原始地址与端口条件、转换后的目标 IP 和端口沿用所选映射，源 IP 须与目标同为 IPv4 或同为 IPv6。出站网卡用于匹配系统已选定的出口。
-
-再次进入同一映射的 SNAT 设置，可单独启用、停用或修改参数。停用映射时关联的 SNAT 随之暂停，重新启用映射时沿用保存的 SNAT 开关。删除映射会删除对应 SNAT。规则只匹配已做 DNAT 且符合原始和转换后端点的连接。如果两条托管映射只能靠入站网卡区分，但在出站时无法区分，工具会拒绝启用这组 SNAT。本工具的 SNAT 链使用优先级 `99`，先于标准 `srcnat`（`100`）匹配。已有的托管 `101` 配置仍可读取，下一次保存端口映射变更时更新为 `99`。菜单开关只管理这条映射生成的 SNAT。切换对新连接生效。
-
-### 实时查看规则
-
-进入“防火墙管理 → 9 实时查看规则”，默认每秒只读执行 `nft -a list table inet snail`，原样显示本工具完整规则表，保留链和规则顺序、匹配条件、`accept/drop` 等动作、`counter packets/bytes` 原始计数及句柄。页面顶部显示刷新命令和时间，放行与丢弃流量均可直接观察。支持颜色的终端会将相对上一帧变化的内容标为橙色加粗；首帧及读取失败后的恢复首帧不高亮，内容不再变化后恢复普通显示。计数是规则当前累计值，重新加载规则可能归零。
-
-每次进入默认查看项目自带的 `inet snail` 表。实时页面输入 `t` 后回车可切换规则表：工具读取 `nft -j list tables`，列表同时显示协议族和表名，例如 `ip filter`、`ip6 filter`。项目默认表固定排在第一项，选择页面直接回车可选回默认表；输入 `r` 刷新表列表，`0/q` 取消并继续查看原来的表。切换后按选中的协议族和表名执行 `nft -a list table`，继续每秒刷新，第一帧重新建立变化高亮基准。默认表未加载时仍可切换查看其他已有表。
-
-在实时页面按回车，或输入 `0/q/exit/返回` 后回车，直接回到防火墙菜单。读取失败时显示当前表及原因并自动重试，查询有 3 秒超时。查看过程不修改配置、不清零计数器、不加载规则、不创建备份，也不启用日志。
-
-### 数据包统计
-
-防火墙主状态卡增加“数据包统计”：根据当前内核 `inet snail` 表中的规则显示“已开启”（橙色）、“已关闭”或“部分开启”，忽略其他表及不含计数器的跳转、返回规则；包数和字节数为零仍表示已开启。状态复用菜单现有的规则查询，不以尚未加载的文件开关代替生效状态。本工具过滤未启用、规则缺少必要信息或查询失败时明确显示对应状态。
-
-进入“防火墙管理 → 8 常用功能设置 → 3 数据包统计”，可开启或关闭本工具 `inet snail` 表的规则计数。开启时在放行、丢弃和拒绝规则中补充匿名 `counter`，已有计数器不重复添加；关闭时从该表的链规则中移除匿名 `counter`（包括配置中的初始包数和字节数）。规则匹配条件、动作、顺序和其他表保持不变。页面根据配置文件中的实际规则显示“已开启”“已关闭”或“部分开启”，统计条数以放行、丢弃和拒绝规则为准。
-
-默认开启。选择后经一次确认，先校验、备份，再保存并立即加载当前完整配置；文件内其他待加载修改也会生效，现有累计计数可能重置。开关保存在本工具配置区块的注释中；后续新增或编辑放行规则、修改 Ping、同步 SSH 端口和重新生成配置均沿用该设置。关闭后，实时查看中对应规则不再出现 `counter packets/bytes`。这里统计匹配数据包的数量和字节数，不记录逐包日志或来源地址。
-
-缺少完整的本工具配置时需先生成配置。配置区块或开关标记损坏、托管规则被手动修改、遇到命名计数器或无法识别的计数器初始值时停止修改。取消和返回不写入、不加载；加载失败明确提示已保存但未成功加载，可输入 `r` 重试。
-
-### 内核转发
-
-进入“防火墙管理 → 8 常用功能设置 → 4 内核转发”，选择 `1 开启 IPv4 转发`、`2 关闭 IPv4 转发`、`3 开启 IPv6 转发` 或 `4 关闭 IPv6 转发`，确认后仅设置所选协议的全局转发。防火墙主页和常用功能的信息卡均直接读取 `/proc/sys/net/ipv4/ip_forward` 与 `/proc/sys/net/ipv6/conf/all/forwarding`，分别显示“已开启”“已关闭”“不支持”或“检测失败”，返回菜单后刷新，不根据保存的配置推断当前状态。所选协议不支持、读取失败或返回异常值时停止修改；另一协议不可用不影响所选协议的操作。
-
-选项 1—4 均持久化写入配置：开启写入所选协议参数 `= 1`，关闭写入 `= 0`，随后立即应用该协议的内核参数；对应说明统一放在菜单选项后的 `--` 提示中。设置保存到 `/etc/sysctl.d/99-snail-forwarding.conf` 的 `SNAIL IP FORWARDING CONFIG` 托管区块，保留另一协议已保存的开启或关闭值，不将其当前运行状态自动写入文件。即使当前参数已处于目标值，仍保存相应的持久配置，跳过重复的运行时写入。该文件由工具直接管理，开启和关闭均不创建备份，保留区块外内容和文件权限；文件不存在时也会创建并保存关闭设置。单独关闭 IPv4、IPv6 或两者均关闭时，配置文件均保留，删除仅通过选项 5、6 执行。
-
-选项 `5 恢复默认` 经一次确认后，直接删除整个 `/etc/sysctl.d/99-snail-forwarding.conf`，不创建备份，再立即关闭内核支持的 IPv4 和 IPv6 转发。文件不存在时仍会关闭当前转发，已关闭的参数跳过，不支持的协议注明并跳过；专用配置文件中的标记或内容损坏也可通过此入口直接移除。删除失败时不修改内核；某一协议关闭失败时仍尝试关闭另一协议，并明确报告配置已删除、转发设置未全部完成，刷新状态后可重试。重启后仍可能由其他系统配置或 Docker 等服务重新开启转发。
-
-选项 `6 仅删除配置文件` 经确认后，直接删除整个 `/etc/sysctl.d/99-snail-forwarding.conf`，不创建备份，不执行 `sysctl -w` 或加载操作，当前 IPv4 / IPv6 转发状态保持不变。此操作不依赖 sysctl 命令或内核参数是否可读，文件不存在时视为已移除，文件内容或托管标记损坏时也可移除；仍拒绝软链接及非普通文件。后续重启时不再加载这份配置，实际状态由其他系统配置及服务决定。
-
-关闭 IPv4 转发或选择“恢复默认”时，如果检测到 `docker` 或 `dockerd` 命令，确认提示会明确说明“检测到 Docker，Docker 需要启用 IPv4 转发”，由用户确认后才删除或更新配置并关闭转发；拒绝、返回或输入结束时保持配置及当前转发状态。开启转发、单独关闭 IPv6 或仅删除配置文件时使用原有操作确认。
-
-只通过 `sysctl -w` 应用所选协议的转发参数，跳过已达到目标值的参数，不重新加载其他 sysctl 或 nftables 配置。保存或删除失败时不修改运行状态；持久配置处理完成后应用失败或校验未达到预期时，明确提示配置已保存或已移除，可刷新检查后重试。取消、返回、托管标记或内容异常、确认期间所选协议的内核状态或配置文件变化时不写入、不删除、不应用。
-
-关闭转发会影响 Docker、VPN 和路由功能。切换 IPv4 转发会重置相关内核网络参数，开启 IPv6 转发可能影响依赖 RA 的自动网络配置，确认页会提前提示，详见 [Linux 内核文档](https://docs.kernel.org/networking/ip-sysctl.html)。允许转发后，流量仍受路由及防火墙转发规则限制。持久配置由系统开机加载，其他 sysctl 文件或网络服务可能覆盖该值；信息卡始终展示当前实际值。该设置属于系统全局网络参数，清理防火墙规则时保留；如需关闭，请使用本开关。
-
-### SSH 访问
-
-进入“防火墙管理 → 8 常用功能设置 → 5 SSH 访问”，可单独开放或关闭公网、局域网的 SSH 入站访问，不必重建基础配置。端口取自配置里的 `set snail_ssh_port`。开放会把这些端口补进该范围的 IPv4 / IPv6、TCP / UDP 四份入站名单，并保留名单里的其他端口；关闭会从这四份名单去掉这些端口，其他端口、转发名单、来源放行和 SSH 服务本身不变。四份名单都包含全部 SSH 端口时显示“已开放”，都不包含时显示“已关闭”，只改了其中一部分时显示“部分开放”。已经处于目标状态时提示无需修改，不写入、不加载。
-
-确认后先校验、备份，再保存并加载当前完整配置；文件内其他待加载修改也会生效。取消、返回或确认期间文件被其他操作修改时不覆盖。加载失败明确提示已保存但未成功加载，可输入 `r` 重试。没有本工具配置，或 SSH 端口集合缺失、无效时，需先选择 `d` 生成配置。此开关不停止 sshd，只决定防火墙是否放行这些端口的新连接。
-
-### Docker 流量放行
-
-进入“防火墙管理 → 2 转发规则管理 → 6 Docker 流量放行”，可独立开启或关闭 Docker 网桥入站和出站，默认全部关闭。入站匹配转发到网桥的流量（例如访问已发布的容器端口），出站匹配从网桥发出的流量（例如容器访问外网）。两项都匹配 `docker0`、`docker_gwbridge` 和名称以 `br-` 开头的网卡。两个网桥之间的转发只要命中已开启的任一方向，就会在转发端口名单前放行。这条放行不打连接标记，也不写 `DOCKER-USER`；包随后仍进入 Docker 自己的防火墙。Docker 默认会放行容器出网和已发布端口，并丢弃未发布的入站。关闭后，这些流量重新按转发端口名单处理，空名单会丢弃新的转发连接。
-
-未安装 Docker（没有 `docker` 或 `dockerd` 命令）时不能开启；已经开启的仍可关闭。没有这些网卡时规则匹配不到流量。`host` 网络不走转发链。`macvlan` 通常也不经过这些网卡。别人自建的、名称同样以 `br-` 开头的网桥也会被这条规则匹配。确认后先校验、备份，再保存并加载当前完整配置。重建基础配置会保留两个方向的状态。旧版单一开关已开启时，两项均视为开启；旧版关闭或没有开关时，两项均视为关闭。没有本工具转发链时，需先选择 `d` 生成配置。
-
-### Docker 放行标记
-
-进入“防火墙管理 → 2 转发规则管理 → 7 Docker 放行标记”。默认关闭。开启后，命中 Snail 转发端口名单或附加放行规则的连接会获得连接标记 `0x00800000`。通用的已建立连接规则和第 6 项的网桥放行规则照常放行，均不新增标记。旧版已经打标的连接会保留标记，直到连接跟踪条目过期。
-
-在 Docker 的 iptables 后端下，Snail 把接受该标记的规则放在 `DOCKER-USER` 已有规则之后、无条件 `RETURN` 之前。管理员已有的过滤规则优先生效。旧版 Docker 即使没有报告防火墙后端，也可以通过本机的 `FORWARD → DOCKER-USER` 跳转确认兼容。原生 nftables 后端使用不同机制。
-
-菜单会核对已加载的 Snail 转发标记和实际挂接的 iptables / ip6tables 规则。显示“等待 Docker 转发链”时，`snail-docker-forward.service` 会在 Docker 启动后尝试同步。升级后再次开启，或由该服务同步时，会迁移旧版的打标范围和规则位置。显示“规则未同步”时，可以重新执行所需的开启或关闭操作。
-
-关闭时先停止同步服务，再移除 Snail 的接收规则和打标配置。卸载 Docker 时如果同步服务文件还在，会先停掉并删除它。
-
-### ICMP 回显（Ping）
-
-防火墙主状态卡也显示“ICMP 回显”和“ICMPv6 回显”，针对新建外部回显请求分析当前内核中本工具的入站规则及跳转链，分别显示“已允许”“已拦截”或“按规则放行”。判定考虑实际规则顺序、协议族、回环、连接状态和默认策略，不依据配置文件中的开关或规则注释推断已生效。按来源或接口条件处理的请求显示“按规则放行”；存在无法归纳的动作或额外入站链时显示“无法判断”。本工具过滤未启用或读取失败时明确显示对应状态。此结果表示本工具的过滤行为，不代表已通过其他防火墙、云安全组或网络的实际连通性测试。
-
-“防火墙管理 → 8 常用功能设置 → 2 ICMP 回显（Ping）” 在已有本工具配置上同时允许或禁止外部对本机的 ICMP（IPv4）/ ICMPv6（IPv6）回显请求（Ping，仅入站 Echo Request）。页面信息卡只显示 ICMP、ICMPv6 当前回显状态、保存的开关及配置同步结果；旧配置没有专用区块时，保存的开关显示“未设置”，当前回显状态仍读取已加载规则。新生成配置默认禁止外部回显请求，重新生成时保留已有开关及未设置状态。确认后先校验、备份，再保存并加载当前完整配置；也会使文件内其他待加载修改生效。加载失败明确提示配置已保存但未成功加载，可输入 `r` 重试；取消或返回不写入、不加载。
-
-选项 `3 移除回显配置` 经一次确认后，仅删除专用 `SNAIL PING CONFIG` 区块及其中的 ICMP / ICMPv6 回显规则，校验、备份、保存并立即加载。“保存的开关”恢复为“未设置”，实际回显行为由原有规则决定；项目默认规则通常仍拦截新建外部 Ping。重新生成防火墙配置也保留该未设置状态。没有专用区块时提示无需移除，不确认、不写入、不备份、不加载；标记损坏或内容被手动修改时停止移除。
-
-Ping 规则位于 input 链已建立连接放行之前，使禁止操作也能阻止持续进行的外部 Ping；回环、本机主动 Ping 的回复、IPv6 邻居发现、路由通告及错误报文沿用原有处理。开关不修改 SSH 或业务端口、附加规则、其他规则表及开机自启设置。允许只代表本工具内放行，实际可达性仍受其他防火墙规则、云安全组及网络条件影响。Ping 托管标记损坏、内容被手动修改或区块被移到其他规则之后时停止修改；清理防火墙时一并移除 Ping 区块。
-
-### 规则配置
-
-从“防火墙管理 → 1 访问规则管理 → 5 规则配置”进入。转发规则管理的第 5 项是另一份名单。选项 1 到 3 用于编辑基础端口，快捷键 `l` 用于编辑内网 IP 范围。
-
-在列表输入序号或完整规则 ID 打开详情，选择 `1 编辑规则` 或 `2 删除规则`。按 `n` 新建规则。有两条及以上规则时显示 `o 调整规则顺序`，也可用 `f` 按端口查找并删除规则。编辑后回到详情，删除后回到列表。
-
-一条规则可以填写来源 IP / CIDR、目标 IP / CIDR、来源网卡、目标网卡、来源端口、目标端口和协议。每项都可以留空，至少填一项。网卡名最长 15 个字符，可以包含 `*`，例如 `br-*`。协议为 TCP、UDP 或 TCP+UDP。动作默认放行，直接回车就是放行。选择拒绝时写入 nft `drop`，不向对方发送 TCP RST。新的拒绝规则插到这份名单最前面，新的放行规则加在末尾。之后仍可用 `o 调整规则顺序` 调整，名单从上到下，先命中的生效。
-
-访问本机的包通常没有目标网卡，访问规则里的目标网卡多半匹配不到。转发规则的来源网卡和目标网卡都会参与匹配。已建立连接、回环、ICMPv6 和邻居发现仍排在这些规则前面，所以新的拒绝不会切断已经建立的连接。拒绝先于后面的放行规则、基础端口，以及“Docker 流量放行”。
-
-只填写来源，或来源加目标端口，并且动作为放行时，仍按原来的来源规则生成，不写目标地址。旧的全来源端口例外保持原样，可编辑、删除，或选择“旧规则转入基础端口”。在新向导里只填目标端口并放行，会保存为新规则，不会进入“旧规则转入基础端口”。转发规则没有这项转换。
-
-主摘要分别统计规则配置和旧任意来源规则。表格按草稿顺序展示序号、稳定的 8 位规则 ID、IP 版本、协议、动作、来源、目标和目标端口。来源端口、来源网卡和目标网卡各有独立列，有规则填写对应字段时才显示。旧规则的来源显示为“任意来源（旧规则）”。本页只改草稿，返回后仍留在访问规则或转发规则草稿里，有未保存变更时，主页面显示 `s 保存并立即生效`，选择后写入并加载。保存成功后按回车返回对应的规则管理页面。
-
-| 示例 | 效果 |
-| --- | --- |
-| 来源 `192.168.1.0/24`，目标端口 `21069`，TCP，放行 | 该网段可访问本机 TCP 21069 |
-| 来源 `192.168.1.10`，不填端口，TCP+UDP，放行 | 该地址可访问全部 TCP、UDP 端口 |
-| 来源网卡 `eth0`，目标端口 `22`，TCP，拒绝 | 从 eth0 进入、目标端口为 22 的新 TCP 连接被丢弃 |
-
-新增时先选动作，默认放行，再选 IP 版本，默认 IPv4。然后依次填写来源、目标、来源网卡、目标网卡、来源端口、目标端口，最后选协议。直接回车跳过空条件，输入 `-` 清除已有内容。双栈要分别填写 IPv4 和 IPv6；某一侧填了地址，另一侧也要填。编辑时回车保留原值。来源端口和目标端口均可填写 `1-65535` 内的单端口或递增范围，多个条目用逗号分隔，例如 `80,443,8000-8100`。同一字段内匹配任一条目即可，同时填写来源和目标端口时，两项都要匹配。地址会去掉主机位，例如 `192.168.1.1/16` 成为 `192.168.0.0/16`。
-
-每一项单独一页，并显示已经填写的内容。有默认项的菜单会标明回车行为。`0/q` 回到上一个实际显示过的步骤，第一步返回规则配置。编辑规则时，第一步先返回规则选择，先前的草稿仍保留。最终检查页汇总完整规则；只有主页面统一保存才加载。
-
-完全相同的规则不会加入草稿。覆盖或部分重叠会列出相关 ID，其他规则保持独立。编辑使用列表序号或完整 ID，ID 保持不变；完整 ID 优先匹配，纯数字 ID 不会被当成序号。
-
-排序可按序号或 ID 选中规则，再用 `u/d/t/b` 上移、下移、置顶、置底；`r` 还原进入排序页时的顺序，`s` 采用顺序并返回规则配置，`0/q` 放弃本次排序。双栈和 TCP+UDP 始终作为一条规则移动。
-
-删除支持按序号 / ID，或按目标端口查询后选择。查询会列出该端口、包含该端口的范围，以及没有目标端口、因而覆盖全部端口的规则，不会一次删除所有匹配。删除前展示其他重叠规则；删除只更新草稿，其他规则和基础端口仍可能放行相同流量。
-
-访问规则保存在 `source_allow` 链的 `SNAIL FIREWALL RULES CONFIG` 托管区块，在公网 / 内网分流前执行。转发规则保存在 `forward_source_allow` 的对应区块。区块外的手写内容保持。最终保存前检查配置快照、校验完整 nft 配置并备份。元数据与实际规则不一致、标记损坏、规则链未正确接入，或配置发生并发修改时停止；手写规则应放在托管区块外。拒绝规则不打 Docker 放行标记，放行规则仍按“Docker 放行标记”开关决定是否打标。
-
-## Compose 应用更新
-
-进入「容器管理 → Docker 或 Podman → Compose → 2 更新运行中应用」。列表显示项目名称、运行状态、运行中容器数与总数、项目目录。只列出有容器运行的项目。若 Compose 没有返回数量，工具会尝试通过 `ps` 补齐，无法确认时显示“未知”。
-
-进入列表时，工具通过 `compose config --format json` 检查合并后的配置。任一服务含 `build` 时，整个项目都会列入跳过清单。无法读取或解析配置、Compose 不支持 JSON 输出时也会跳过并显示原因。跳过的项目不参与编号和全选。确认后会在拉取镜像前再次检查。
-
-输入编号选择单个项目，或输入 `1 3`、`1,3`、`1，3` 选择多个。输入 `a` 选择全部可选项目。重复编号只执行一次，按列表顺序更新。确认页列出所选项目名和每个配置文件的完整路径。输入 `0/q` 返回重选，回车或 `n` 取消，输入 `y` 确认执行。
-
-更新时使用项目名和原配置文件顺序，依次执行 `pull` 和 `up -d --no-build --remove-orphans`。操作作用于整个项目，可能重建容器、启动已停止的服务，并移除该项目中已无对应服务定义的孤立容器。已停止的项目和检测到需要本地构建的项目会跳过。执行出错时停止后续更新。
-
-## Docker 构建与容器代理
-
-Docker 配置目录页在菜单上方以信息卡汇总服务代理、构建与容器代理和日志轮转状态，操作返回后重新读取并刷新。下方选项进入时均先清屏，并显示完整页面路径。服务代理、构建与容器代理、日志轮转及三个移除页统一使用信息卡展示当前配置或移除范围；相同的 HTTP/HTTPS 代理地址合并展示，密码遮蔽。日志轮转页只显示日志相关设置，覆盖确认时直接询问，不重复打印当前配置。
-
-进入“容器管理 → 3 Docker 配置 → 2 配置构建与容器代理”，输入 `192.168.1.100:7890` 或 `username:password@192.168.1.100:7890`。工具在目标用户的 `~/.docker/config.json` 中写入 `proxies.default.httpProxy`、`httpsProxy` 和 `noProxy`；设置了 `DOCKER_CONFIG` 时使用该目录下的 `config.json`。使用 `sudo` 启动工具时，默认目标用户为原用户，页面显示实际用户和配置路径；之后执行 `sudo docker build` 使用的是 root 的客户端配置，需为对应用户单独配置。
-
-系统代理环境变量、Docker 服务代理和构建与容器代理共用同一套地址校验：支持 IP、主机名及 `[IPv6]:端口`，可带 `http://` 或 `https://`，省略协议时使用 HTTP；必须显式填写 1–65535 的端口。允许地址末尾的 `/`，拒绝其他路径、查询参数和片段。认证须同时提供非空用户名与密码；特殊字符按 URL 编码输入，例如 `@` 为 `%40`、`#` 为 `%23`、`%` 为 `%25`。三个代理设置页面都会显示输入的完整地址。错误提示及状态展示会遮盖密码。写入 Bash 时保护变量字符，写入 systemd 时保护百分号，避免认证值被解释。已有的乱码配置需要重新输入正确地址，程序不会猜测或自动修复。
-
-保存后，该客户端后续执行 `docker build` 会自动传入 HTTP/HTTPS 代理和绕过列表，无需重启 Docker；新建容器也会继承代理环境变量，已有容器保持当前配置。基础镜像拉取及独立构建器的网络访问可能仍需要相应的服务代理配置。请填写构建环境及容器能够访问的地址，`127.0.0.1` 通常指向容器自身。此配置的 Docker 原生行为参见 [Docker 客户端代理文档](https://docs.docker.com/engine/cli/proxy/)。
-
-已有默认 HTTP/HTTPS 代理或绕过列表时先确认覆盖；原文件备份到 `/var/lib/snailtool/backups/docker/`，新配置文件权限为 `0600`，保留登录凭据、其他客户端配置、FTP/ALL 代理及按服务单独配置的代理。配置文件包含明文代理地址和可能的认证信息，页面中的代理密码会遮蔽。
-
-“容器管理 → 3 Docker 配置”提供两个独立代理移除入口：
-
-- `4 移除服务代理`：确认后备份 `/etc/systemd/system/docker.service.d/http-proxy.conf`，移除本工具管理的 HTTP/HTTPS 代理及绕过列表，保留其他 systemd 设置；文件只剩代理配置时删除该文件。随后重新加载 systemd，并在存在 Docker 服务时执行 `systemctl try-restart docker.service`，可能影响运行中容器；已停止的 Docker 服务保持停止。
-- `5 移除构建与容器代理`：确认后备份目标用户的 Docker 客户端配置，移除本工具写入的默认 HTTP/HTTPS 代理及绕过列表，保留登录凭据及其他配置。对后续构建和新建容器生效，无需重启 Docker，已有容器保持当前配置。
-
-两个入口分别处理对应代理，日志轮转配置保持原样。未发现对应代理时提示无需移除；取消操作不写入、不备份、不重启服务；配置无写入记录、已被修改或确认期间发生变化时停止移除并提示检查。
-
-`6 移除日志轮转`：先展示当前日志设置和生效范围，确认后备份 `/etc/docker/daemon.json`，移除本工具管理的 `log-driver` 和 `log-opts`，保留其他设置。在存在 Docker 服务时执行 `systemctl try-restart docker.service`，已停止的服务保持停止。后续新建容器使用 Docker 默认日志设置，已有容器需重建；菜单返回后刷新日志轮转状态。未配置时提示无需移除；无写入记录、配置被修改或备份失败时停止移除。
-
-“清理配置 → 清理 Docker 配置”会一并移除本工具写入的三个默认客户端代理字段，保留其他字段；如果文件没有本工具写入记录，或保存后被 `docker login` 等操作修改，则保留文件并提示手动检查。仅清理客户端代理无需重启 Docker；同时清理服务代理或日志轮转时仍按服务配置流程应用变更。
-
-## 容器资源清理
-
-进入“容器管理 → 清理容器资源”后，如果 Docker 与 Podman 同时存在，可以选择要清理的运行时。页面以信息卡展示清理前后的磁盘占用，按资源类型列出占用大小、可回收空间（保留运行时返回的比例）、总数和活跃数；获取失败时在卡片内显示原因。每项删除操作均展示影响与实际命令，并逐次确认。
-
-选项 1–6 对 Docker 与 Podman 相同，依次处理可重新生成的缓存和镜像，然后是停止容器。Docker 把未使用数据卷清理放在选项 7，系统清理顺延到 8–10。Podman 的系统清理仍是选项 7/8，数据卷清理仍是选项 10。
-
-- 选项 1–6：依次清理悬空构建缓存、全部未使用构建缓存、悬空镜像、未使用网络、所有未使用镜像、停止容器。这些操作均保留数据卷；清理缓存后，后续构建可能变慢。
-- Docker 选项 7：执行 `docker volume prune -a`，单独清理所有未使用数据卷，包括命名卷及卷内数据。仅删除未被任何容器引用的卷，已停止容器引用的卷也会保留；数据库和备份也可能属于未使用卷，请先确认备份。执行前会再次明确确认卷内数据将被永久删除。Docker 需要支持 `volume prune -a`（API 1.42+）。
-- Docker 选项 8/9：常规/深度系统清理，均保留数据卷。Podman 的对应项仍是选项 7/8。
-- Docker 选项 10：仅 Docker 可用，执行 `docker system prune -a --volumes`，深度清理停止容器、未使用网络、所有未使用镜像、构建缓存及未使用匿名卷；命名卷保留。停止容器被删除后失去引用的匿名卷也可能被删除，执行前需确认永久删除匿名卷内数据。
-- Podman 选项 10：清理所有未使用数据卷，包括命名卷及卷内数据。根据本机帮助信息适配新旧版本参数。
-
-选项 1 和 2 使用 Docker `builder prune`，仅在 Docker 下显示。Podman 可通过系统清理回收资源，确认说明同时列出 Pod 的删除影响。
-
-## 启动检测与运行信息
-
-工具仅在启动时检测一次，逐项显示用户信息、SSH、UPS、容器运行时、Go、Vim、Bash 和代理配置的检测进度。启动时只检查 Docker 命令和客户端版本。等待期间每秒更新当前步骤的耗时，便于定位启动缓慢的位置。交互终端中检测完成后会自动清屏，只显示主菜单；重定向输出或使用 `TERM=dumb` 时保留检测记录。返回主菜单时不再重复启动检测，首页状态徽标按返回的菜单刷新相关项目。
-
-从“系统工具 → 查看本次启动信息”可查看启动时间、工具版本、运行平台、目标用户、启动总耗时、各检测步骤耗时及启动时检测结果，并标出最耗时的步骤。记录保存在本次运行的内存中，查看时不会重新检测，重新启动工具后生成新记录。“检测结束”表示该步骤已返回，配置和服务是否正常以检测结果为准。
-
-
-## Nginx 管理
-
-从主菜单按 `7` 进入后，顶部 `Nginx Status` 信息面板显示 `System Nginx` 和 `Container Nginx` 的状态，下方按“Management”“证书管理”“维护”分类：`1 System Nginx`、`2 Container Nginx`、`3 SSL 证书管理`；检测到已安装的 System Nginx 或运行中 / 已停止的 Container Nginx 时在“维护”下额外显示 `4 卸载 Nginx`，进入二级菜单分别选择 `1 System Nginx` 或 `2 Container Nginx` 卸载，停止的容器也会列出。卸载统一从顶层 `4 卸载 Nginx` 进入，子页面不再提供卸载入口；卸载容器时可选择是否同时删除 `/var/lib/snailtool/nginx/` 数据目录。主菜单徽标优先显示系统 Nginx 运行中，其次显示容器运行中、已安装或未安装。System Nginx 页面显示运行状态、版本、开机自启、配置检查、主配置路径及托管文件启用数量；未安装时仅提供安装，已安装时第 1 项显示“更新”，菜单按“站点与服务”“配置与维护”“网络转发”分类，不再包含独立 SSL 菜单和卸载入口；站点管理、添加反向代理和添加静态网站合并到 `3 站点管理`。安装入口使用系统软件源，Nginx、stream 模块、acme.sh 和 cron 可以分别安装，软件包名称和可用性取决于发行版。Container Nginx 自动检测 Docker / Podman 中运行中的 Nginx 容器，存在多个时选择要管理的容器；未检测到时可直接安装 Nginx 容器，选择运行时、容器名称、镜像，以及是否使用宿主网络模式（host network）；桥接模式可分别设置宿主机 HTTP 端口和 HTTPS 端口，宿主网络模式不写端口映射并直接监听宿主机端口。确认后写入 Compose 配置、拉取镜像并启动容器。容器数据统一放在 `/var/lib/snailtool/nginx/` 下，包含 `docker-compose.yml`、`conf.d/` 和 `html/`，分别挂载到容器内 `/etc/nginx/conf.d` 和 `/usr/share/nginx/html`；统一证书目录 `/var/lib/snailtool/certs` 挂载到容器内 `/etc/nginx/certs`，统一验证目录 `/var/lib/snailtool/acme-webroot` 挂载到 `/var/lib/nginx/snail-acme`。首次创建会写入默认站点配置与首页文件。安装时通过 Docker Compose 或 Podman Compose 执行 `pull` 和 `up -d` 启动容器。页面显示运行时、容器、镜像、端口映射和挂载路径，菜单按“配置与检查”“站点管理”“日志与信息”“容器操作”分类，提供查看完整配置、测试配置、测试并重载、站点管理、查看日志、查看挂载路径、重启容器和切换容器。容器 `站点管理` 显示站点概览、HTTPS 站点列表和 `a 配置 HTTPS 站点`；选择站点可查看信息面板、编辑或删除配置。配置 HTTPS 站点时从统一证书库选择已有域名证书并在 `conf.d/` 生成配置，支持静态首页或反向代理目标，删除配置后保留统一证书库中的证书。
-
-### 创建站点
-
-1. 进入 `3 站点管理`，选择 `添加反向代理`，输入域名和目标。输入 `3000` 会转发到 `http://127.0.0.1:3000`。也可以输入 `192.168.1.2:8080`、`https://backend.example.com` 或输入 `d` 选择 Docker / Podman 已发布的 TCP 端口。目标只填写协议、主机和端口。
-2. 根据需要开启 WebSocket、指定监听端口或引用已有证书。申请新证书时先建立 HTTP 站点。回车保留默认值，`-` 清空可选项，`0/q` 取消。
-3. 核对预览并确认保存。工具不会自动开放防火墙端口，也不会自动修改 DNS。
-4. 在 `3 站点管理` 中查看、修改、停用、恢复或删除。批量操作输入逗号分隔的序号，所有文件一起检查和重载。批量切换会反转每个文件的启停状态。
-
-在 `3 站点管理` 中选择 `添加静态网站`，填写已有网站目录，确保 Nginx 工作进程有读取权限。`static` 提供普通文件，`spa` 将未匹配路径交给 `index.html`，`index` 允许列出目录。仅选择允许公开的目录。
-
-反向代理支持用 `3000|3001` 设置 HTTP 轮询负载均衡。高级参数支持 `/api/=8080,/img/=9000` 多路径转发，保留原始 URI。HTTPS 上游通过系统 CA 验证证书。还可设置请求头、超时、缓冲、请求体上限、每秒请求数、IP 或 CIDR 白名单以及已有 htpasswd 文件。仅为公开响应开启缓存，启用时需打开缓冲并关闭 WebSocket 和 Basic Auth。自定义请求头会以明文写入配置和备份，请勿填写密钥。
-
-`8 TCP / UDP 转发` 需要已加载的 stream 模块。设置规则名称、协议、监听端口和目标，例如 `127.0.0.1:5432`。默认监听所有 IPv4 接口，请先确认防火墙范围。已有自定义 stream 块时请通过原文编辑管理。
-
-### 证书、日志和容器
-
-- 顶层 `Nginx → SSL 证书管理` 统一管理所有证书，证书保存在 `/var/lib/snailtool/certs/<域名>/fullchain.pem` 和 `privkey.pem`，系统 Nginx 和容器 Nginx 共用同一份证书；acme.sh 工作目录为 `/var/lib/snailtool/acme/`，验证目录为 `/var/lib/snailtool/acme-webroot`，容器通过 Compose 挂载统一证书和验证目录。进入菜单可查看剩余天数与来源，执行以下操作：申请 acme.sh 证书、导入已有证书、应用到系统 Nginx 站点、应用到容器 Nginx 站点、删除证书、启用或关闭自动续签、配置证书续签后动作。程序先在 PATH 查找 `acme.sh`，再查找 `/root/.acme.sh/acme.sh`。
-- HTTP 验证要求域名指向此服务器且 80 端口可访问；Cloudflare DNS 验证使用 `dns_cf`，输入对应域名的 Zone ID 和具有该区域 DNS 编辑权限的 API Token，Token 通过隐藏输入传入子进程环境并由 acme.sh 保存用于续签。泛域名如 `*.example.org` 会同时申请根域名。
-- 导入证书时校验证书与私钥匹配及域名一致后写入统一证书目录。应用到系统站点会更新站点配置中的证书路径、HTTPS 端口和强制跳转；应用到容器站点会生成或更新 `conf.d/` 下的 HTTPS 配置，并执行容器内 `nginx -t` 与重载。删除证书前会检查系统与容器配置引用，仍被引用时拒绝删除。
-- 首次成功签发证书后自动写入 `/etc/cron.d/snailtool-nginx-acme`，每天本地时间 03:23 运行 `acme.sh --cron` 检查到期证书；可在 SSL 证书管理菜单启用或关闭自动续签。续签后按该证书的动作列表执行，默认重载运行中的系统 Nginx 和检测到的容器内 Nginx。
-- 站点访问日志在 `/var/log/nginx/snail-域名.log`。System Nginx 菜单 `6` 显示日志文件或 systemd 日志最近 100 行。自定义安装需确保日志目录可用。
-- 进入 `Container Nginx` 管理方式查看运行中容器的配置、挂载和日志，执行测试、测试后重载、重启容器或配置 HTTPS 站点。系统 Nginx 的站点表单管理宿主机文件，不会改写容器内部文件；容器 HTTPS 配置位于 `/var/lib/snailtool/nginx/conf.d/`，证书引用统一证书库 `/var/lib/snailtool/certs/`。
-
-### 证书部署和续签后的动作
-
-进入“7 Nginx → 3 SSL 证书管理 → 7 证书续签后动作”。选择申请证书时的主域名。多个应用共用同一张泛域名证书时，选择对应的 `*.example.org`，将所有应用的动作加入同一列表。
-
-- 按 `a` 增加动作。可选宿主机 Nginx、重启 Docker / Podman 容器、检查并重载容器内 Nginx、重载或重启 systemd 服务、执行脚本或单行 shell 命令。容器及服务列表显示当前运行的项目，输入 `1,3` 可多选。容器按名称保存，使用 root 可见的运行时。
-- 按 `d` 可批量删除。清空后保存即关闭该证书的全部动作，自动续签仍然有效。
-- 按 `t` 并确认会立刻以 root 执行当前列表，包括尚未保存的动作。重启可能中断服务。容器内 Nginx 会先执行 `nginx -t`，通过后才执行 `nginx -s reload`。
-- 按 `s` 保存，按 `0/q` 放弃修改。保存不会执行动作。已部署但还未绑定动作文件的证书，首次保存会通过 acme.sh 将证书重新写入已记录的路径以绑定回调。
-- 每次部署或续签更新文件后按添加顺序执行，单项命令失败时继续后续项，并返回失败状态。动作失败不会撤销已经更新的证书。排除故障后可用 `t` 重试。
-- 动作保存在统一证书目录 `/var/lib/snailtool/certs/域名/after-install.sh`，由 acme.sh 通过 `--reloadcmd` 调用。重新部署或更改证书路径会保留动作。请在菜单中修改动作。自定义命令由 `/bin/sh` 以根目录为工作目录执行，命令内容以明文保存，请勿包含密钥。脚本应使用管理员控制的绝对路径并具有执行权限。
-
-例如，宿主机和名为 `edge` 的 Docker 容器共用一张证书时，保留默认宿主机动作，按 `a` 选择“重载 Docker 容器内 Nginx”，选中 `edge` 后按 `s` 保存。容器使用统一证书挂载目录 `/etc/nginx/certs`，其 Nginx 配置指向 `/etc/nginx/certs/域名/fullchain.pem` 和 `privkey.pem`。
-
-### 配置、备份和清理
-
-默认使用 `nginx -V` 中的主配置路径，服务控制使用 `nginx.service`。使用自定义 `-c`、多个实例或自定义 systemd 单元时，先核对实际运行路径。服务未运行时只检查并保存配置。全局配置菜单可编辑主配置、调整常用指令、查看完整配置和管理已有文件。完整配置、差异及日志可能包含敏感信息。
-
-首次接入在主配置的 `http` 块末尾加入带标记的加载入口，转发规则使用独立的顶层 `stream` 块。配置保存在主配置同目录的 `snailtool/http/` 和 `snailtool/stream/`。只加载 `*.conf`，停用文件使用 `.conf.off`，重新启用时检查其内容。修改域名不会重命名已有配置文件。
-
-已有配置可直接编辑，也可以把独立 HTTP 站点导入托管目录。导入会立即启用该配置，并将原文件替换为指向新位置的注释。导入前请确认文件只包含要接管的站点。手工修改过的配置和无法识别的模板使用原文编辑，编辑器按 Vim、vi、nano 顺序选择。
-
-每次确认后，工具先核对文件是否变化，备份整批变更，再逐文件原子替换并运行 `nginx -t`。配置检查或重载失败时尝试还原整批文件。备份在 `/var/lib/snailtool/backups/nginx/`，以该批首个文件的路径归档，每个归档路径保留最近 10 份。菜单 `10` 支持手动备份主配置和全部托管文件。恢复前会预览整批文件，可能同时涉及主配置和其他站点。备份不含网站内容、外部证书或 DNS 凭据。
-
-清理菜单的 `n` 断开托管目录并按服务状态重载，所有托管站点和转发规则将停止生效。保留配置文件、证书、网站数据和手动修改的全局指令。可从全局配置重新接入。清理备份菜单的 `8` 单独清理 Nginx 备份。
-
-## 网络管理
-
-主菜单第 5 项集中管理网络功能。现有 nftables 转发规则和端口映射仍从“防火墙管理”进入。
-
-### WireGuard
-
-从主菜单进入 `5 网络管理 → 1 WireGuard`。首页信息卡显示工具版本和各接口的端口、隧道地址、对端数量。运行中的接口显示实际状态，已停止的接口显示保存的配置。`i 安装 WireGuard 工具` 和 `u 卸载 WireGuard 工具` 使用系统包管理器。确认卸载后，先停止运行中的接口并关闭已有接口的开机自启，再卸载软件包。停止接口或关闭自启失败时保留软件包。`/etc/wireguard` 的配置会保留。对于启用了 `SaveConfig` 的接口，停止前会备份配置。
-
-- 首页直接按编号列出运行中的接口和 `/etc/wireguard/*.conf` 中的配置。接口菜单的信息卡显示已保存的对端数量，接口运行时也显示已加载的对端数量。选中运行中的接口后，`c 查看运行状态` 每秒刷新实际地址、监听端口、公钥、对端端点、允许地址、最近握手和收发量。本机和对端公钥各显示首尾 6 位。按回车或输入 `0/q` 返回接口菜单。`2 查看配置` 显示常用参数和预共享密钥是否已配置，隐藏密钥值和脚本内容。
-- **n 新建配置**在接口名提示直接回车时使用 `wg0`。随后可手动填写隧道地址（例如 `10.77.0.20/32`），或回车使用默认的 `10.77.0.1/24`。输入单独的尾号 `1–255` 可生成 `10.77.0.<尾号>/24`，例如输入 `20` 生成 `10.77.0.20/24`。多个 IPv4／IPv6 地址用逗号分隔。只填 IP 时，IPv4 使用 `/32`，IPv6 使用 `/128`。监听端口在 `20000–60000` 之间随机生成，同时自动生成私钥。可填写首个对端，或回车跳过后确认保存。输入接口名会打开预填模板，可编辑地址、端口和对端。新建时为每个没有填写 `PresharedKey` 的对端生成独立密钥。新建配置遇到同名文件时会提示使用编辑入口。
-- 已保存配置可用 `3 编辑配置` 修改。进入 `1 管理对端` 后，可选择对端查看、编辑或删除，也可按 `g 快速配置` 粘贴或手动填写对端配置。编辑支持公钥、允许地址、连接端点、保活间隔和预共享密钥。按 `s` 统一保存修改。添加示例格式为 `对端公钥 10.77.0.2/32 vpn.example.com:51820 25`，省略后两项时保持端点和保活未设置，用 `-` 跳过端点。工具默认生成 `PresharedKey`，新建时填写首个对端或后续添加对端均可在末尾加 `--no-psk` 跳过。使用生成的密钥时，可通过 `3 编辑配置` 读取并复制到另一端对应的 `[Peer]`。配置文件以 `0600` 保存，修改和删除前会备份。`x 删除配置` 前须停止接口并关闭开机自启。
-- `r 启动／停止接口` 和 `d 重启接口` 使用 `wg-quick`，可用的 `wg-quick@.service` 接管服务生命周期。`a 开启／关闭开机自启` 在 systemd 服务可用时单独设置。确认保存修改后，运行中的接口自动重启应用新配置，已停止的接口在下次启动时读取。工具先备份并按旧配置停止接口，再写入新配置并启动，避免 `SaveConfig` 把新配置覆盖。
-- `k 更换密钥` 默认只更换本机私钥。已有 `PresharedKey` 时，可输入 `y` 为每个已配置的对端生成独立的新共享密钥，回车或输入 `n` 保留原密钥。确认后备份并保存配置，运行中的接口自动重启。通过 `2 查看配置` 获取新的本机公钥并更新到各对端。如果一起更换了共享密钥，则通过 `3 编辑配置` 获取新值，同步到相应对端。
-- `g 快速配置` 显示本机公钥和隧道地址（IPv4 转为 `/32`，IPv6 转为 `/128`），按 `e` 可填写另一端能访问的本机端点。复制页面显示的一行到另一端的“`1 管理对端` → `g 快速配置`”。首次配对时，另一端添加成功后可在快速配置中选择该对端，回传含同一预共享密钥的一行。粘贴回本机即可添加另一端。含预共享密钥的一行只发给对应的对端。
-
-配置历史保存在 `/var/lib/snailtool/backups/wireguard/`，可从“清理配置 → 11 清理备份 → 7 清理 WireGuard 备份”管理。
-
-## Go 环境管理
-
-从主菜单进入“开发环境 → Go 语言环境”（依次选择 `8 → 1`）后，可以安装任意官方稳定版本、更新到最新稳定版、切换当前版本、卸载指定版本、重新下载安装当前版本并修复 PATH，或清理异常中断遗留的下载、解压、修复和备份文件。Go 归档在安装、更新和修复时都会显示实时下载进度。安装版本列表每页显示 10 个，可翻页选择；当前支持 Linux amd64 和 arm64。
-
-各版本保存在 `/opt/go/goX.Y.Z`，`/opt/go/current` 指向当前版本。旧版本会保留，卸载当前版本后会自动切换到剩余版本中版本号最高的一个。除下述经用户确认的迁移外，工具只管理 `/opt/go` 下的版本。
-
-Go 菜单的“创建 Go 命令软链接”可手动将 `/usr/local/bin/go` 和 `/usr/local/bin/gofmt` 链接到 `/opt/go/current/bin` 中的对应命令，让 PATH 包含 `/usr/local/bin` 的终端或非交互式命令直接使用 Go。安装、更新和修复不会自动创建这些链接；已有同名文件或其他来源的链接不会被覆盖。链接会随当前版本切换，卸载最后一个工具管理的 Go 版本时会清理仍指向本工具的命令链接。
-
-如果检测到 `/usr/local/go/bin/go`，或目标用户 `~/.bashrc` 中存在引用 `/usr/local/go` 的 `PATH`、`GOROOT` 赋值，安装或更新时会提示迁移。只有用户确认且 `/opt/go` 安装成功后，才会删除 `/usr/local/go`，并清理可安全识别的 Go 环境变量；混合 PATH 中只移除 `/usr/local/go/bin`，保留其他路径及复合 Shell 命令；也可以从卸载列表直接选择“官方位置 Go”单独清理。注释和其他 Bash 配置保持不变，系统包管理器安装的 Go 不会被自动卸载。
-
-PATH 配置写入 sudo 发起用户的 `~/.bashrc`。安装或切换后请重新登录，或者执行：
-
-```bash
-source ~/.bashrc
-```
-
-## 安装更新与下载
-
-更新时会比较当前版本并使用 Release 的 SHA-256 校验本地程序；版本和文件校验均一致时直接退出，文件损坏或内容不一致时会自动重新下载修复。GitHub Releases API 不可用时，安装脚本会通过最新 Release 的 `checksums.txt` 中的版本化二进制文件名解析目标版本，作为更新兜底。
-
-ServerTool 发起的文件下载会显示实时进度、已接收大小和速度；服务器未返回文件总大小时，则显示已接收大小和速度。系统包管理器与 Docker Compose 的下载沿用其自身的实时进度输出。
-
-Release 文件名会在末尾包含版本号，例如：
-
-```text
-snailtool_linux_amd64_v1.2.0
-snailtool_linux_arm64_v1.2.0
-checksums.txt
-```
+| `snail update` / `scripts/install.sh` | 原子替换安装目录中的程序文件；旧程序被替换，不删除数据目录 |
+| `snail uninstall` / `snail --uninstall` / `scripts/install.sh --uninstall` | 默认只删除程序文件；询问后若输入 `y`，先调用 `snail clean-data --yes` 删除整个 `/var/lib/snailtool/`，再删除程序。系统配置和用户配置保持原状 |
+| `snail clean-backups [--yes]` | 直接清理当前数据目录中全部模块备份；`--yes` 跳过确认 |
+| `snail clean-data --yes` | 删除整个 `/var/lib/snailtool/`，同样校验数据目录身份和锁 |
+| 容器资源清理 | Docker 选项 1–10：构建缓存、悬空/未使用镜像、未使用网络、停止容器、未使用数据卷（7 含命名卷，10 深度清理保留命名卷但包含匿名卷）、系统清理；Podman 选项 3–10：镜像、网络、停止容器、系统清理（7/8，保留卷）、未使用数据卷（10）。均通过运行时 `prune` 命令永久删除 |
+| Docker 配置中的移除操作 | 移除服务代理（备份后删除代理行/空 drop-in，daemon-reload，必要时 try-restart）、移除构建与容器代理（备份后移除三个默认代理键，不重启服务）、移除日志轮转（备份后移除 `log-driver`/`log-opts`，必要时 try-restart） |
+| Nginx 删除站点/容器站点 | 删除托管站点配置或容器 `snail-*.conf`；不删除网站目录、统一证书库中的证书和手动内容 |
+| Nginx 删除证书 | 无系统/容器引用时删除统一证书库中的证书、私钥、`meta.json`、`deployment.json`、`after-install.sh`，并在目录为空时移除域名目录；acme.sh 证书移除另调用 `acme.sh --remove` |
+| 系统 Nginx 卸载 | 停止 `nginx.service` 并由包管理器移除 `nginx` 包；保留 `/etc/nginx` 配置、统一证书库、acme.sh、stream 模块和容器数据 |
+| 容器 Nginx 卸载 | 执行运行时 `rm -f` 删除选中的 Nginx 容器；可选择删除 `/var/lib/snailtool/nginx/`（Compose、站点配置、网站目录），统一证书库和 acme 数据不在此目录 |
+| Docker 卸载（保留数据） | 删除 `snail-docker-forward.service` 辅助服务，停止并禁用 `docker.service`/`docker.socket`，包管理器卸载 Docker 包，删除 Docker 软件源和密钥文件；保留 `/var/lib/docker`、`/etc/docker`、systemd 配置和 `docker` 组 |
+| Docker 完全卸载 | 在保留数据模式基础上，额外删除 `/var/lib/docker`、`/etc/docker`、`/etc/systemd/system/docker.service.d`、`docker.service`、`docker.socket`，并在确认后删除 `docker` 组及成员关系；保留 containerd 软件包和 `/var/lib/containerd` |
+| Podman 卸载 | 包管理器移除/清除 Podman 相关包；完全卸载时执行 `podman system reset --force`（rootless 通过 `runuser` 对目标用户执行），并删除 `/root/.config/containers` 和目标用户 `~/.config/containers` |
+| WireGuard 卸载工具 | 停止运行中的接口、关闭对应的 `wg-quick@<接口>.service` 开机自启，然后由包管理器卸载 `wireguard-tools`（apk 兼容拆分包）；保留 `/etc/wireguard` 配置 |
+| Go 卸载 | 删除选中的 `/opt/go/goX.Y.Z/`；当前版本被删除后切换到剩余最高版本；删除最后一个工具管理的版本时移除本工具创建的 `go`/`gofmt` 链接。迁移时经确认可删除 `/usr/local/go` 并清理 `~/.bashrc` 中可安全识别的 Go PATH/GOROOT 赋值 |
+| Swap 删除/调整 | 删除 `/swapfile` 和 `/etc/fstab` 中的对应条目；调整或删除前把旧文件移入临时回滚目录 `.servertool-swap-backup-*`，成功后删除，失败时尝试恢复 |
+| 防火墙功能设置 | `Ping` 的移除操作删除 `SNAIL PING CONFIG` 区块；关闭数据包统计移除匿名 `counter`；内核转发的“恢复默认/仅删除配置文件”删除 `/etc/sysctl.d/99-snail-forwarding.conf`（恢复默认还会关闭当前 IPv4/IPv6 转发） |
+| Nginx 事务 | 批量修改前的备份恢复、配置检查或重载失败时尝试还原整批文件；删除证书前检查系统与容器配置引用 |
+
+### 4.4 中断临时文件清理的精确范围
+
+“清理配置 → 14”扫描以下目录的**直接子项**：`os.TempDir()`、`/tmp`、`/etc`、`/etc/ssh`、`/etc/ssh/sshd_config.d`、`/etc/docker`、`/etc/systemd/system/docker.service.d`、`/etc/nut`、`/etc/apt/sources.list.d`、`/etc/apt/keyrings`、`/etc/yum.repos.d`、`/etc/pki/rpm-gpg`、`/var/lib/snailtool/tmp`、`/var/lib/snailtool/backups/firewall`、`/usr/local/sbin`、`/opt/go` 和根目录 `/`（仅 Swap 残留）。只匹配以下名称：
+
+- 临时目录：`servertool-action-<数字>.sh`、`servertool-docker-gpg-<数字>`、`servertool-get-docker-<数字>.sh`、`snail-ssh-key-<数字>.pub`、`snail-sshd-<数字>.conf`、`servertool-install.<6位字母数字>` 目录。
+- `/etc` 等配置目录：`.servertool-atomic-<数字>`、`.snail-nftables-<数字>.conf`、`.snail-ssh-ports-<数字>.nft`。
+- 数据临时目录：`.snail-nftables-edit-<数字>.conf`、`.wireguard-edit-<数字>.conf`。
+- 安装目录：`.snail.new.<PID>`。
+- 防火墙备份目录：`.firewall-original-<数字>`。
+- `/opt/go`：`.install-<数字>`、`.repair-<数字>`、`.current-<数字>`、`.current.tmp`、`.download-<数字>.tar.gz`、`.backup-goX.Y.Z-<数字>`（必须仍带托管标记）；会校验软链接/目录类型和归属。
+- 根目录 Swap：`.servertool-swap-<数字>`（普通文件、权限 `0600`、非活动 Swap）、`.servertool-swap-backup-<数字>` 目录（权限 `0700`，仅含 0 或 1 个 `swapfile` 且满足恢复条件时清理）。
+
+清理前会读取 `/proc` 中进程的当前目录和已打开文件；仍被使用、被用作工作目录或可能用于活动 Swap 恢复的项会单独列出并保留。扫描或删除期间持有 `/tmp/.servertool-temps-<UID>.lock` 独占锁，安装、更新和其他写入临时文件的操作持有共享锁。只有确认后才删除；删除前再次核对身份、类型、软链接和挂载点，任何一项变化都会停止。

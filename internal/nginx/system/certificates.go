@@ -17,7 +17,7 @@ import (
 )
 
 func (c console) certificates() error {
-	ui.StartPage("Nginx", "System Nginx", "SSL 证书管理")
+	c.page("SSL 证书管理")
 	files, e := c.list()
 	if e != nil {
 		return e
@@ -46,7 +46,7 @@ func (c console) certificates() error {
 	}
 	switch i {
 	case 0, 1:
-		ui.StartPage("Nginx", "System Nginx", "SSL 证书管理", "选择站点")
+		c.page("SSL 证书管理", "选择站点")
 		j, e := c.pick(labels)
 		if e != nil {
 			return e
@@ -244,7 +244,7 @@ func (c console) removeCert(files []file) error {
 }
 
 func (c console) issue(x file, s site) error {
-	ui.StartPage("Nginx", "System Nginx", "SSL 证书管理", "申请 / 部署证书")
+	c.page("SSL 证书管理", "申请 / 部署证书")
 	i, e := c.pick([]string{"HTTP 验证（公网 80 端口）", "Cloudflare DNS 验证（支持泛域名）", "仅部署已签发的 acme.sh ECC 证书"})
 	if e != nil {
 		return e

@@ -40,7 +40,7 @@ func TestActionMenu(t *testing.T) {
 	bin := fakeActions(t)
 	name := "*.example.org"
 	answers := "a\n2\n2,1,2\na\n4\n1,2\nd\n1,3\na\n6\n" + bin + "/custom\nt\nn\ns\ny\n"
-	c := console{m, scripted(t, answers)}
+	c := console{manager: m, v: scripted(t, answers)}
 	if err := c.editActions(name); err != nil {
 		t.Fatal(err)
 	}

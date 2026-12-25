@@ -1,6 +1,7 @@
 package nginx
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -76,88 +77,147 @@ func sslManagement(v *ui.UI) error {
 }
 
 func issueCertificate(v *ui.UI) error {
-	ui.StartPage("Nginx", "SSL 证书管理", "申请 acme.sh 证书")
 	methods := []string{"HTTP 验证（公网 80 端口）", "Cloudflare DNS 验证（支持泛域名）"}
-	method, err := common.Pick(v, methods)
-	if err != nil {
-		return err
-	}
-	if _, err := ssl.AcmeBinary(); err != nil {
-		return err
-	}
-	ui.StartPage("Nginx", "SSL 证书管理", "申请 acme.sh 证书")
-	f := common.Form{V: v}
-	domainName := strings.ToLower(strings.TrimSpace(f.Ask("域名（泛域名保留 *.）", "")))
-	if f.Err != nil {
-		return f.Err
-	}
-	if !common.Domain(strings.TrimPrefix(domainName, "*.")) {
-		return fmt.Errorf("域名无效")
-	}
-	zone, token := "", ""
-	if method == 1 {
-		zone = f.Ask("Cloudflare Zone ID", "")
-		if f.Err != nil {
-			return f.Err
-		}
-		if !regexp.MustCompile(`^[a-fA-F0-9]{32}$`).MatchString(zone) {
-			return fmt.Errorf("Zone ID 应为 32 位十六进制字符")
-		}
-		token, err = v.AskSecret("Cloudflare API Token（acme.sh 将保存用于续签）：")
+	for !v.InputEnded() {
+		ui.StartPage("Nginx", "SSL 证书管理", "申请 acme.sh 证书")
+		method, err := common.Pick(v, methods)
 		if err != nil {
 			return err
 		}
-		if ui.IsReturnChoice(token) {
-			return ui.ErrReturnToMenu
+		if _, err := ssl.AcmeBinary(); err != nil {
+			return err
 		}
-		if !regexp.MustCompile(`^[A-Za-z0-9_-]+$`).MatchString(token) {
-			return fmt.Errorf("Token 格式无效")
+		domainName, zone, token, email := "", "", "", ""
+		var steps []ui.PromptStep
+		steps = append(steps, ui.PromptStep{Run: func() error {
+			f := common.Form{V: v}
+			domainName = strings.ToLower(strings.TrimSpace(f.Ask("域名（泛域名保留 *.）", domainName)))
+			if f.Err != nil {
+				return f.Err
+			}
+			if !common.Domain(strings.TrimPrefix(domainName, "*.")) {
+				return fmt.Errorf("域名无效")
+			}
+			return nil
+		}})
+		if method == 1 {
+			steps = append(steps,
+				ui.PromptStep{Run: func() error {
+					f := common.Form{V: v}
+					zone = strings.TrimSpace(f.Ask("Cloudflare Zone ID", zone))
+					if f.Err != nil {
+						return f.Err
+					}
+					if !regexp.MustCompile(`^[a-fA-F0-9]{32}$`).MatchString(zone) {
+						return fmt.Errorf("Zone ID 应为 32 位十六进制字符")
+					}
+					return nil
+				}},
+				ui.PromptStep{Run: func() error {
+					value, err := v.AskSecret("Cloudflare API Token（acme.sh 将保存用于续签）：")
+					if err != nil {
+						return err
+					}
+					value = strings.TrimSpace(value)
+					if value == "0" {
+						return ui.ErrReturnToMenu
+					}
+					if ui.IsReturnChoice(value) {
+						return ui.ErrCancelAction
+					}
+					if !regexp.MustCompile(`^[A-Za-z0-9_-]+$`).MatchString(value) {
+						return fmt.Errorf("Token 格式无效")
+					}
+					token = value
+					return nil
+				}},
+			)
 		}
+		steps = append(steps,
+			ui.PromptStep{Run: func() error {
+				f := common.Form{V: v}
+				email = strings.TrimSpace(f.Ask("Let's Encrypt 账户邮箱", email))
+				if f.Err != nil {
+					return f.Err
+				}
+				if !regexp.MustCompile(`^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$`).MatchString(email) {
+					return fmt.Errorf("邮箱无效")
+				}
+				return nil
+			}},
+			ui.PromptStep{Run: func() error {
+				return common.Confirm(v, "同意 Let's Encrypt 服务条款并为 "+domainName+" 签发证书？")
+			}},
+		)
+		err = common.RunSteps(steps...)
+		if errors.Is(err, ui.ErrReturnToMenu) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		verify := "http"
+		if method == 1 {
+			verify = "dns"
+		}
+		if err := ssl.Issue(domainName, verify, zone, token, email); err != nil {
+			return err
+		}
+		ui.PrintSuccessCard("证书申请完成",
+			ui.CardField{Label: "域名", Value: domainName},
+			ui.CardField{Label: "证书", Value: ssl.CertPath(domainName)},
+			ui.CardField{Label: "私钥", Value: ssl.KeyPath(domainName)},
+		)
+		return nil
 	}
-	email := f.Ask("Let's Encrypt 账户邮箱", "")
-	if f.Err != nil {
-		return f.Err
-	}
-	if !regexp.MustCompile(`^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$`).MatchString(email) {
-		return fmt.Errorf("邮箱无效")
-	}
-	if err := common.Confirm(v, "同意 Let's Encrypt 服务条款并为 "+domainName+" 签发证书？"); err != nil {
-		return err
-	}
-	verify := "http"
-	if method == 1 {
-		verify = "dns"
-	}
-	if err := ssl.Issue(domainName, verify, zone, token, email); err != nil {
-		return err
-	}
-	ui.PrintSuccessCard("证书申请完成",
-		ui.CardField{Label: "域名", Value: domainName},
-		ui.CardField{Label: "证书", Value: ssl.CertPath(domainName)},
-		ui.CardField{Label: "私钥", Value: ssl.KeyPath(domainName)},
-	)
-	return nil
+	return ui.ErrReturnToMenu
 }
 
 func importCertificate(v *ui.UI) error {
 	ui.StartPage("Nginx", "SSL 证书管理", "导入已有证书")
-	f := common.Form{V: v}
-	domainName := strings.ToLower(strings.TrimSpace(f.Ask("域名（泛域名保留 *.）", "")))
-	if f.Err != nil {
-		return f.Err
+	domainName, certSource, keySource := "", "", ""
+	steps := []ui.PromptStep{
+		{Run: func() error {
+			f := common.Form{V: v}
+			domainName = strings.ToLower(strings.TrimSpace(f.Ask("域名（泛域名保留 *.）", domainName)))
+			if f.Err != nil {
+				return f.Err
+			}
+			if !common.Domain(strings.TrimPrefix(domainName, "*.")) {
+				return fmt.Errorf("域名无效")
+			}
+			return nil
+		}},
+		{Run: func() error {
+			f := common.Form{V: v}
+			certSource = strings.TrimSpace(f.Ask("证书链文件路径（宿主机绝对路径）", certSource))
+			if f.Err != nil {
+				return f.Err
+			}
+			if certSource == "" {
+				return fmt.Errorf("请填写证书链路径")
+			}
+			return nil
+		}},
+		{Run: func() error {
+			f := common.Form{V: v}
+			keySource = strings.TrimSpace(f.Ask("私钥文件路径（宿主机绝对路径）", keySource))
+			if f.Err != nil {
+				return f.Err
+			}
+			if keySource == "" {
+				return fmt.Errorf("请填写私钥路径")
+			}
+			return nil
+		}},
+		{Run: func() error {
+			return common.Confirm(v, "将以上证书导入统一证书库 "+ssl.Dir(domainName)+"？")
+		}},
 	}
-	if !common.Domain(strings.TrimPrefix(domainName, "*.")) {
-		return fmt.Errorf("域名无效")
-	}
-	certSource := strings.TrimSpace(f.Ask("证书链文件路径（宿主机绝对路径）", ""))
-	keySource := strings.TrimSpace(f.Ask("私钥文件路径（宿主机绝对路径）", ""))
-	if f.Err != nil {
-		return f.Err
-	}
-	if certSource == "" || keySource == "" {
-		return fmt.Errorf("请填写证书链和私钥路径")
-	}
-	if err := common.Confirm(v, "将以上证书导入统一证书库 "+ssl.Dir(domainName)+"？"); err != nil {
+	if err := common.RunSteps(steps...); err != nil {
+		if errors.Is(err, ui.ErrReturnToMenu) {
+			return ui.ErrCancelAction
+		}
 		return err
 	}
 	cert, err := ssl.Import(domainName, certSource, keySource)
@@ -198,9 +258,9 @@ func applyCertificate(v *ui.UI, toContainer bool) error {
 		return err
 	}
 	if toContainer {
-		return nginxcontainer.ApplyCertificate(v, cert.Domain)
+		return nginxcontainer.ApplyCertificate(v, cert.Domain, "SSL 证书管理", "应用到容器 Nginx 站点")
 	}
-	return nginxsystem.ApplyCertificate(v, cert.Domain)
+	return nginxsystem.ApplyCertificate(v, cert.Domain, "SSL 证书管理", "应用到系统 Nginx 站点")
 }
 
 func deleteCertificate(v *ui.UI) error {

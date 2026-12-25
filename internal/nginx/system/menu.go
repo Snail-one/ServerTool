@@ -30,7 +30,7 @@ func systemModeBadge(installed bool) string {
 
 func Summary() (ui.CardField, string, bool) {
 	installed := Installed()
-	field := ui.CardField{Label: "System Nginx", Value: "未安装", Detail: "可安装后管理服务、站点与证书"}
+	field := ui.CardField{Label: "系统 Nginx", Value: "未安装", Detail: "可安装后管理服务、站点与证书"}
 	if installed {
 		field.Value = "已安装"
 		if active() {
@@ -127,11 +127,11 @@ func Run(v *ui.UI) error {
 }
 
 func systemRun(v *ui.UI, m manager) error {
-	c := console{m, v}
+	c := console{manager: m, v: v}
 	for !v.InputEnded() {
-		ui.StartPage("Nginx", "System Nginx")
+		c.page()
 		installed := platform.CommandExists("nginx")
-		ui.PrintInfoCard("System Nginx", systemFields(m, installed)...)
+		ui.PrintInfoCard("系统 Nginx", systemFields(m, installed)...)
 		fmt.Println()
 		i, e := c.pickGroups(systemMenuGroups(installed))
 		if e != nil {
@@ -189,7 +189,7 @@ func (c console) uninstallSystem() error {
 	default:
 		return fmt.Errorf("不支持自动卸载 %s 上的 nginx", pm.Name)
 	}
-	ui.StartPage("Nginx", "System Nginx", "卸载 System Nginx")
+	c.page("卸载 系统 Nginx")
 	ui.PrintInfoCard("卸载信息",
 		ui.CardField{Label: "软件包", Value: "nginx"},
 		ui.CardField{Label: "包管理器", Value: pm.Name},
@@ -208,7 +208,7 @@ func (c console) uninstallSystem() error {
 	if err := platform.Run(pm.Name, args...); err != nil {
 		return fmt.Errorf("%s 卸载 nginx 失败：%w", pm.Name, err)
 	}
-	fmt.Println("System Nginx 已卸载；/etc/nginx/ 等配置、证书和依赖项请按需手动清理")
+	fmt.Println("系统 Nginx 已卸载；/etc/nginx/ 等配置、证书和依赖项请按需手动清理")
 	return nil
 }
 
@@ -227,71 +227,81 @@ func (c console) install() error {
 	}
 	packages := []string{"nginx", "acme.sh", cron, stream}
 	labels := []string{"Nginx", "acme.sh（含 Cloudflare DNS）", "cron 自动续签依赖", "stream 模块（按发行版提供）"}
-	ui.StartPage("Nginx", "System Nginx", "安装 / 更新")
-	installed, detectErr := packagemanager.Installed(pm, packagemanager.QueryOutput)
-	if detectErr != nil {
-		ui.PrintWarningCard("安装状态检测失败", ui.CardField{Label: "原因", Value: detectErr.Error()})
-	} else {
-		var fields []ui.CardField
-		for index, label := range labels {
-			status := "未安装"
-			if installed[packages[index]] {
-				status = "已安装"
+	for !c.v.InputEnded() {
+		c.page("安装 / 更新")
+		installed, detectErr := packagemanager.Installed(pm, packagemanager.QueryOutput)
+		if detectErr != nil {
+			ui.PrintWarningCard("安装状态检测失败", ui.CardField{Label: "原因", Value: detectErr.Error()})
+		} else {
+			var fields []ui.CardField
+			for index, label := range labels {
+				status := "未安装"
+				if installed[packages[index]] {
+					status = "已安装"
+				}
+				fields = append(fields, ui.CardField{Label: label, Value: status, Detail: "软件包 " + packages[index]})
 			}
-			fields = append(fields, ui.CardField{Label: label, Value: status, Detail: "软件包 " + packages[index]})
+			ui.PrintInfoCard("安装状态", fields...)
 		}
-		ui.PrintInfoCard("安装状态", fields...)
+		fmt.Println()
+		i, e := c.pick(labels)
+		if e != nil {
+			return e
+		}
+		ui.RunAction(c.v, "安装 / 更新失败，已返回安装菜单", func() error {
+			if e := c.confirm("使用 " + pm.Name + " 安装或更新 " + packages[i] + "，可能启动或重启服务？"); e != nil {
+				return e
+			}
+			return pm.Install(platform.Run, []string{packages[i]})
+		})
 	}
-	fmt.Println()
-	i, e := c.pick(labels)
-	if e != nil {
-		return e
-	}
-	if e = c.confirm("使用 " + pm.Name + " 安装或更新 " + packages[i] + "，可能启动或重启服务？"); e != nil {
-		return e
-	}
-	return pm.Install(platform.Run, []string{packages[i]})
+	return ui.ErrReturnToMenu
 }
 
 func (c console) service() error {
 	verbs := []string{"status", "start", "stop", "restart", "reload", "enable", "disable"}
-	ui.StartPage("Nginx", "System Nginx", "服务管理")
-	if platform.CommandExists("nginx") {
-		ui.PrintInfoCard("服务状态",
-			ui.CardField{Label: "运行状态", Value: stateText()},
-			ui.CardField{Label: "开机自启", Value: autostartText()},
-			ui.CardField{Label: "版本", Value: versionText()},
-			ui.CardField{Label: "主配置", Value: c.main},
-		)
-	} else {
-		ui.PrintInfoCard("服务状态",
-			ui.CardField{Label: "状态", Value: "未安装"},
-			ui.CardField{Label: "主配置", Value: c.main},
-		)
-	}
-	fmt.Println()
-	i, e := c.pick([]string{"查看状态", "启动", "停止", "重启", "重载", "开启自启", "关闭自启"})
-	if e != nil {
-		return e
-	}
-	if i > 0 {
-		if e = c.confirm("执行 systemctl " + verbs[i] + " nginx？"); e != nil {
+	for !c.v.InputEnded() {
+		c.page("服务管理")
+		if platform.CommandExists("nginx") {
+			ui.PrintInfoCard("服务状态",
+				ui.CardField{Label: "运行状态", Value: stateText()},
+				ui.CardField{Label: "开机自启", Value: autostartText()},
+				ui.CardField{Label: "版本", Value: versionText()},
+				ui.CardField{Label: "主配置", Value: c.main},
+			)
+		} else {
+			ui.PrintInfoCard("服务状态",
+				ui.CardField{Label: "状态", Value: "未安装"},
+				ui.CardField{Label: "主配置", Value: c.main},
+			)
+		}
+		fmt.Println()
+		i, e := c.pick([]string{"查看状态", "启动", "停止", "重启", "重载", "开启自启", "关闭自启"})
+		if e != nil {
 			return e
 		}
+		ui.RunAction(c.v, "服务操作失败，已返回服务管理", func() error {
+			if i > 0 {
+				if e := c.confirm("执行 systemctl " + verbs[i] + " nginx？"); e != nil {
+					return e
+				}
+			}
+			if i == 1 || i == 3 || i == 4 {
+				if e := c.check(); e != nil {
+					return e
+				}
+			}
+			if i == 4 {
+				return reload()
+			}
+			return platform.Run("systemctl", "--no-pager", verbs[i], "nginx")
+		})
 	}
-	if i == 1 || i == 3 || i == 4 {
-		if e = c.check(); e != nil {
-			return e
-		}
-	}
-	if i == 4 {
-		return reload()
-	}
-	return platform.Run("systemctl", "--no-pager", verbs[i], "nginx")
+	return ui.ErrReturnToMenu
 }
 
 func (c console) checkConfig(m manager) error {
-	ui.StartPage("Nginx", "System Nginx", "检查配置")
+	c.page("检查配置")
 	ui.PrintInfoCard("配置检查",
 		ui.CardField{Label: "主配置", Value: m.main},
 		ui.CardField{Label: "运行状态", Value: stateText()},
@@ -343,84 +353,105 @@ func (c console) save(batch []change) error {
 }
 
 func (c console) backups(filter string) error {
-	if filter == "" {
-		ui.StartPage("Nginx", "System Nginx", "备份与恢复")
-	} else {
-		ui.StartPage("Nginx", "System Nginx", "备份与恢复", filepath.Base(filter))
-	}
-	list, e := c.history()
-	if e != nil {
-		return e
-	}
-	backupDir := filepath.Join(c.store.Root, "backups", "nginx")
-	fields := []ui.CardField{
-		{Label: "备份目录", Value: backupDir},
-		{Label: "历史记录", Value: fmt.Sprintf("%d 份", len(list))},
-		{Label: "保留策略", Value: fmt.Sprintf("每个来源最多 %d 份", storage.MaxBackupSnapshots)},
-	}
-	if filter != "" {
-		fields = append(fields, ui.CardField{Label: "备份对象", Value: filter})
-	}
-	ui.PrintInfoCard("备份状态", fields...)
-	fmt.Println()
-	var labels, paths []string
-	if filter == "" {
-		labels = append(labels, "立即备份主配置与全部托管文件")
-	}
-	for _, entry := range list {
+	for !c.v.InputEnded() {
+		if filter == "" {
+			c.page("备份与恢复")
+		} else {
+			c.page("查看历史并恢复")
+		}
+		list, e := c.history()
+		if e != nil {
+			return e
+		}
+		backupDir := filepath.Join(c.store.Root, "backups", "nginx")
+		fields := []ui.CardField{
+			{Label: "备份目录", Value: backupDir},
+			{Label: "历史记录", Value: fmt.Sprintf("%d 份", len(list))},
+			{Label: "保留策略", Value: fmt.Sprintf("每个来源最多 %d 份", storage.MaxBackupSnapshots)},
+		}
 		if filter != "" {
-			saved, err := loadBatch(entry.Path)
-			if err != nil {
-				return err
-			}
-			found := false
-			for _, x := range saved {
-				if strings.TrimSuffix(x.Before.Path, ".off") == strings.TrimSuffix(filter, ".off") {
-					found = true
-					break
+			fields = append(fields, ui.CardField{Label: "备份对象", Value: filter})
+		}
+		ui.PrintInfoCard("备份状态", fields...)
+		fmt.Println()
+		var labels, paths []string
+		if filter == "" {
+			labels = append(labels, "立即备份主配置与全部托管文件")
+		}
+		for _, entry := range list {
+			if filter != "" {
+				saved, err := loadBatch(entry.Path)
+				if err != nil {
+					return err
+				}
+				found := false
+				for _, x := range saved {
+					if strings.TrimSuffix(x.Before.Path, ".off") == strings.TrimSuffix(filter, ".off") {
+						found = true
+						break
+					}
+				}
+				if !found {
+					continue
 				}
 			}
-			if !found {
-				continue
+			labels = append(labels, entry.ModTime().Format("2006-01-02 15:04:05")+"  "+strings.TrimPrefix(entry.Path, filepath.Join(c.store.Root, "backups/nginx")))
+			paths = append(paths, entry.Path)
+		}
+		if len(labels) == 0 {
+			fmt.Println("  暂无历史备份")
+			fmt.Println()
+			ui.MenuExit("0/q", "返回")
+			for {
+				choice, err := c.v.Ask("请选择：")
+				if err != nil {
+					return err
+				}
+				if ui.IsReturnChoice(choice) {
+					return ui.ErrReturnToMenu
+				}
+				ui.InvalidChoice()
 			}
 		}
-		labels = append(labels, entry.ModTime().Format("2006-01-02 15:04:05")+"  "+strings.TrimPrefix(entry.Path, filepath.Join(c.store.Root, "backups/nginx")))
-		paths = append(paths, entry.Path)
-	}
-	i, e := c.pick(labels)
-	if e != nil {
-		return e
-	}
-	if filter == "" {
-		if i == 0 {
-			main, e := read(c.main)
+		i, e := c.pick(labels)
+		if e != nil {
+			return e
+		}
+		ui.RunAction(c.v, "备份恢复失败，已返回备份菜单", func() error {
+			index := i
+			if filter == "" {
+				if index == 0 {
+					main, e := read(c.main)
+					if e != nil {
+						return e
+					}
+					if !main.Exists {
+						return fmt.Errorf("未找到主配置")
+					}
+					files, e := c.list()
+					if e != nil {
+						return e
+					}
+					var batch []change
+					for _, f := range append([]file{main}, files...) {
+						batch = append(batch, change{f, f})
+					}
+					if e = c.backup(batch); e != nil {
+						return e
+					}
+					fmt.Println("备份已保存")
+					return nil
+				}
+				index--
+			}
+			batch, e := c.restore(paths[index])
 			if e != nil {
 				return e
 			}
-			if !main.Exists {
-				return fmt.Errorf("未找到主配置")
-			}
-			files, e := c.list()
-			if e != nil {
-				return e
-			}
-			var batch []change
-			for _, f := range append([]file{main}, files...) {
-				batch = append(batch, change{f, f})
-			}
-			if e = c.backup(batch); e != nil {
-				return e
-			}
-			fmt.Println("备份已保存")
-			return nil
-		}
-		i--
+			return c.save(batch)
+		})
 	}
-	batch, e := c.restore(paths[i])
-	if e != nil {
-		return e
-	}
-	return c.save(batch)
+	return ui.ErrReturnToMenu
 }
 
 func (c console) edit(files []file) error {

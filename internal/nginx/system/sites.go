@@ -1,6 +1,7 @@
 package system
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -27,11 +28,9 @@ func (c console) configure(old file, s site) error {
 	}
 	group := "http"
 	if s.stream() {
-		ui.StartPage("Nginx", "System Nginx", title)
 		group = "stream"
-	} else {
-		ui.StartPage("Nginx", "System Nginx", "站点管理", title)
 	}
+	c.page(title)
 	card := []ui.CardField{
 		{Label: "配置类型", Value: title},
 		{Label: "托管目录", Value: c.dir(group)},
@@ -42,8 +41,6 @@ func (c console) configure(old file, s site) error {
 	}
 	ui.PrintInfoCard(title, card...)
 	fmt.Println()
-	f := common.Form{V: c.v}
-	fmt.Println("留空保留默认值，- 清空可选项，0/q 取消")
 	if !old.Exists {
 		s.Port = 80
 		s.TLS = 443
@@ -52,99 +49,248 @@ func (c console) configure(old file, s site) error {
 		s.Size = 100
 		s.Buffer = true
 	}
-	if s.stream() {
-		group = "stream"
-		s.Name = f.Ask("规则名称", s.Name)
-		s.Kind = f.Ask("协议 tcp / udp", s.Kind)
+	useHTTPS := s.Cert != ""
+	useAdvanced := false
+
+	askStep := func(fn func(f *common.Form) error) error {
+		f := common.Form{V: c.v}
+		if err := fn(&f); err != nil {
+			return err
+		}
 		if f.Err != nil {
 			return f.Err
 		}
-		if !s.stream() {
-			return fmt.Errorf("协议无效")
-		}
-		s.Port = f.Number("监听端口", s.Port)
-		s.Target = f.Ask("目标 host:port", s.Target)
-		s.Timeout = f.Number("会话超时（秒）", s.Timeout)
-	} else {
-		s.Name = strings.ToLower(f.Ask("域名", s.Name))
-		if s.Kind == "proxy" {
-			s.Target = f.Ask("代理目标（端口 / URL / 多目标用 | 分隔 / 输入 d 选择容器）", s.Target)
-			if f.Err != nil {
-				return f.Err
-			}
-			if s.Target == "d" {
-				target, e := nginxcontainer.Published(c.v)
-				if e != nil {
-					return e
-				}
-				s.Target = target
-			}
-			s.Socket = f.Yes("启用 WebSocket", s.Socket)
-		} else {
-			s.Kind = f.Ask("类型 static 普通 / spa 单页 / index 公开目录", s.Kind)
-			if f.Err != nil {
-				return f.Err
-			}
-			if s.Kind != "static" && s.Kind != "spa" && s.Kind != "index" {
-				return fmt.Errorf("静态类型无效")
-			}
-			if s.Target == "" {
-				s.Target = "/var/www/" + s.Name
-			}
-			s.Target = f.Ask("网站目录（需已存在）", s.Target)
-			if f.Err != nil {
-				return f.Err
-			}
-			if info, e := os.Stat(s.Target); e != nil || !info.IsDir() {
-				return fmt.Errorf("网站目录不存在")
-			}
-			if s.Kind == "index" {
-				if e := c.confirm("将公开目录中的文件列表，继续？"); e != nil {
-					return e
-				}
-			}
-		}
-		s.Port = f.Number("HTTP 端口", s.Port)
-		if f.Yes("使用已有 HTTPS 证书（新证书可在创建后申请）", s.Cert != "") {
-			if s.Cert == "" {
-				d, err := c.deploymentFor(s.Name)
-				if err != nil {
-					return err
-				}
-				s.Cert, s.Key = d.Cert, d.Key
-			}
-			s.Cert = f.Ask("证书链绝对路径", s.Cert)
-			s.Key = f.Ask("私钥绝对路径", s.Key)
-			if f.Err != nil {
-				return f.Err
-			}
-			if s.Cert == "" || s.Key == "" {
-				return fmt.Errorf("请填写证书和私钥路径")
-			}
-			s.TLS = f.Number("HTTPS 端口", s.TLS)
-			s.Redirect = f.Yes("强制跳转 HTTPS", !old.Exists || s.Redirect)
-		} else {
-			s.Cert = ""
-			s.Key = ""
-			s.Redirect = false
-		}
-		if f.Yes("编辑高级参数", false) {
-			s.Size = f.Number("请求体上限 MB", s.Size)
-			s.Rate = f.Number("限流 次/秒（- 关闭）", s.Rate)
-			s.Allow = f.Ask("允许的 IP / CIDR（逗号分隔，其他来源拒绝）", s.Allow)
-			s.Auth = f.Ask("Basic Auth 的 htpasswd 文件路径", s.Auth)
-			if s.Kind == "proxy" {
-				s.Timeout = f.Number("连接及读取超时（秒）", s.Timeout)
-				s.Host = f.Yes("保留请求 Host", s.Host)
-				s.Buffer = f.Yes("启用代理缓冲", s.Buffer)
-				s.Headers = f.Ask("自定义请求头（X-Name=value，逗号分隔）", s.Headers)
-				s.Routes = f.Ask("额外路径（/api/=8080,/img/=9000，保留原 URI）", s.Routes)
-				s.Cache = f.Number("公开响应缓存分钟数（- 关闭，仅适合公开内容）", s.Cache)
-			}
-		}
+		return nil
 	}
-	if f.Err != nil {
-		return f.Err
+
+	var steps []ui.PromptStep
+	if s.stream() {
+		steps = []ui.PromptStep{
+			{Run: func() error {
+				return askStep(func(f *common.Form) error {
+					s.Name = f.Ask("规则名称", s.Name)
+					return nil
+				})
+			}},
+			{Run: func() error {
+				return askStep(func(f *common.Form) error {
+					s.Kind = f.Ask("协议 tcp / udp", s.Kind)
+					if !s.stream() {
+						f.Err = fmt.Errorf("协议无效")
+					}
+					return nil
+				})
+			}},
+			{Run: func() error {
+				return askStep(func(f *common.Form) error {
+					s.Port = f.Number("监听端口", s.Port)
+					return nil
+				})
+			}},
+			{Run: func() error {
+				return askStep(func(f *common.Form) error {
+					s.Target = f.Ask("目标 host:port", s.Target)
+					return nil
+				})
+			}},
+			{Run: func() error {
+				return askStep(func(f *common.Form) error {
+					s.Timeout = f.Number("会话超时（秒）", s.Timeout)
+					return nil
+				})
+			}},
+		}
+	} else {
+		steps = append(steps, ui.PromptStep{Run: func() error {
+			return askStep(func(f *common.Form) error {
+				s.Name = strings.ToLower(f.Ask("域名", s.Name))
+				return nil
+			})
+		}})
+		if s.Kind == "proxy" {
+			steps = append(steps,
+				ui.PromptStep{Run: func() error {
+					return askStep(func(f *common.Form) error {
+						s.Target = f.Ask("代理目标（端口 / URL / 多目标用 | 分隔 / 输入 d 选择容器）", s.Target)
+						if f.Err != nil {
+							return nil
+						}
+						if s.Target == "d" {
+							path := append([]string{"系统 Nginx"}, c.path...)
+							path = append(path, title)
+							target, e := nginxcontainer.Published(c.v, path...)
+							if e != nil {
+								return e
+							}
+							s.Target = target
+						}
+						return nil
+					})
+				}},
+				ui.PromptStep{Run: func() error {
+					return askStep(func(f *common.Form) error {
+						s.Socket = f.Yes("启用 WebSocket", s.Socket)
+						return nil
+					})
+				}},
+			)
+		} else {
+			steps = append(steps,
+				ui.PromptStep{Run: func() error {
+					return askStep(func(f *common.Form) error {
+						s.Kind = f.Ask("类型 static 普通 / spa 单页 / index 公开目录", s.Kind)
+						if f.Err != nil {
+							return nil
+						}
+						if s.Kind != "static" && s.Kind != "spa" && s.Kind != "index" {
+							f.Err = fmt.Errorf("静态类型无效")
+						}
+						return nil
+					})
+				}},
+				ui.PromptStep{Run: func() error {
+					return askStep(func(f *common.Form) error {
+						if s.Target == "" {
+							s.Target = "/var/www/" + s.Name
+						}
+						s.Target = f.Ask("网站目录（需已存在）", s.Target)
+						if f.Err != nil {
+							return nil
+						}
+						if info, e := os.Stat(s.Target); e != nil || !info.IsDir() {
+							f.Err = fmt.Errorf("网站目录不存在")
+						}
+						return nil
+					})
+				}},
+				ui.PromptStep{Enabled: func() bool { return s.Kind == "index" }, Run: func() error {
+					return common.Confirm(c.v, "将公开目录中的文件列表，继续？")
+				}},
+			)
+		}
+		steps = append(steps,
+			ui.PromptStep{Run: func() error {
+				return askStep(func(f *common.Form) error {
+					s.Port = f.Number("HTTP 端口", s.Port)
+					return nil
+				})
+			}},
+			ui.PromptStep{Run: func() error {
+				return askStep(func(f *common.Form) error {
+					useHTTPS = f.Yes("使用已有 HTTPS 证书（新证书可在创建后申请）", useHTTPS)
+					return nil
+				})
+			}},
+			ui.PromptStep{Enabled: func() bool { return useHTTPS }, Run: func() error {
+				return askStep(func(f *common.Form) error {
+					if s.Cert == "" {
+						d, err := c.deploymentFor(s.Name)
+						if err != nil {
+							f.Err = err
+							return nil
+						}
+						s.Cert, s.Key = d.Cert, d.Key
+					}
+					s.Cert = f.Ask("证书链绝对路径", s.Cert)
+					return nil
+				})
+			}},
+			ui.PromptStep{Enabled: func() bool { return useHTTPS }, Run: func() error {
+				return askStep(func(f *common.Form) error {
+					s.Key = f.Ask("私钥绝对路径", s.Key)
+					return nil
+				})
+			}},
+			ui.PromptStep{Enabled: func() bool { return useHTTPS }, Run: func() error {
+				return askStep(func(f *common.Form) error {
+					s.TLS = f.Number("HTTPS 端口", s.TLS)
+					return nil
+				})
+			}},
+			ui.PromptStep{Enabled: func() bool { return useHTTPS }, Run: func() error {
+				return askStep(func(f *common.Form) error {
+					s.Redirect = f.Yes("强制跳转 HTTPS", !old.Exists || s.Redirect)
+					if useHTTPS && (s.Cert == "" || s.Key == "") {
+						f.Err = fmt.Errorf("请填写证书和私钥路径")
+					}
+					return nil
+				})
+			}},
+			ui.PromptStep{Run: func() error {
+				return askStep(func(f *common.Form) error {
+					useAdvanced = f.Yes("编辑高级参数", false)
+					return nil
+				})
+			}},
+			ui.PromptStep{Enabled: func() bool { return useAdvanced }, Run: func() error {
+				return askStep(func(f *common.Form) error {
+					s.Size = f.Number("请求体上限 MB", s.Size)
+					return nil
+				})
+			}},
+			ui.PromptStep{Enabled: func() bool { return useAdvanced }, Run: func() error {
+				return askStep(func(f *common.Form) error {
+					s.Rate = f.Number("限流 次/秒（- 关闭）", s.Rate)
+					return nil
+				})
+			}},
+			ui.PromptStep{Enabled: func() bool { return useAdvanced }, Run: func() error {
+				return askStep(func(f *common.Form) error {
+					s.Allow = f.Ask("允许的 IP / CIDR（逗号分隔，其他来源拒绝）", s.Allow)
+					return nil
+				})
+			}},
+			ui.PromptStep{Enabled: func() bool { return useAdvanced }, Run: func() error {
+				return askStep(func(f *common.Form) error {
+					s.Auth = f.Ask("Basic Auth 的 htpasswd 文件路径", s.Auth)
+					return nil
+				})
+			}},
+			ui.PromptStep{Enabled: func() bool { return useAdvanced && s.Kind == "proxy" }, Run: func() error {
+				return askStep(func(f *common.Form) error {
+					s.Timeout = f.Number("连接及读取超时（秒）", s.Timeout)
+					return nil
+				})
+			}},
+			ui.PromptStep{Enabled: func() bool { return useAdvanced && s.Kind == "proxy" }, Run: func() error {
+				return askStep(func(f *common.Form) error {
+					s.Host = f.Yes("保留请求 Host", s.Host)
+					return nil
+				})
+			}},
+			ui.PromptStep{Enabled: func() bool { return useAdvanced && s.Kind == "proxy" }, Run: func() error {
+				return askStep(func(f *common.Form) error {
+					s.Buffer = f.Yes("启用代理缓冲", s.Buffer)
+					return nil
+				})
+			}},
+			ui.PromptStep{Enabled: func() bool { return useAdvanced && s.Kind == "proxy" }, Run: func() error {
+				return askStep(func(f *common.Form) error {
+					s.Headers = f.Ask("自定义请求头（X-Name=value，逗号分隔）", s.Headers)
+					return nil
+				})
+			}},
+			ui.PromptStep{Enabled: func() bool { return useAdvanced && s.Kind == "proxy" }, Run: func() error {
+				return askStep(func(f *common.Form) error {
+					s.Routes = f.Ask("额外路径（/api/=8080,/img/=9000，保留原 URI）", s.Routes)
+					return nil
+				})
+			}},
+			ui.PromptStep{Enabled: func() bool { return useAdvanced && s.Kind == "proxy" }, Run: func() error {
+				return askStep(func(f *common.Form) error {
+					s.Cache = f.Number("公开响应缓存分钟数（- 关闭，仅适合公开内容）", s.Cache)
+					return nil
+				})
+			}},
+		)
+	}
+	if err := common.RunSteps(steps...); err != nil {
+		return err
+	}
+	if !useHTTPS {
+		s.Cert = ""
+		s.Key = ""
+		s.Redirect = false
 	}
 	text, e := s.render()
 	if e != nil {
@@ -162,6 +308,7 @@ func (c console) configure(old file, s site) error {
 	}
 	return c.save(batch)
 }
+
 func (c console) selectFiles(files []file) ([]file, error) {
 	val, e := c.v.Ask("请输入文件序号（逗号分隔）：")
 	if e != nil {
@@ -205,7 +352,7 @@ func toggle(files []file) ([]change, error) {
 }
 func (c console) sites() error {
 	for !c.v.InputEnded() {
-		ui.StartPage("Nginx", "System Nginx", "站点管理")
+		c.page("站点管理")
 		files, e := c.list()
 		if e != nil {
 			return e
@@ -277,30 +424,30 @@ func (c console) sites() error {
 		choice = strings.ToLower(strings.TrimSpace(choice))
 		if index, convErr := strconv.Atoi(choice); convErr == nil && index >= 1 && index <= len(files) {
 			ui.RunAction(c.v, "站点操作失败", func() error {
-				return c.siteDetail(files[index-1])
+				return c.child("站点管理").siteDetail(files[index-1])
 			})
 			continue
 		}
 		switch choice {
 		case "a":
 			ui.RunAction(c.v, "添加反向代理失败", func() error {
-				return c.configure(file{}, site{Kind: "proxy"})
+				return c.child("站点管理").configure(file{}, site{Kind: "proxy"})
 			})
 		case "s":
 			ui.RunAction(c.v, "添加静态网站失败", func() error {
-				return c.configure(file{}, site{Kind: "static"})
+				return c.child("站点管理").configure(file{}, site{Kind: "static"})
 			})
 		case "t":
 			ui.RunAction(c.v, "批量切换启停失败", func() error {
-				return c.batchToggle(files)
+				return c.child("站点管理").batchToggle(files)
 			})
 		case "e":
 			ui.RunAction(c.v, "批量原文编辑失败", func() error {
-				return c.batchEdit(files)
+				return c.child("站点管理").batchEdit(files)
 			})
 		case "i":
 			ui.RunAction(c.v, "导入已有配置失败", func() error {
-				return c.existing()
+				return c.child("站点管理").existing()
 			})
 		default:
 			ui.InvalidChoice()
@@ -311,77 +458,115 @@ func (c console) sites() error {
 }
 
 func (c console) siteDetail(x file) error {
-	ui.StartPage("Nginx", "System Nginx", "站点管理", filepath.Base(x.Path))
-	s, ok := decode(x.Text)
-	if ok {
-		kind := s.Kind
-		target := s.Target
-		if target == "" {
-			target = "/usr/share/nginx/html"
-		}
-		fields := []ui.CardField{
-			{Label: "名称", Value: s.Name},
-			{Label: "类型", Value: kind},
-			{Label: "监听端口", Value: strconv.Itoa(s.Port)},
-			{Label: "目标", Value: target},
-			{Label: "配置文件", Value: x.Path},
-		}
-		if s.Cert != "" {
-			fields = append(fields,
-				ui.CardField{Label: "HTTPS", Value: fmt.Sprintf("%d · %s", s.TLS, expiry(s.Cert))},
-				ui.CardField{Label: "证书", Value: s.Cert},
+	for !c.v.InputEnded() {
+		c.page(filepath.Base(x.Path))
+		s, ok := decode(x.Text)
+		if ok {
+			target := s.Target
+			if target == "" {
+				target = "/usr/share/nginx/html"
+			}
+			fields := []ui.CardField{
+				{Label: "名称", Value: s.Name},
+				{Label: "类型", Value: s.Kind},
+				{Label: "监听端口", Value: strconv.Itoa(s.Port)},
+				{Label: "目标", Value: target},
+				{Label: "配置文件", Value: x.Path},
+			}
+			if s.Cert != "" {
+				fields = append(fields,
+					ui.CardField{Label: "HTTPS", Value: fmt.Sprintf("%d · %s", s.TLS, expiry(s.Cert))},
+					ui.CardField{Label: "证书", Value: s.Cert},
+				)
+			}
+			ui.PrintInfoCard("站点信息", fields...)
+		} else {
+			ui.PrintInfoCard("站点信息",
+				ui.CardField{Label: "文件", Value: x.Path},
+				ui.CardField{Label: "状态", Value: "原文配置，无法解析为表单站点"},
 			)
 		}
-		ui.PrintInfoCard("站点信息", fields...)
-	} else {
-		ui.PrintInfoCard("站点信息",
-			ui.CardField{Label: "文件", Value: x.Path},
-			ui.CardField{Label: "状态", Value: "原文配置，无法解析为表单站点"},
-		)
-	}
-	fmt.Println()
-	options := []string{"查看完整配置", "表单修改 / HTTPS / 高级设置", "手动编辑", "切换启停", "查看历史并恢复", "删除配置（保留网站文件和证书）", "查看访问日志"}
-	action, e := c.pick(options)
-	if e != nil {
-		return e
-	}
-	switch action {
-	case 0:
-		fmt.Print(x.Text)
-	case 1:
-		if !ok {
-			return fmt.Errorf("配置已手动修改或模板版本不同，请使用原文编辑")
-		}
-		return c.configure(x, s)
-	case 2:
-		return c.edit([]file{x})
-	case 3:
-		batch, e := toggle([]file{x})
+		fmt.Println()
+		options := []string{"查看完整配置", "表单修改 / HTTPS / 高级设置", "手动编辑", "切换启停", "查看历史并恢复", "删除配置（保留网站文件和证书）", "查看访问日志"}
+		action, e := c.pick(options)
 		if e != nil {
 			return e
 		}
-		return c.save(batch)
-	case 4:
-		return c.backups(x.Path)
-	case 5:
-		if e = c.confirm("删除 " + x.Path + "？"); e != nil {
-			return e
+		switch action {
+		case 0:
+			fmt.Print(x.Text)
+			c.v.PauseWithPrompt("按回车返回站点详情…")
+		case 1:
+			if !ok {
+				ui.RunAction(c.v, "修改站点失败", func() error {
+					return fmt.Errorf("配置已手动修改或模板版本不同，请使用原文编辑")
+				})
+				continue
+			}
+			ui.RunAction(c.v, "修改站点失败", func() error { return c.configure(x, s) })
+			if updated, err := read(x.Path); err == nil {
+				x = updated
+			}
+		case 2:
+			ui.RunAction(c.v, "编辑站点失败", func() error { return c.edit([]file{x}) })
+			if updated, err := read(x.Path); err == nil {
+				x = updated
+			}
+		case 3:
+			nextPath := x.Path
+			ui.RunAction(c.v, "切换启停失败", func() error {
+				batch, err := toggle([]file{x})
+				if err != nil {
+					return err
+				}
+				if len(batch) > 0 {
+					nextPath = batch[len(batch)-1].After.Path
+				}
+				return c.save(batch)
+			})
+			if updated, err := read(nextPath); err == nil {
+				x = updated
+			}
+		case 4:
+			ui.RunAction(c.v, "恢复备份失败", func() error {
+				return c.child(filepath.Base(x.Path)).backups(x.Path)
+			})
+		case 5:
+			if err := c.confirm("删除 " + x.Path + "？"); err != nil {
+				if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
+					continue
+				}
+				return err
+			}
+			removed := false
+			ui.RunAction(c.v, "删除站点失败", func() error {
+				if err := c.save([]change{x.remove()}); err != nil {
+					return err
+				}
+				removed = true
+				return nil
+			})
+			if removed {
+				return ui.ErrReturnToMenu
+			}
+		case 6:
+			if !ok || s.stream() {
+				ui.RunAction(c.v, "查看日志失败", func() error {
+					return fmt.Errorf("请在日志菜单选择实际日志文件")
+				})
+				continue
+			}
+			ui.RunAction(c.v, "查看日志失败", func() error { return siteLog(s.Name) })
 		}
-		return c.save([]change{x.remove()})
-	case 6:
-		if !ok || s.stream() {
-			return fmt.Errorf("请在日志菜单选择实际日志文件")
-		}
-		return siteLog(s.Name)
 	}
-	return nil
+	return ui.ErrReturnToMenu
 }
 
 func (c console) chooseFiles(action string, files []file) ([]file, error) {
 	if len(files) == 0 {
 		return nil, fmt.Errorf("暂无可操作的站点文件")
 	}
-	ui.StartPage("Nginx", "System Nginx", "站点管理", action)
+	c.page(action)
 	ui.MenuSection("选择文件")
 	for index, f := range files {
 		state := "启用"
@@ -415,83 +600,109 @@ func (c console) batchEdit(files []file) error {
 }
 
 func (c console) existing() error {
-	ui.StartPage("Nginx", "System Nginx", "已有配置 / 导入")
-	paths := map[string]bool{}
-	for _, pattern := range []string{"conf.d/*.conf", "sites-enabled/*", "sites-available/*", "http.d/*.conf"} {
-		found, _ := filepath.Glob(filepath.Join(c.root(), pattern))
-		for _, path := range found {
-			real, e := filepath.EvalSymlinks(path)
-			if e == nil && c.valid(real) {
-				paths[real] = true
-			}
-		}
-	}
-	if dump, e := output("nginx", "-T", "-c", c.main); e == nil {
-		for _, line := range strings.Split(dump, "\n") {
-			if p, ok := strings.CutPrefix(line, "# configuration file "); ok {
-				real, e := filepath.EvalSymlinks(strings.TrimSuffix(p, ":"))
-				if e == nil && c.valid(real) && strings.HasSuffix(real, ".conf") {
+	for !c.v.InputEnded() {
+		page := c.child("已有配置 / 导入")
+		page.page()
+		paths := map[string]bool{}
+		for _, pattern := range []string{"conf.d/*.conf", "sites-enabled/*", "sites-available/*", "http.d/*.conf"} {
+			found, _ := filepath.Glob(filepath.Join(c.root(), pattern))
+			for _, path := range found {
+				real, e := filepath.EvalSymlinks(path)
+				if e == nil && c.valid(real) {
 					paths[real] = true
 				}
 			}
 		}
-	}
-	var labels []string
-	for p := range paths {
-		labels = append(labels, p)
-	}
-	sort.Strings(labels)
-	ui.PrintInfoCard("已有配置",
-		ui.CardField{Label: "配置来源目录", Value: c.root()},
-		ui.CardField{Label: "已发现配置", Value: fmt.Sprintf("%d 个", len(labels))},
-		ui.CardField{Label: "主配置", Value: c.main},
-	)
-	fmt.Println()
-	labels = append(labels, "手动输入配置目录内路径")
-	i, e := c.pick(labels)
-	if e != nil {
-		return e
-	}
-	p := labels[i]
-	if i == len(labels)-1 {
-		p, e = c.v.Ask("绝对路径：")
+		if dump, e := output("nginx", "-T", "-c", c.main); e == nil {
+			for _, line := range strings.Split(dump, "\n") {
+				if p, ok := strings.CutPrefix(line, "# configuration file "); ok {
+					real, e := filepath.EvalSymlinks(strings.TrimSuffix(p, ":"))
+					if e == nil && c.valid(real) && strings.HasSuffix(real, ".conf") {
+						paths[real] = true
+					}
+				}
+			}
+		}
+		var labels []string
+		for p := range paths {
+			labels = append(labels, p)
+		}
+		sort.Strings(labels)
+		ui.PrintInfoCard("已有配置",
+			ui.CardField{Label: "配置来源目录", Value: c.root()},
+			ui.CardField{Label: "已发现配置", Value: fmt.Sprintf("%d 个", len(labels))},
+			ui.CardField{Label: "主配置", Value: c.main},
+		)
+		fmt.Println()
+		labels = append(labels, "手动输入配置目录内路径")
+		i, e := c.pick(labels)
 		if e != nil {
 			return e
 		}
-		if !c.valid(p) {
-			return fmt.Errorf("路径超出管理范围")
+		p := labels[i]
+		if i == len(labels)-1 {
+			p, e = c.v.Ask("绝对路径：")
+			if e != nil {
+				return e
+			}
+			if ui.IsReturnChoice(p) {
+				continue
+			}
+			if !c.valid(p) {
+				ui.RunAction(c.v, "读取配置失败", func() error {
+					return fmt.Errorf("路径超出管理范围")
+				})
+				continue
+			}
 		}
-	}
-	x, e := read(p)
-	if e != nil {
-		return e
-	}
-	if !x.Exists {
-		return fmt.Errorf("文件不存在")
-	}
-	ui.StartPage("Nginx", "System Nginx", "全局配置", "已有配置 / 导入", filepath.Base(p))
-	fmt.Println(p)
-	fmt.Println()
-	a, e := c.pick([]string{"查看", "编辑原文件", "历史恢复", "导入独立 HTTP 站点（原文件保留占位注释）"})
-	if e != nil {
-		return e
-	}
-	switch a {
-	case 0:
-		fmt.Print(x.Text)
-	case 1:
-		return c.edit([]file{x})
-	case 2:
-		return c.backups(x.Path)
-	case 3:
-		if p == c.main || strings.HasPrefix(p, c.dir("")+"/") || !strings.Contains(x.Text, "server") {
-			return fmt.Errorf("请选择独立的外部站点配置")
-		}
-		batch, e := c.newConfig("http", "import-"+filepath.Base(p), x.Text)
+		x, e := read(p)
 		if e != nil {
-			return e
+			ui.RunAction(c.v, "读取配置失败", func() error { return e })
+			continue
 		}
-		return c.save(append(batch, x.set("# Moved to "+batch[0].After.Path+" by ServerTool\n")))
+		if !x.Exists {
+			ui.RunAction(c.v, "读取配置失败", func() error { return fmt.Errorf("文件不存在") })
+			continue
+		}
+		detail := page.child(filepath.Base(p))
+		for !c.v.InputEnded() {
+			detail.page()
+			x, e = read(p)
+			if e != nil {
+				return e
+			}
+			ui.PrintInfoCard("配置详情",
+				ui.CardField{Label: "文件", Value: p},
+				ui.CardField{Label: "状态", Value: "已有外部配置文件"},
+			)
+			fmt.Println()
+			a, e := detail.pick([]string{"查看", "编辑原文件", "历史恢复", "导入独立 HTTP 站点（原文件保留占位注释）"})
+			if e != nil {
+				break
+			}
+			switch a {
+			case 0:
+				fmt.Print(x.Text)
+				c.v.PauseWithPrompt("按回车返回配置详情…")
+			case 1:
+				ui.RunAction(c.v, "编辑配置失败", func() error { return detail.edit([]file{x}) })
+			case 2:
+				ui.RunAction(c.v, "恢复备份失败", func() error {
+					return detail.child(filepath.Base(p)).backups(p)
+				})
+			case 3:
+				ui.RunAction(c.v, "导入配置失败", func() error {
+					if p == c.main || strings.HasPrefix(p, c.dir("")+"/") || !strings.Contains(x.Text, "server") {
+						return fmt.Errorf("请选择独立的外部站点配置")
+					}
+					batch, e := c.newConfig("http", "import-"+filepath.Base(p), x.Text)
+					if e != nil {
+						return e
+					}
+					return c.save(append(batch, x.set("# Moved to "+batch[0].After.Path+" by ServerTool\n")))
+				})
+			}
+		}
 	}
-	return nil
+	return ui.ErrReturnToMenu
 }

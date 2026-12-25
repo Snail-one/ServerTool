@@ -14,7 +14,7 @@ func TestDeploymentPaths(t *testing.T) {
 	m := fixture(t)
 	name := example().Name
 	shared := m.root() + "/shared"
-	c := console{m, scripted(t, shared+"/tls.crt\n\n")}
+	c := console{manager: m, v: scripted(t, shared+"/tls.crt\n\n")}
 	d, e := c.deploymentPrompt(name)
 	if e != nil || d.Cert != shared+"/tls.crt" || d.Key != shared+"/privkey.pem" {
 		t.Fatal(d, e)
@@ -68,7 +68,7 @@ func TestDeploymentRemovalChecksCustomReferences(t *testing.T) {
 	if e = os.WriteFile(m.deploymentFile(name), data, 0600); e != nil {
 		t.Fatal(e)
 	}
-	c := console{m, scripted(t, "\n\n"+name+"\n")}
+	c := console{manager: m, v: scripted(t, "\n\n"+name+"\n")}
 	got, e := c.deploymentPrompt(name)
 	if e != nil || got != d {
 		t.Fatal(got, e)

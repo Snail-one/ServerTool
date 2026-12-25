@@ -25,35 +25,59 @@ func showActions(name string, actions []certAction) {
 }
 
 func (c console) actionMenu(sites []file) error {
-	ui.StartPage("Nginx", "System Nginx", "SSL 证书管理", "证书动作")
-	var names []string
-	for _, x := range sites {
-		s, ok := decode(x.Text)
-		if ok && !s.stream() {
-			names = append(names, s.Name)
+	for !c.v.InputEnded() {
+		c.page("证书动作")
+		var names []string
+		for _, x := range sites {
+			s, ok := decode(x.Text)
+			if ok && !s.stream() {
+				names = append(names, s.Name)
+			}
 		}
-	}
-	records, err := filepath.Glob(filepath.Join(ssl.Root, "*", "deployment.json"))
-	if err != nil {
-		return err
-	}
-	for _, p := range records {
-		name := filepath.Base(filepath.Dir(p))
-		if strings.HasPrefix(name, "_wildcard.") {
-			name = "*." + strings.TrimPrefix(name, "_wildcard.")
+		records, err := filepath.Glob(filepath.Join(ssl.Root, "*", "deployment.json"))
+		if err != nil {
+			return err
 		}
-		if domain(strings.TrimPrefix(name, "*.")) {
-			names = append(names, name)
+		for _, p := range records {
+			name := filepath.Base(filepath.Dir(p))
+			if strings.HasPrefix(name, "_wildcard.") {
+				name = "*." + strings.TrimPrefix(name, "_wildcard.")
+			}
+			if domain(strings.TrimPrefix(name, "*.")) {
+				names = append(names, name)
+			}
 		}
+		slices.Sort(names)
+		names = slices.Compact(names)
+		if len(names) == 0 {
+			fmt.Println("  暂无可配置证书动作的域名")
+			fmt.Println()
+			ui.MenuExit("0/q", "返回")
+			for {
+				choice, err := c.v.Ask("请选择：")
+				if err != nil {
+					return err
+				}
+				if ui.IsReturnChoice(choice) {
+					return ui.ErrReturnToMenu
+				}
+				ui.InvalidChoice()
+			}
+		}
+		fmt.Println("  请选择签发时的主域名，未部署的站点可预先设置")
+		i, err := c.pick(names)
+		if err != nil {
+			return err
+		}
+		if err := c.child("证书动作").editActions(names[i]); err != nil {
+			if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
+				continue
+			}
+			return err
+		}
+		c.v.PauseWithPrompt("按回车返回证书动作域名列表…")
 	}
-	slices.Sort(names)
-	names = slices.Compact(names)
-	fmt.Println("请选择签发时的主域名，未部署的站点可预先设置")
-	i, err := c.pick(names)
-	if err != nil {
-		return err
-	}
-	return c.editActions(names[i])
+	return ui.ErrReturnToMenu
 }
 
 func (c console) editActions(name string) error {
@@ -63,7 +87,7 @@ func (c console) editActions(name string) error {
 	}
 	draft := slices.Clone(initial)
 	for {
-		ui.StartPage("Nginx", "System Nginx", "SSL 证书管理", "证书动作", name)
+		c.page(name)
 		showActions(name, draft)
 		ui.MenuOption("a", "添加动作")
 		ui.MenuOption("d", "删除动作（可多选）")
@@ -80,7 +104,7 @@ func (c console) editActions(name string) error {
 		switch strings.ToLower(choice) {
 		case "a":
 			added, e := c.addActions()
-			if errors.Is(e, ui.ErrReturnToMenu) {
+			if errors.Is(e, ui.ErrReturnToMenu) || errors.Is(e, ui.ErrCancelAction) {
 				continue
 			}
 			if e != nil {
@@ -110,7 +134,7 @@ func (c console) editActions(name string) error {
 				continue
 			}
 			if e := c.confirm("立即以 root 实际执行以上动作，重启可能中断服务，继续？"); e != nil {
-				if errors.Is(e, ui.ErrReturnToMenu) {
+				if errors.Is(e, ui.ErrReturnToMenu) || errors.Is(e, ui.ErrCancelAction) {
 					continue
 				}
 				return e
@@ -118,6 +142,7 @@ func (c console) editActions(name string) error {
 			if e := runActions(draft); e != nil {
 				fmt.Println("测试失败", e)
 			}
+			c.v.PauseWithPrompt("按回车返回证书动作编辑…")
 		case "s":
 			_, deployed, e := storage.ReadRegularFile(c.deploymentFile(name))
 			if e != nil {
@@ -127,7 +152,7 @@ func (c console) editActions(name string) error {
 				fmt.Println("首次绑定需用 acme.sh 重新部署当前证书，不会执行动作")
 			}
 			if e = c.confirm("保存以上动作，之后每次部署和续签均以 root 按顺序执行？"); e != nil {
-				if errors.Is(e, ui.ErrReturnToMenu) {
+				if errors.Is(e, ui.ErrReturnToMenu) || errors.Is(e, ui.ErrCancelAction) {
 					continue
 				}
 				return e
@@ -185,7 +210,7 @@ func (c console) actionIndices(count int) ([]int, error) {
 
 func (c console) addActions() ([]certAction, error) {
 	kinds := []string{"nginx", "docker", "podman", "reload", "restart", "script", "command", "docker-nginx", "podman-nginx"}
-	ui.StartPage("Nginx", "System Nginx", "SSL 证书管理", "证书动作", "添加动作")
+	c.child("添加动作").page()
 	i, e := c.pick([]string{"检查并重载宿主机 Nginx", "重启 Docker 容器", "重启 Podman 容器", "重载 systemd 服务", "重启 systemd 服务", "执行自定义脚本", "执行自定义命令", "重载 Docker 容器内 Nginx", "重载 Podman 容器内 Nginx"})
 	if e != nil {
 		return nil, e
@@ -234,7 +259,7 @@ func (c console) addActions() ([]certAction, error) {
 	}
 	slices.Sort(targets)
 	targets = slices.Compact(targets)
-	ui.StartPage("Nginx", "System Nginx", "SSL 证书管理", "证书动作", "添加动作", "选择目标")
+	c.child("添加动作", "选择目标").page()
 	for i, target := range targets {
 		ui.MenuOption(strconv.Itoa(i+1), target)
 	}

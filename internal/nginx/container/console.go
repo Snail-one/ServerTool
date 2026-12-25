@@ -6,7 +6,27 @@ import (
 )
 
 type console struct {
-	v *ui.UI
+	v        *ui.UI
+	path     []string
+	absolute bool
+}
+
+func (c console) page(parts ...string) {
+	var segments []string
+	if c.absolute {
+		segments = append(segments, c.path...)
+	} else {
+		segments = append(segments, "Nginx", "容器 Nginx")
+		segments = append(segments, c.path...)
+	}
+	segments = append(segments, parts...)
+	ui.StartPage(segments...)
+}
+
+func (c console) child(parts ...string) console {
+	next := c
+	next.path = append(append([]string{}, c.path...), parts...)
+	return next
 }
 
 type menuGroup struct {

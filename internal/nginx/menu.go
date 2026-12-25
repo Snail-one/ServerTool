@@ -1,6 +1,7 @@
 package nginx
 
 import (
+	"errors"
 	"fmt"
 
 	"snail_tool/internal/nginx/common"
@@ -29,27 +30,49 @@ func Cleanup(account *platform.Account) error {
 }
 
 func uninstallFromManagement(v *ui.UI) error {
-	_, systemBadge, _ := nginxsystem.Summary()
-	_, containerBadge, _ := nginxcontainer.Summary()
-	ui.StartPage("Nginx", "卸载 Nginx")
-	ui.MenuSection("选择卸载对象")
-	ui.MenuOptionStatus("1", "System Nginx", systemBadge)
-	ui.MenuOptionStatus("2", "Container Nginx", containerBadge)
-	ui.MenuExit("0/q", "返回")
-	choice, err := common.Choose(v, 2)
-	if err != nil {
-		return err
-	}
-	if choice == 0 {
-		if !nginxsystem.Installed() {
-			return fmt.Errorf("未检测到可卸载的 System Nginx")
+	for !v.InputEnded() {
+		_, systemBadge, installed := nginxsystem.Summary()
+		_, containerBadge, running := nginxcontainer.Summary()
+		hasContainers := running || nginxcontainer.AnyUninstallable()
+		ui.StartPage("Nginx", "卸载 Nginx")
+		ui.MenuSection("选择卸载对象")
+		ui.MenuOptionStatus("1", "系统 Nginx", systemBadge)
+		ui.MenuOptionStatus("2", "容器 Nginx", containerBadge)
+		ui.MenuExit("0/q", "返回")
+		choice, err := common.Choose(v, 2)
+		if err != nil {
+			return err
 		}
-		return nginxsystem.Uninstall(v)
+		if choice == 0 {
+			if !installed {
+				ui.RunAction(v, "无法卸载系统 Nginx", func() error {
+					return fmt.Errorf("未检测到可卸载的系统 Nginx")
+				})
+				continue
+			}
+			if err := nginxsystem.Uninstall(v); err != nil {
+				if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
+					continue
+				}
+				return err
+			}
+			return nil
+		}
+		if !hasContainers {
+			ui.RunAction(v, "无法卸载容器 Nginx", func() error {
+				return fmt.Errorf("未检测到可卸载的容器 Nginx")
+			})
+			continue
+		}
+		if err := nginxcontainer.Uninstall(v); err != nil {
+			if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
+				continue
+			}
+			return err
+		}
+		return nil
 	}
-	if !nginxcontainer.AnyUninstallable() {
-		return fmt.Errorf("未检测到可卸载的 Container Nginx 容器")
-	}
-	return nginxcontainer.Uninstall(v)
+	return ui.ErrReturnToMenu
 }
 
 func Run(v *ui.UI) error {
@@ -57,12 +80,12 @@ func Run(v *ui.UI) error {
 		ui.StartPage("Nginx")
 		systemField, systemBadge, installed := nginxsystem.Summary()
 		containerField, containerBadge, hasContainers := nginxcontainer.Summary()
-		ui.PrintInfoCard("Nginx Status", systemField, containerField)
+		ui.PrintInfoCard("Nginx 状态", systemField, containerField)
 		fmt.Println()
 		certs, _ := ssl.List()
-		ui.MenuSection("Management")
-		ui.MenuOptionStatus("1", "System Nginx", systemBadge)
-		ui.MenuOptionStatus("2", "Container Nginx", containerBadge)
+		ui.MenuSection("管理方式")
+		ui.MenuOptionStatus("1", "系统 Nginx", systemBadge)
+		ui.MenuOptionStatus("2", "容器 Nginx", containerBadge)
 		fmt.Println()
 		ui.MenuSection("证书管理")
 		ui.MenuOptionStatus("3", "SSL 证书管理", ui.SoftwareBadge(fmt.Sprintf("%d 张", len(certs)), len(certs) > 0))
