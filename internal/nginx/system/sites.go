@@ -231,20 +231,48 @@ func (c console) configure(old file, s site) error {
 				})
 			}},
 			ui.PromptStep{Enabled: func() bool { return useHTTPS }, Run: func() error {
+				if old.Exists && s.Cert != "" && s.Key != "" {
+					fmt.Println()
+					ui.PrintInfoCard("使用现有 HTTPS 证书",
+						ui.CardField{Label: "证书链", Value: s.Cert},
+						ui.CardField{Label: "私钥", Value: s.Key},
+					)
+					fmt.Println()
+					return nil
+				}
 				d, matched, ok, err := c.matchCertificate(s.Name)
 				if err != nil {
 					return err
 				}
 				if ok {
 					s.Cert, s.Key = d.Cert, d.Key
-				} else if s.Cert == "" || s.Key == "" {
-					return fmt.Errorf("统一证书库中未找到 %s 的证书，请先申请或导入证书，或先创建 HTTP 站点后再申请", s.Name)
-				} else {
-					matched = s.Name
+					fmt.Println()
+					ui.PrintInfoCard("已匹配 HTTPS 证书",
+						ui.CardField{Label: "匹配域名", Value: matched},
+						ui.CardField{Label: "证书链", Value: s.Cert},
+						ui.CardField{Label: "私钥", Value: s.Key},
+					)
+					fmt.Println()
+					return nil
 				}
+				f := common.Form{V: c.v}
+				certPath := f.Ask("证书链绝对路径（未匹配到域名证书，可手动指定）", s.Cert)
+				if f.Err != nil {
+					return f.Err
+				}
+				if !pathOK(certPath) || filepath.Dir(certPath) == "/" {
+					return fmt.Errorf("证书链路径无效")
+				}
+				keyPath := f.Ask("私钥绝对路径", s.Key)
+				if f.Err != nil {
+					return f.Err
+				}
+				if !pathOK(keyPath) || filepath.Dir(keyPath) == "/" {
+					return fmt.Errorf("私钥路径无效")
+				}
+				s.Cert, s.Key = certPath, keyPath
 				fmt.Println()
-				ui.PrintInfoCard("已匹配 HTTPS 证书",
-					ui.CardField{Label: "匹配域名", Value: matched},
+				ui.PrintInfoCard("使用手动 HTTPS 证书",
 					ui.CardField{Label: "证书链", Value: s.Cert},
 					ui.CardField{Label: "私钥", Value: s.Key},
 				)

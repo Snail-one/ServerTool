@@ -338,11 +338,24 @@ func TestCreateProxyValidatesDomain(t *testing.T) {
 	}
 }
 
-func TestCreateProxyRequiresMatchingCertificate(t *testing.T) {
+func TestCreateProxyManualCertificateFallback(t *testing.T) {
 	m := fixture(t)
-	c := console{manager: m, v: scripted(t, "example.org\n3000\n\n\ny\n")}
-	if err := c.configure(file{}, site{Kind: "proxy"}); err == nil || !strings.Contains(err.Error(), "未找到") || !strings.Contains(err.Error(), "证书") {
-		t.Fatalf("missing certificate error = %v", err)
+	c := console{manager: m, v: scripted(t, "example.org\n3000\n\n\ny\n/manual/fullchain.pem\n/manual/privkey.pem\n\n\n\ny\n")}
+	if err := c.configure(file{}, site{Kind: "proxy"}); err != nil {
+		t.Fatal(err)
+	}
+	text, err := os.ReadFile(filepath.Join(m.dir("http"), "example.org.conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"ssl_certificate /manual/fullchain.pem;", "ssl_certificate_key /manual/privkey.pem;"} {
+		if !strings.Contains(string(text), want) {
+			t.Fatalf("missing %q in:\n%s", want, text)
+		}
+	}
+	c = console{manager: fixture(t), v: scripted(t, "example.org\n3000\n\n\ny\nbad-path\n")}
+	if err := c.configure(file{}, site{Kind: "proxy"}); err == nil || !strings.Contains(err.Error(), "证书链路径无效") {
+		t.Fatalf("invalid certificate path error = %v", err)
 	}
 }
 
