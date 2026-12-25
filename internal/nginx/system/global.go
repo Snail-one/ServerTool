@@ -100,9 +100,11 @@ func (c console) global() error {
 		ui.RunAction(c.v, "全局配置操作失败，已返回全局配置", func() error {
 			switch i {
 			case 0:
+				c.child("全局配置", "查看主配置").page()
 				fmt.Print(main.Text)
 				return nil
 			case 1:
+				c.child("全局配置", "查看完整配置").page()
 				return platform.Run("nginx", "-T", "-c", c.main)
 			case 2:
 				return c.edit([]file{main})

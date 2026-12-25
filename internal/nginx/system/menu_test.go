@@ -461,6 +461,35 @@ func TestGlobalNestedMenuReturnsToGlobal(t *testing.T) {
 	}
 }
 
+func TestGlobalViewConfigUsesDedicatedPage(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	m := fixture(t)
+	v := scripted(t, "1\n\nq\n")
+	c := console{manager: m, v: v}
+	output, err := os.CreateTemp(t.TempDir(), "nginx-global-view")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer output.Close()
+	previous := os.Stdout
+	os.Stdout = output
+	err = c.global()
+	os.Stdout = previous
+	if !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatalf("global error = %v", err)
+	}
+	data, err := os.ReadFile(output.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	title := strings.Index(text, "全局配置  ›  查看主配置")
+	content := strings.Index(text, "events {}\nhttp {\n}")
+	if title < 0 || content < 0 || title > content {
+		t.Fatalf("main config should open on its own page:\n%s", text)
+	}
+}
+
 func TestCertificateActionDomainListReturnsToItsOwnMenu(t *testing.T) {
 	m := fixture(t)
 	if err := os.MkdirAll(ssl.Dir("example.org"), 0755); err != nil {
