@@ -172,6 +172,19 @@ func TestPrimaryColorAndRecoverableInputStyle(t *testing.T) {
 	}
 }
 
+func TestMenuSectionUsesPrimaryColor(t *testing.T) {
+	t.Setenv("TERM", "xterm")
+	t.Setenv("CLICOLOR_FORCE", "1")
+	t.Setenv("NO_COLOR", "")
+	os.Unsetenv("NO_COLOR")
+	output := captureStdout(t, func() {
+		MenuSection("终端环境")
+	})
+	if !strings.Contains(output, bold+orange+"终端环境"+reset) {
+		t.Fatalf("菜单分组标题未使用橙色主题色：%q", output)
+	}
+}
+
 func TestHomeSubtitleUsesPrimaryColor(t *testing.T) {
 	t.Setenv("TERM", "xterm")
 	t.Setenv("CLICOLOR_FORCE", "1")

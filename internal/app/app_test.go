@@ -37,7 +37,7 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 		"4   系统工具",
 		"5   网络管理",
 		"6   容器管理",
-		"7   Nginx 管理",
+		"7   Nginx",
 		"c   清理配置",
 		"0/q 退出",
 	} {
@@ -87,7 +87,7 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 }
 
 func isMainStatusRow(line string) bool {
-	for _, label := range []string{"2   SSH 管理", "6   容器管理", "7   Nginx 管理"} {
+	for _, label := range []string{"2   SSH 管理", "6   容器管理", "7   Nginx"} {
 		if strings.Contains(line, label) {
 			return true
 		}

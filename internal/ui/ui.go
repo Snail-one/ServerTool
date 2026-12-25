@@ -244,7 +244,7 @@ func MenuExit(key, label string) {
 
 // MenuSection renders a consistent heading for choices nested inside a screen.
 func MenuSection(label string) {
-	fmt.Println(paint(bold, strings.TrimSpace(label)))
+	fmt.Println(paint(bold+orange, strings.TrimSpace(label)))
 }
 
 // InvalidChoice keeps recoverable input errors consistent across menus.
