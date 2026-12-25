@@ -410,7 +410,8 @@ func (c console) installContainer() error {
 
 func containerMenuGroups() []menuGroup {
 	return []menuGroup{
-		{title: "配置与检查", items: []string{"查看完整配置", "测试配置", "测试并重载", "配置 HTTPS 站点"}},
+		{title: "配置与检查", items: []string{"查看完整配置", "测试配置", "测试并重载"}},
+		{title: "站点管理", items: []string{"站点管理"}},
 		{title: "日志与信息", items: []string{"查看容器日志", "查看配置挂载路径"}},
 		{title: "容器操作", items: []string{"重启容器", "切换容器"}},
 	}
@@ -431,7 +432,7 @@ func (c console) containerAction(index int, container nginxContainer) error {
 		}
 		return system.Run(container.engine, "exec", container.id, "nginx", "-s", "reload")
 	case 3:
-		return c.containerCertificates(container)
+		return c.containerSites(container)
 	case 4:
 		return system.Run(container.engine, "logs", "--tail", "100", container.id)
 	case 5:

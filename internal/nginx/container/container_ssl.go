@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"snail_tool/internal/nginx/common"
@@ -141,56 +142,101 @@ func ensureContainerCompose443() error {
 	return nil
 }
 
-func (c console) containerCertificates(container nginxContainer) error {
+func (c console) containerSites(container nginxContainer) error {
 	for !c.v.InputEnded() {
-		ui.StartPage("Nginx", "Container Nginx", "HTTPS 站点")
+		ui.StartPage("Nginx", "Container Nginx", "站点管理")
 		sites, paths, err := containerSiteConfigs()
 		if err != nil {
 			return err
 		}
+		ui.PrintInfoCard("站点概览",
+			ui.CardField{Label: "HTTPS 站点", Value: fmt.Sprintf("%d 个", len(sites))},
+			ui.CardField{Label: "配置目录", Value: filepath.Join(containerDataRoot, "conf.d")},
+			ui.CardField{Label: "证书库", Value: ssl.Root},
+			ui.CardField{Label: "网站目录", Value: filepath.Join(containerDataRoot, "html")},
+		)
+		fmt.Println()
+		ui.MenuSection("站点列表")
 		if len(sites) == 0 {
-			fmt.Println("  暂未配置 HTTPS 站点")
+			fmt.Println("  暂无 HTTPS 站点")
 		} else {
-			for _, site := range sites {
+			for index, site := range sites {
 				target := "静态首页"
 				if site.Target != "" {
 					target = "代理 " + site.Target
 				}
-				fmt.Printf("  %s  %s  %s\n", site.Domain, target, common.Expiry(ssl.CertPath(site.Domain)))
+				label := fmt.Sprintf("%s  %s  %s", site.Domain, target, common.Expiry(ssl.CertPath(site.Domain)))
+				ui.MenuOption(strconv.Itoa(index+1), label)
 			}
 		}
 		fmt.Println()
-		ui.MenuOption("1", "配置 HTTPS 站点")
-		total := 1
-		if len(sites) > 0 {
-			total = 2
-			ui.MenuOption("2", "删除 HTTPS 配置")
-		}
+		ui.MenuSection("站点操作")
+		ui.MenuShortcutHint("a", "配置 HTTPS 站点", "从统一证书库选择证书")
 		ui.MenuExit("0/q", "返回")
-		choice, err := c.choose(total)
+		choice, err := c.v.Ask("请选择：")
 		if err != nil {
 			return err
 		}
+		fmt.Println()
+		if ui.IsReturnChoice(choice) {
+			return ui.ErrReturnToMenu
+		}
+		choice = strings.ToLower(strings.TrimSpace(choice))
+		if index, convErr := strconv.Atoi(choice); convErr == nil && index >= 1 && index <= len(sites) {
+			ui.RunAction(c.v, "容器站点操作失败", func() error {
+				return c.containerSiteDetail(container, sites[index-1], paths[index-1])
+			})
+			continue
+		}
 		switch choice {
-		case 0:
+		case "a":
 			ui.RunAction(c.v, "配置容器 HTTPS 站点失败", func() error {
 				return c.configureContainerHTTPS(container)
 			})
-		case 1:
-			ui.RunAction(c.v, "删除容器 HTTPS 站点失败", func() error {
-				return c.removeContainerHTTPS(container, sites, paths)
-			})
+		default:
+			ui.InvalidChoice()
+			c.v.Pause()
 		}
 	}
 	return ui.ErrReturnToMenu
 }
 
-func (c console) configureContainerHTTPS(container nginxContainer) error {
-	return c.configureContainerHTTPSFor(container, "")
+func (c console) containerSiteDetail(container nginxContainer, site containerSite, confPath string) error {
+	ui.StartPage("Nginx", "Container Nginx", "站点管理", site.Domain)
+	target := "静态首页"
+	if site.Target != "" {
+		target = "代理 " + site.Target
+	}
+	ui.PrintInfoCard("站点信息",
+		ui.CardField{Label: "域名", Value: site.Domain},
+		ui.CardField{Label: "目标", Value: target},
+		ui.CardField{Label: "证书", Value: ssl.CertPath(site.Domain)},
+		ui.CardField{Label: "证书状态", Value: common.Expiry(ssl.CertPath(site.Domain))},
+		ui.CardField{Label: "配置文件", Value: confPath},
+	)
+	fmt.Println()
+	ui.MenuOption("1", "编辑 HTTPS 配置")
+	ui.MenuOption("2", "删除 HTTPS 配置")
+	ui.MenuExit("0/q", "返回")
+	choice, err := c.choose(2)
+	if err != nil {
+		return err
+	}
+	switch choice {
+	case 0:
+		return c.configureContainerHTTPSFor(container, site.Domain, site.Target)
+	case 1:
+		return c.deleteContainerSite(container, site, confPath)
+	}
+	return nil
 }
 
-func (c console) configureContainerHTTPSFor(container nginxContainer, presetDomain string) error {
-	ui.StartPage("Nginx", "Container Nginx", "HTTPS 站点", "配置 HTTPS 站点")
+func (c console) configureContainerHTTPS(container nginxContainer) error {
+	return c.configureContainerHTTPSFor(container, "", "")
+}
+
+func (c console) configureContainerHTTPSFor(container nginxContainer, presetDomain, defaultTarget string) error {
+	ui.StartPage("Nginx", "Container Nginx", "站点管理", "配置 HTTPS 站点")
 	if err := ensureContainerCompose443(); err != nil {
 		return err
 	}
@@ -208,7 +254,7 @@ func (c console) configureContainerHTTPSFor(container nginxContainer, presetDoma
 	if !ssl.Has(name) {
 		return fmt.Errorf("统一证书库中不存在 %s 的证书，请先在 Nginx → SSL 证书管理申请或导入", name)
 	}
-	target := strings.TrimSpace(f.Ask("反向代理目标（端口 / URL / 输入 d 选择容器 / 留空使用静态首页）", ""))
+	target := strings.TrimSpace(f.Ask("反向代理目标（端口 / URL / 输入 d 选择容器 / 留空使用静态首页）", defaultTarget))
 	if f.Err != nil {
 		return f.Err
 	}
@@ -260,17 +306,7 @@ func (c console) configureContainerHTTPSFor(container nginxContainer, presetDoma
 	return nil
 }
 
-func (c console) removeContainerHTTPS(container nginxContainer, sites []containerSite, paths []string) error {
-	ui.StartPage("Nginx", "Container Nginx", "HTTPS 站点", "删除 HTTPS 配置")
-	labels := make([]string, len(sites))
-	for i, site := range sites {
-		labels[i] = site.Domain
-	}
-	index, err := c.pick(labels)
-	if err != nil {
-		return err
-	}
-	site, confPath := sites[index], paths[index]
+func (c console) deleteContainerSite(container nginxContainer, site containerSite, confPath string) error {
 	if err := c.confirm("删除 " + site.Domain + " 的 HTTPS 配置文件？证书仍保留在统一证书库中"); err != nil {
 		return err
 	}
@@ -305,7 +341,7 @@ func ApplyCertificate(view *ui.UI, domainName string) error {
 		}
 		selected = picked
 	}
-	return c.configureContainerHTTPSFor(selected, domainName)
+	return c.configureContainerHTTPSFor(selected, domainName, "")
 }
 
 func CertificateReferences(domainName string) ([]string, error) {
