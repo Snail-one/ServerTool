@@ -381,6 +381,9 @@ func pickIssueMethod(v *ui.UI, provider ssl.Provider) (int, ssl.DNSProvider, err
 }
 
 func issueCertificate(v *ui.UI) error {
+	if _, err := ssl.AcmeBinary(); err != nil {
+		return err
+	}
 	defaultEmail, err := ssl.DefaultEmail()
 	if err != nil {
 		return err
@@ -395,9 +398,6 @@ func issueCertificate(v *ui.UI) error {
 			if errors.Is(err, ui.ErrReturnToMenu) {
 				continue
 			}
-			return err
-		}
-		if _, err := ssl.AcmeBinary(); err != nil {
 			return err
 		}
 		domainName, email := "", defaultEmail

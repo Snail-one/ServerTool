@@ -133,6 +133,9 @@ func TestPickIssueMethodReturnsToPreviousLayer(t *testing.T) {
 	previousHome := ssl.AcmeHome
 	ssl.AcmeHome = t.TempDir()
 	t.Cleanup(func() { ssl.AcmeHome = previousHome })
+	if err := os.WriteFile(filepath.Join(ssl.AcmeHome, "acme.sh"), []byte("#!/bin/sh\nexit 0\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
 
 	provider := ssl.Provider{Label: "Let's Encrypt"}
 	if _, _, err := pickIssueMethod(scriptedUI(t, "0\n"), provider); !errors.Is(err, ui.ErrReturnToMenu) {
