@@ -78,9 +78,11 @@ func (s site) render() (string, error) {
 			}
 			fmt.Fprintf(&b, "    listen %d ssl;\n    ssl_certificate %s;\n    ssl_certificate_key %s;\n", s.TLS, s.Cert, s.Key)
 		}
-		fmt.Fprintf(&b, "    client_max_body_size %dm;\n", s.Size)
 	}
 	fmt.Fprintf(&b, "    access_log /var/log/nginx/snail-%s.log;\n", strings.ReplaceAll(s.Name, "*.", "wildcard-"))
+	if s.Kind != "proxy" {
+		fmt.Fprintf(&b, "    client_max_body_size %dm;\n", s.Size)
+	}
 	if s.Rate > 0 {
 		fmt.Fprintf(&b, "    limit_req zone=%s_rate burst=10 nodelay;\n", id)
 	}

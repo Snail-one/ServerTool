@@ -12,6 +12,7 @@ import (
 	"snail_tool/internal/log"
 	"snail_tool/internal/nginx/common"
 	nginxcontainer "snail_tool/internal/nginx/container"
+	"snail_tool/internal/nginx/ssl"
 	"snail_tool/internal/ui"
 )
 
@@ -107,7 +108,12 @@ func (c console) configure(old file, s site) error {
 	} else {
 		steps = append(steps, ui.PromptStep{Run: func() error {
 			return askStep(func(f *common.Form) error {
+				previous := s.Name
 				s.Name = strings.ToLower(f.Ask("域名", s.Name))
+				if f.Err == nil && !old.Exists && s.Kind == "proxy" && s.Name != previous && domain(strings.TrimPrefix(s.Name, "*.")) {
+					s.Cert, s.Key = "", ""
+					useHTTPS = ssl.Has(s.Name)
+				}
 				return nil
 			})
 		}})
@@ -304,7 +310,11 @@ func (c console) configure(old file, s site) error {
 		if old.Text == text {
 			return c.save(nil)
 		}
-		return c.save([]change{old.set(text)})
+		batch, err := c.withUpgradeMap([]change{old.set(text)}, text)
+		if err != nil {
+			return err
+		}
+		return c.save(batch)
 	}
 	batch, e := c.newConfig(group, strings.ReplaceAll(s.Name, "*.", "wildcard-"), text)
 	if e != nil {

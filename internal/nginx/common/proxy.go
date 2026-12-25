@@ -150,3 +150,7 @@ func (p Proxy) StartLocation(b *strings.Builder, path, target string) {
         proxy_busy_buffers_size 64k;
 `)
 }
+
+func NeedsUpgradeMap(config string) bool {
+	return strings.Contains(config, "proxy_set_header Connection $connection_upgrade;")
+}

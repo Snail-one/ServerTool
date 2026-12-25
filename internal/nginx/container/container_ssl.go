@@ -25,8 +25,16 @@ var (
 )
 
 type containerSite struct {
-	Domain string `json:"domain"`
-	Target string `json:"target"`
+	Domain     string `json:"domain"`
+	Target     string `json:"target"`
+	CertDomain string `json:"cert_domain,omitempty"`
+}
+
+func (s containerSite) certificateName() string {
+	if s.CertDomain != "" {
+		return s.CertDomain
+	}
+	return s.Domain
 }
 
 func containerConfPath(domainName string) string {
@@ -38,8 +46,12 @@ func (s containerSite) render() (string, error) {
 	if !common.Domain(strings.TrimPrefix(name, "*.")) {
 		return "", fmt.Errorf("域名无效")
 	}
-	certPath := ssl.ContainerCertPath(name)
-	keyPath := ssl.ContainerKeyPath(name)
+	certName := strings.ToLower(strings.TrimSpace(s.certificateName()))
+	if !common.Domain(strings.TrimPrefix(certName, "*.")) {
+		return "", fmt.Errorf("证书域名无效")
+	}
+	certPath := ssl.ContainerCertPath(certName)
+	keyPath := ssl.ContainerKeyPath(certName)
 	meta, _ := json.Marshal(s)
 	if s.Target != "" {
 		target, err := common.Normalize(s.Target)
@@ -169,7 +181,7 @@ func (c console) containerSites(container nginxContainer) error {
 				if site.Target != "" {
 					target = "代理 " + site.Target
 				}
-				label := fmt.Sprintf("%s  %s  %s", site.Domain, target, common.Expiry(ssl.CertPath(site.Domain)))
+				label := fmt.Sprintf("%s  %s  %s", site.Domain, target, common.Expiry(ssl.CertPath(site.certificateName())))
 				ui.MenuOption(strconv.Itoa(index+1), label)
 			}
 		}
@@ -220,8 +232,8 @@ func (c console) containerSiteDetail(container nginxContainer, site containerSit
 		ui.PrintInfoCard("站点信息",
 			ui.CardField{Label: "域名", Value: site.Domain},
 			ui.CardField{Label: "目标", Value: target},
-			ui.CardField{Label: "证书", Value: ssl.CertPath(site.Domain)},
-			ui.CardField{Label: "证书状态", Value: common.Expiry(ssl.CertPath(site.Domain))},
+			ui.CardField{Label: "证书", Value: ssl.CertPath(site.certificateName())},
+			ui.CardField{Label: "证书状态", Value: common.Expiry(ssl.CertPath(site.certificateName()))},
 			ui.CardField{Label: "配置文件", Value: confPath},
 		)
 		fmt.Println()
@@ -236,7 +248,7 @@ func (c console) containerSiteDetail(container nginxContainer, site containerSit
 		switch choice {
 		case 0:
 			ui.RunAction(c.v, "编辑容器 HTTPS 配置失败", func() error {
-				return c.child(site.Domain).configureContainerHTTPSFor(container, site.Domain, site.Target)
+				return c.child(site.Domain).configureContainerHTTPSFor(container, site)
 			})
 			if sites, _, err := containerSiteConfigs(); err == nil {
 				for _, updated := range sites {
@@ -277,16 +289,15 @@ func (c console) containerSiteDetail(container nginxContainer, site containerSit
 }
 
 func (c console) configureContainerHTTPS(container nginxContainer) error {
-	return c.configureContainerHTTPSFor(container, "", "")
+	return c.configureContainerHTTPSFor(container, containerSite{})
 }
 
-func (c console) configureContainerHTTPSFor(container nginxContainer, presetDomain, defaultTarget string) error {
+func (c console) configureContainerHTTPSFor(container nginxContainer, preset containerSite) error {
 	if err := ensureContainerCompose443(); err != nil {
 		return err
 	}
-	name := presetDomain
-	target := defaultTarget
-	domainStep := ui.PromptStep{Enabled: func() bool { return presetDomain == "" }, Run: func() error {
+	name, target, certName := preset.Domain, preset.Target, preset.CertDomain
+	domainStep := ui.PromptStep{Enabled: func() bool { return preset.Domain == "" }, Run: func() error {
 		c.page("配置 HTTPS 站点")
 		f := common.Form{V: c.v}
 		name = strings.ToLower(strings.TrimSpace(f.Ask("域名", name)))
@@ -297,9 +308,17 @@ func (c console) configureContainerHTTPSFor(container nginxContainer, presetDoma
 			f.Err = fmt.Errorf("域名无效")
 			return f.Err
 		}
-		if !ssl.Has(name) {
-			f.Err = fmt.Errorf("统一证书库中不存在 %s 的证书，请先在 Nginx → SSL 证书管理申请或导入", name)
+		certName = name
+		return nil
+	}}
+	certificateStep := ui.PromptStep{Enabled: func() bool { return preset.Domain == "" && !ssl.Has(name) }, Run: func() error {
+		f := common.Form{V: c.v}
+		certName = strings.ToLower(f.Ask("证书库中覆盖 "+name+" 的证书域名（如 example.com 或 *.example.com）", ""))
+		if f.Err != nil {
 			return f.Err
+		}
+		if !common.Domain(strings.TrimPrefix(certName, "*.")) || !ssl.Has(certName) {
+			return fmt.Errorf("请先在统一证书库中申请或导入对应证书")
 		}
 		return nil
 	}}
@@ -325,14 +344,24 @@ func (c console) configureContainerHTTPSFor(container nginxContainer, presetDoma
 		}
 		return nil
 	}}
-	if err := ui.RunPromptSteps(domainStep, targetStep); err != nil {
+	if err := ui.RunPromptSteps(domainStep, certificateStep, targetStep); err != nil {
 		return err
 	}
-	// 确保使用最终选择的证书域名；presetDomain 已在前一步校验。
-	if presetDomain == "" && !ssl.Has(name) {
-		return fmt.Errorf("统一证书库中不存在 %s 的证书，请先在 Nginx → SSL 证书管理申请或导入", name)
-	}
 	site := containerSite{Domain: name, Target: target}
+	if certName != "" && certName != name {
+		site.CertDomain = certName
+		cert, _, err := storage.ReadRegularFile(ssl.CertPath(certName))
+		if err != nil {
+			return err
+		}
+		key, _, err := storage.ReadRegularFile(ssl.KeyPath(certName))
+		if err != nil {
+			return err
+		}
+		if err := common.ValidateCertData(name, cert, key); err != nil {
+			return fmt.Errorf("证书无法用于 %s：%w", name, err)
+		}
+	}
 	text, err := site.render()
 	if err != nil {
 		return err
@@ -342,7 +371,7 @@ func (c console) configureContainerHTTPSFor(container nginxContainer, presetDoma
 	if target != "" {
 		targetLabel = "代理 " + target
 	}
-	fmt.Printf("域名：%s\n目标：%s\n配置：%s\n证书：%s\n私钥：%s\n", name, targetLabel, confPath, ssl.CertPath(name), ssl.KeyPath(name))
+	fmt.Printf("域名：%s\n目标：%s\n配置：%s\n证书：%s\n私钥：%s\n", name, targetLabel, confPath, ssl.CertPath(site.certificateName()), ssl.KeyPath(site.certificateName()))
 	change, err := readChange(confPath, text)
 	if err != nil {
 		return err
@@ -370,7 +399,7 @@ func CertificateReferences(domainName string) ([]string, error) {
 			refs = append(refs, path)
 			continue
 		}
-		if site, ok := decodeContainerSite(text); ok && site.Domain == domainName {
+		if site, ok := decodeContainerSite(text); ok && site.certificateName() == domainName {
 			refs = append(refs, path)
 		}
 	}

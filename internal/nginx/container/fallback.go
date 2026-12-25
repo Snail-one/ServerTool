@@ -74,6 +74,20 @@ func (c console) saveContainerConfigs(container nginxContainer, site *configChan
 		return fmt.Errorf("检测到自定义配置，请先核对 %s，已取消写入", f.path)
 	}
 	if site != nil {
+		if common.NeedsUpgradeMap(site.after) {
+			ws, err := readChange(filepath.Join(dir, common.UpgradeFilename), common.UpgradeMap)
+			if err != nil {
+				return err
+			}
+			if ws.exists && ws.before != ws.after {
+				return fmt.Errorf("已有自定义 WebSocket 配置，请核对 %s", ws.path)
+			}
+			if !ws.exists {
+				fmt.Println("WebSocket 公共配置", ws.path)
+				fmt.Print(ws.after)
+				changes = append(changes, ws)
+			}
+		}
 		changes = append(changes, *site)
 	}
 	if err := common.Confirm(c.v, "写入以上配置，检查并重载容器内 Nginx？"); err != nil {

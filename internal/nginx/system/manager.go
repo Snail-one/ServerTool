@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"snail_tool/internal/nginx/common"
 	"snail_tool/internal/nginx/ssl"
 	"snail_tool/internal/storage"
 	platform "snail_tool/internal/system"
@@ -193,8 +194,8 @@ func (m manager) newConfig(group, name, data string) ([]change, error) {
 			return nil, fmt.Errorf("配置已存在：%s", p)
 		}
 	}
-	if path == m.fallbackPath() {
-		return nil, fmt.Errorf("文件名 %s 保留用于默认兜底配置", name)
+	if path == m.fallbackPath() || path == m.upgradePath() {
+		return nil, fmt.Errorf("文件名 %s 保留用于公共配置", name)
 	}
 	extra, e := m.newConfigInclude(group)
 	if e != nil {
@@ -209,7 +210,32 @@ func (m manager) newConfig(group, name, data string) ([]change, error) {
 	}
 	f := file{Path: path, Mode: 0644}
 	batch = append(batch, f.set(data))
-	return append(batch, extra...), nil
+	batch = append(batch, extra...)
+	if group == "http" {
+		return m.withUpgradeMap(batch, data)
+	}
+	return batch, nil
+}
+
+func (m manager) upgradePath() string {
+	return filepath.Join(m.dir("http"), common.UpgradeFilename)
+}
+
+func (m manager) withUpgradeMap(batch []change, text string) ([]change, error) {
+	if !common.NeedsUpgradeMap(text) {
+		return batch, nil
+	}
+	f, err := read(m.upgradePath())
+	if err != nil {
+		return nil, err
+	}
+	if f.Exists {
+		if f.Text != common.UpgradeMap {
+			return nil, fmt.Errorf("已有自定义 WebSocket 配置，请核对 %s", f.Path)
+		}
+		return batch, nil
+	}
+	return append(batch, f.set(common.UpgradeMap)), nil
 }
 
 func (m manager) newConfigInclude(group string) ([]change, error) {
@@ -231,9 +257,10 @@ func (m manager) newConfigInclude(group string) ([]change, error) {
 }
 
 func (m manager) siteFiles(files []file) []file {
-	path := m.fallbackPath()
+	path, upgrade := m.fallbackPath(), m.upgradePath()
 	return slices.DeleteFunc(files, func(f file) bool {
-		return strings.TrimSuffix(f.Path, ".off") == path
+		name := strings.TrimSuffix(f.Path, ".off")
+		return name == path || name == upgrade
 	})
 }
 

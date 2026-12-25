@@ -99,3 +99,38 @@ func TestContainerFallbackWithSite(t *testing.T) {
 		})
 	}
 }
+
+func TestContainerProxyUsesOwnUpgradeMap(t *testing.T) {
+	target := fallbackFixture(t, "docker")
+	for _, name := range []string{"app.example.com", "api.example.com"} {
+		site := containerSite{Domain: name, CertDomain: "example.com", Target: "http://backend:8080"}
+		text, err := site.render()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"server_name " + name + ";", "root /var/lib/nginx/snail-acme;", "ssl_certificate /etc/nginx/certs/example.com/fullchain.pem;", "return 308 https://$server_name$request_uri;", "proxy_pass http://backend:8080;", "proxy_buffering off;", "proxy_set_header Connection $connection_upgrade;"} {
+			if !strings.Contains(text, want) {
+				t.Fatal("missing", want)
+			}
+		}
+		if got, ok := decodeContainerSite(text); !ok || got != site {
+			t.Fatal("round trip failed")
+		}
+		change, err := readChange(containerConfPath(name), text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := console{v: scripted(t, "y\n")}
+		if err := c.saveContainerConfigs(target, &change); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ws, err := os.ReadFile(filepath.Join(containerDataRoot, "conf.d", common.UpgradeFilename))
+	if err != nil || string(ws) != common.UpgradeMap {
+		t.Fatal("missing container map", err)
+	}
+	sites, _, err := containerSiteConfigs()
+	if err != nil || len(sites) != 2 {
+		t.Fatal("expected two container sites", err)
+	}
+}

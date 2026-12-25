@@ -266,7 +266,8 @@ func TestCreateProxyForm(t *testing.T) {
 				t.Fatal(err)
 			}
 			files, e := m.list()
-			if e != nil || len(files) != 2 || files[0].Text != fallbackConfig || !strings.Contains(files[1].Text, "proxy_pass http://127.0.0.1:3000;") {
+			files = m.siteFiles(files)
+			if e != nil || len(files) != 1 || !strings.Contains(files[0].Text, "proxy_pass http://127.0.0.1:3000;") {
 				t.Fatal(files, e)
 			}
 		} else {
@@ -286,10 +287,11 @@ func TestConfigureFormBackPreservesValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	files, err := m.list()
-	if err != nil || len(files) != 2 {
+	files = m.siteFiles(files)
+	if err != nil || len(files) != 1 {
 		t.Fatal(files, err)
 	}
-	text := files[1].Text
+	text := files[0].Text
 	if !strings.Contains(text, "listen 8080;") || !strings.Contains(text, "proxy_set_header Upgrade $http_upgrade;") {
 		t.Fatalf("back navigation lost values:\n%s", text)
 	}

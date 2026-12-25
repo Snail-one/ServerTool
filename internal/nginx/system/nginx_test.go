@@ -193,7 +193,7 @@ func TestRealNginx(t *testing.T) {
 		}
 		return nil
 	}
-	kinds := []string{"proxy", "static", "spa", "index", "proxy"}
+	kinds := []string{"proxy", "static", "spa", "index", "proxy", "proxy"}
 	if module != "" {
 		kinds = append(kinds, "tcp", "udp")
 	}
@@ -212,7 +212,9 @@ func TestRealNginx(t *testing.T) {
 			s.Cache = 1
 			s.Rate = 2
 		}
-		if i == 4 {
+		if i == 4 || i == 5 {
+			s.Cert, s.Key, s.Redirect = cert, key, true
+			s.Size, s.Timeout, s.Buffer = 1024, 300, false
 			s.Socket = true
 			s.Target = "http://127.0.0.1:9090"
 			s.Allow = "127.0.0.1"
