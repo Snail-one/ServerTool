@@ -79,9 +79,9 @@ func (c console) settingsMenu(group settingGroup) error {
 			case err != nil:
 				status = "需手动编辑"
 			case status == "":
-				status = "未设置"
+				status = ui.MutedText("未设置")
 			case status == "on":
-				status = "已开启"
+				status = ui.StateText("已开启", true)
 			case status == "off":
 				status = "已关闭"
 			}

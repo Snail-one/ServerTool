@@ -116,6 +116,59 @@ func TestSiteMenuIncludesStreamForwardAction(t *testing.T) {
 	}
 }
 
+func TestStreamForwardBlockedWithoutModule(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	previous := streamModuleCheck
+	streamModuleCheck = func() bool { return false }
+	t.Cleanup(func() { streamModuleCheck = previous })
+	c := console{manager: fixture(t), v: scripted(t, "f\n\nq\n")}
+	output, err := os.CreateTemp(t.TempDir(), "nginx-stream-missing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer output.Close()
+	previousStdout := os.Stdout
+	os.Stdout = output
+	err = c.sites()
+	os.Stdout = previousStdout
+	if !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatalf("sites() error = %v", err)
+	}
+	data, err := os.ReadFile(output.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{"未检测到 Nginx stream 模块", "libnginx-mod-stream / nginx-mod-stream"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing stream module warning %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "规则名称") {
+		t.Fatalf("stream form opened without stream module:\n%s", text)
+	}
+}
+
+func TestStreamModuleAvailability(t *testing.T) {
+	moduleExists := func(string) bool { return false }
+	if streamModuleAvailableFrom("configure arguments: --prefix=/usr --with-stream=dynamic --modules-path=/opt/nginx/modules", moduleExists) {
+		t.Fatal("dynamic stream module accepted without module file")
+	}
+	if !streamModuleAvailableFrom("configure arguments: --prefix=/usr --with-stream", moduleExists) {
+		t.Fatal("static stream module not detected")
+	}
+	var checked string
+	if !streamModuleAvailableFrom("configure arguments: --with-stream=dynamic --modules-path=/opt/nginx/modules", func(path string) bool {
+		checked = path
+		return path == "/opt/nginx/modules/ngx_stream_module.so"
+	}) {
+		t.Fatal("dynamic stream module file not detected")
+	}
+	if checked != "/opt/nginx/modules/ngx_stream_module.so" {
+		t.Fatalf("modules path not respected: %q", checked)
+	}
+}
+
 func TestGlobalMenuRendersCategoriesAndMapsOptions(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	c := console{manager: fixture(t), v: scripted(t, "7\n")}

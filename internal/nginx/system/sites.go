@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"snail_tool/internal/log"
 	"snail_tool/internal/nginx/common"
 	nginxcontainer "snail_tool/internal/nginx/container"
 	"snail_tool/internal/ui"
@@ -409,7 +410,7 @@ func (c console) sites() error {
 		ui.MenuSection("站点操作")
 		ui.MenuShortcutHint("a", "添加反向代理", "输入域名和代理目标")
 		ui.MenuShortcutHint("s", "添加静态网站", "填写已有网站目录")
-		ui.MenuShortcutHint("f", "添加 stream 转发", "配置本机端口到目标 host:port 的转发")
+		ui.MenuShortcutHint("f", "添加 stream 转发", "配置本机端口到目标 host:port（需要 stream 模块）")
 		ui.MenuShortcutHint("t", "批量切换启停", "反转启用 / 停用状态")
 		ui.MenuShortcutHint("i", "已有配置 / 导入", "导入已有站点配置")
 		ui.MenuExit("0/q", "返回")
@@ -438,6 +439,11 @@ func (c console) sites() error {
 				return c.child("站点与转发").configure(file{}, site{Kind: "static"})
 			})
 		case "f":
+			if !streamModuleCheck() {
+				log.Warn("未检测到 Nginx stream 模块，请先安装 libnginx-mod-stream / nginx-mod-stream")
+				c.v.Pause()
+				continue
+			}
 			ui.RunAction(c.v, "添加 stream 转发失败", func() error {
 				return c.child("站点与转发").configure(file{}, site{Kind: "tcp"})
 			})
