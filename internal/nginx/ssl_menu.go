@@ -66,64 +66,68 @@ func sslManagement(v *ui.UI) error {
 		cronInstalled := cronAvailable()
 		ui.PrintInfoCard("SSL 证书管理", sslInfoFields(certs, enabled, cronExists, cronInstalled)...)
 		fmt.Println()
+		ui.MenuSection("证书列表")
+		if len(certs) == 0 {
+			fmt.Println("  暂无证书")
+		}
+		for index, cert := range certs {
+			ui.MenuOption(strconv.Itoa(index+1), fmt.Sprintf("%s  %s  %s", cert.Domain, certificateSource(cert), common.Expiry(cert.Cert)))
+		}
+		fmt.Println()
 		ui.MenuSection("证书操作")
-		ui.MenuOptionHint("1", "申请 acme.sh 证书", "HTTP-01 或 DNS API 验证，泛域名请选 DNS")
-		ui.MenuOptionHint("2", "导入已有证书", "从已有证书链和私钥导入统一证书库")
-		ui.MenuOptionHint("3", "证书管理", fmt.Sprintf("统一证书库，共 %d 张证书", len(certs)))
+		ui.MenuShortcutHint("a", "申请 acme.sh 证书", "HTTP-01 或 DNS API 验证，泛域名请选 DNS")
+		ui.MenuShortcutHint("i", "导入已有证书", "从已有证书链和私钥导入统一证书库")
 		fmt.Println()
 		ui.MenuSection("自动续签")
 		if enabled {
-			ui.MenuOptionHint("4", "关闭自动续签", "关闭每日自动续签任务")
+			ui.MenuShortcutHint("t", "关闭自动续签", "关闭每日自动续签任务")
 		} else {
-			ui.MenuOptionHint("4", "启用自动续签", "开启每日自动续签任务")
+			ui.MenuShortcutHint("t", "启用自动续签", "开启每日自动续签任务")
 		}
-		ui.MenuOptionHint("5", "证书续签后动作", "部署或续签后重载服务、容器或执行命令")
 		defaultEmail, _ := ssl.DefaultEmail()
 		if defaultEmail == "" {
 			defaultEmail = "未设置"
 		}
-		ui.MenuOptionHint("6", "默认账户邮箱", defaultEmail+" · 申请证书时自动预填")
+		ui.MenuShortcutHint("e", "默认账户邮箱", defaultEmail+" · 申请证书时自动预填")
 		fmt.Println()
 		ui.MenuSection("快捷操作")
 		acmeLabel := "安装 acme.sh"
 		if _, err := ssl.AcmeBinary(); err == nil {
 			acmeLabel = "更新 acme.sh"
 		}
-		ui.MenuShortcutHint("i", acmeLabel, "从官方仓库安装或更新 acme.sh")
+		ui.MenuShortcutHint("u", acmeLabel, "从官方仓库安装或更新 acme.sh")
 		if !cronInstalled {
 			ui.MenuShortcutHint("c", "安装 cron 自动续签依赖", "安装 cron / crond 作为自动续签依赖")
 		}
-		ui.MenuShortcutHint("d", "删除证书", "从统一证书库删除证书和私钥")
 		ui.MenuExit("0/q", "返回")
-		choice, err := sslMenuChoice(v, cronInstalled)
+		choice, err := sslMenuChoice(v, len(certs), cronInstalled)
 		if err != nil {
 			return err
 		}
+		if index, convErr := strconv.Atoi(choice); convErr == nil && index >= 1 && index <= len(certs) {
+			cert := certs[index-1]
+			ui.RunAction(v, "证书管理失败", func() error { return certificateDetail(v, cert) })
+			continue
+		}
 		switch choice {
-		case "1":
+		case "a":
 			ui.RunAction(v, "申请证书失败", func() error { return issueCertificate(v) })
-		case "2":
+		case "i":
 			ui.RunAction(v, "导入证书失败", func() error { return importCertificate(v) })
-		case "3":
-			ui.RunAction(v, "证书管理失败", func() error { return manageCertificates(v) })
-		case "4":
+		case "t":
 			ui.RunAction(v, "切换自动续签失败", func() error { return toggleRenewal(v) })
-		case "5":
-			ui.RunAction(v, "证书动作配置失败", func() error { return nginxsystem.CertificateActions(v) })
-		case "6":
+		case "e":
 			ui.RunAction(v, "设置默认邮箱失败", func() error { return setDefaultEmail(v) })
+		case "u":
+			ui.RunAction(v, "安装 acme.sh 失败", func() error { return installAcme(v) })
 		case "c":
 			ui.RunAction(v, "安装 cron 失败", func() error { return ensureCronForRenewal(v) })
-		case "d":
-			ui.RunAction(v, "删除证书失败", func() error { return deleteCertificate(v) })
-		case "i":
-			ui.RunAction(v, "安装 acme.sh 失败", func() error { return installAcme(v) })
 		}
 	}
 	return ui.ErrReturnToMenu
 }
 
-func sslMenuChoice(v *ui.UI, cronInstalled bool) (string, error) {
+func sslMenuChoice(v *ui.UI, certCount int, cronInstalled bool) (string, error) {
 	for {
 		raw, err := v.Ask("请选择：")
 		if err != nil {
@@ -134,12 +138,15 @@ func sslMenuChoice(v *ui.UI, cronInstalled bool) (string, error) {
 		}
 		choice := strings.ToLower(strings.TrimSpace(raw))
 		switch choice {
-		case "1", "2", "3", "4", "5", "6", "d", "i":
+		case "a", "i", "t", "e", "u":
 			return choice, nil
 		case "c":
 			if !cronInstalled {
 				return choice, nil
 			}
+		}
+		if index, convErr := strconv.Atoi(choice); convErr == nil && index >= 1 && index <= certCount {
+			return choice, nil
 		}
 		ui.InvalidChoice()
 	}
@@ -156,7 +163,7 @@ func sslInfoFields(certs []ssl.Certificate, renewalEnabled, cronExists, cronInst
 		renewalDetail = ssl.CronPath + " · 已手动关闭"
 	}
 	acmeStatus := "未安装"
-	acmeDetail := "按 i 从官方仓库安装"
+	acmeDetail := "按 u 从官方仓库安装"
 	if path, err := ssl.AcmeBinary(); err == nil {
 		acmeStatus = "已安装"
 		acmeDetail = path + " · 运行用户 snail-acme · 工作目录 " + ssl.AcmeHome
@@ -544,26 +551,6 @@ func importCertificate(v *ui.UI) error {
 	return nil
 }
 
-func pickCertificate(v *ui.UI, prompt string) (ssl.Certificate, error) {
-	certs, err := ssl.List()
-	if err != nil {
-		return ssl.Certificate{}, err
-	}
-	if len(certs) == 0 {
-		return ssl.Certificate{}, fmt.Errorf("统一证书库暂无证书，请先申请或导入")
-	}
-	labels := make([]string, len(certs))
-	for i, cert := range certs {
-		labels[i] = cert.Domain + "  " + common.Expiry(cert.Cert)
-	}
-	ui.MenuSection("证书列表")
-	index, err := common.Pick(v, labels)
-	if err != nil {
-		return ssl.Certificate{}, err
-	}
-	return certs[index], nil
-}
-
 func certificateSource(cert ssl.Certificate) string {
 	if cert.Source == "imported" {
 		return "导入"
@@ -571,61 +558,9 @@ func certificateSource(cert ssl.Certificate) string {
 	return "acme.sh"
 }
 
-func manageCertificates(v *ui.UI) error {
-	for !v.InputEnded() {
-		certs, err := ssl.List()
-		if err != nil {
-			return err
-		}
-		ui.StartPage("Nginx", "SSL 证书管理", "证书管理")
-		ui.PrintInfoCard("证书管理",
-			ui.CardField{Label: "证书数量", Value: fmt.Sprintf("%d 张", len(certs))},
-			ui.CardField{Label: "证书库", Value: ssl.Root},
-		)
-		fmt.Println()
-		ui.MenuSection("证书列表")
-		if len(certs) == 0 {
-			fmt.Println("  暂无证书")
-			fmt.Println()
-			ui.MenuExit("0/q", "返回")
-			choice, err := v.Ask("请选择：")
-			if err != nil {
-				return err
-			}
-			if ui.IsReturnChoice(choice) {
-				return ui.ErrReturnToMenu
-			}
-			ui.InvalidChoice()
-			continue
-		}
-		for index, cert := range certs {
-			ui.MenuOption(strconv.Itoa(index+1), fmt.Sprintf("%s  %s  %s", cert.Domain, certificateSource(cert), common.Expiry(cert.Cert)))
-		}
-		ui.MenuExit("0/q", "返回")
-		for {
-			raw, err := v.Ask("请选择证书：")
-			if err != nil {
-				return err
-			}
-			if ui.IsReturnChoice(raw) {
-				return ui.ErrReturnToMenu
-			}
-			index, err := strconv.Atoi(strings.TrimSpace(raw))
-			if err == nil && index >= 1 && index <= len(certs) {
-				ui.RunAction(v, "证书管理失败", func() error {
-					return certificateDetail(v, certs[index-1])
-				})
-				break
-			}
-			ui.InvalidChoice()
-		}
-	}
-	return ui.ErrReturnToMenu
-}
-
 func certificateDetail(v *ui.UI, cert ssl.Certificate) error {
 	for !v.InputEnded() {
-		ui.StartPage("Nginx", "SSL 证书管理", "证书管理", cert.Domain)
+		ui.StartPage("Nginx", "SSL 证书管理", cert.Domain)
 		fields := []ui.CardField{
 			{Label: "域名", Value: cert.Domain},
 			{Label: "来源", Value: certificateSource(cert)},
@@ -646,6 +581,7 @@ func certificateDetail(v *ui.UI, cert ssl.Certificate) error {
 		ui.MenuSection("操作")
 		ui.MenuShortcutHint("p", "部署路径", "同步到自定义证书链和私钥文件")
 		ui.MenuShortcutHint("r", "替换证书", "重新导入证书链和私钥")
+		ui.MenuShortcutHint("h", "续签后动作", "部署或续签后重载服务、容器或执行命令")
 		ui.MenuShortcutHint("d", "删除证书", "仍被 Nginx 配置引用时拒绝删除")
 		ui.MenuExit("0/q", "返回")
 		for {
@@ -674,6 +610,9 @@ func certificateDetail(v *ui.UI, cert ssl.Certificate) error {
 					return ui.ErrReturnToMenu
 				}
 				break
+			case "h":
+				ui.RunAction(v, "证书动作配置失败", func() error { return nginxsystem.CertificateActionsFor(v, cert.Domain) })
+				break
 			case "d":
 				removed := false
 				ui.RunAction(v, "删除证书失败", func() error {
@@ -698,7 +637,7 @@ func certificateDetail(v *ui.UI, cert ssl.Certificate) error {
 }
 
 func replaceCertificate(v *ui.UI, cert ssl.Certificate) error {
-	ui.StartPage("Nginx", "SSL 证书管理", "证书管理", cert.Domain, "替换证书")
+	ui.StartPage("Nginx", "SSL 证书管理", cert.Domain, "替换证书")
 	ui.PrintInfoCard("替换证书",
 		ui.CardField{Label: "域名", Value: cert.Domain},
 		ui.CardField{Label: "证书目录", Value: ssl.Dir(cert.Domain)},
@@ -750,15 +689,6 @@ func replaceCertificate(v *ui.UI, cert ssl.Certificate) error {
 		ui.CardField{Label: "私钥", Value: updated.Key},
 	)
 	return nil
-}
-
-func deleteCertificate(v *ui.UI) error {
-	ui.StartPage("Nginx", "SSL 证书管理", "删除证书")
-	cert, err := pickCertificate(v, "选择证书")
-	if err != nil {
-		return err
-	}
-	return deleteCertificateDomain(v, cert)
 }
 
 func deleteCertificateDomain(v *ui.UI, cert ssl.Certificate) error {

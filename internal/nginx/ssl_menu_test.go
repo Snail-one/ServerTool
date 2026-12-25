@@ -1,6 +1,7 @@
 package nginx
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,7 +21,7 @@ func TestSSLInfoFieldsShowAcmeAndRenewalStatus(t *testing.T) {
 	if len(fields) != 5 || fields[0].Label != "证书数量" || fields[0].Value != "0 张" {
 		t.Fatalf("unexpected fields: %+v", fields)
 	}
-	if fields[1].Label != "acme.sh" || fields[1].Value != "未安装" || fields[1].Detail != "按 i 从官方仓库安装" {
+	if fields[1].Label != "acme.sh" || fields[1].Value != "未安装" || fields[1].Detail != "按 u 从官方仓库安装" {
 		t.Fatalf("unexpected acme field: %+v", fields[1])
 	}
 	if fields[2].Label != "自动续签" || fields[2].Value != "未启用" {
@@ -61,6 +62,45 @@ func scriptedUI(t *testing.T, answers string) *ui.UI {
 	os.Stdin = f
 	t.Cleanup(func() { os.Stdin = prev })
 	return ui.New()
+}
+
+func TestSSLMenuChoiceMatchesCertificateListAndShortcuts(t *testing.T) {
+	for _, tc := range []struct {
+		answers       string
+		certCount     int
+		cronInstalled bool
+		want          string
+	}{
+		{"1\n", 1, false, "1"},
+		{"2\n", 2, false, "2"},
+		{"a\n", 0, false, "a"},
+		{"i\n", 0, false, "i"},
+		{"t\n", 0, false, "t"},
+		{"e\n", 0, false, "e"},
+		{"u\n", 0, false, "u"},
+		{"c\n", 0, false, "c"},
+		{"3\na\n", 2, false, "a"},
+	} {
+		got, err := sslMenuChoice(scriptedUI(t, tc.answers), tc.certCount, tc.cronInstalled)
+		if err != nil || got != tc.want {
+			t.Fatalf("answers %q with %d certs -> %q, %v; want %q", tc.answers, tc.certCount, got, err, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		answers       string
+		certCount     int
+		cronInstalled bool
+	}{
+		{"1\nq\n", 0, false},
+		{"3\nq\n", 2, false},
+		{"d\nq\n", 0, false},
+		{"h\nq\n", 0, false},
+		{"c\nq\n", 0, true},
+	} {
+		if _, err := sslMenuChoice(scriptedUI(t, tc.answers), tc.certCount, tc.cronInstalled); !errors.Is(err, ui.ErrReturnToMenu) {
+			t.Fatalf("answers %q with %d certs, cron=%v -> %v; want return", tc.answers, tc.certCount, tc.cronInstalled, err)
+		}
+	}
 }
 
 func TestPickCertificateProvider(t *testing.T) {

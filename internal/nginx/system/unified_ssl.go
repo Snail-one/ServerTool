@@ -10,17 +10,13 @@ import (
 	"snail_tool/internal/ui"
 )
 
-func CertificateActions(view *ui.UI) error {
+func CertificateActionsFor(view *ui.UI, name string) error {
 	m, err := detect()
 	if err != nil {
 		return err
 	}
 	c := console{manager: m, v: view, absolute: true, path: []string{"Nginx", "SSL 证书管理"}}
-	files, err := c.list()
-	if err != nil {
-		return err
-	}
-	return c.actionMenu(files)
+	return c.editActions(name)
 }
 
 func CertificateReferences(domainName string) ([]string, error) {
