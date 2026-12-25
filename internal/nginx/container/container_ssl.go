@@ -17,7 +17,10 @@ import (
 
 const containerSiteMarker = "# ServerTool container nginx v1 "
 
-var containerCompose443 = regexp.MustCompile(`(?m)^\s*-\s*["']?[0-9]+:443["']?\s*$`)
+var (
+	containerCompose443         = regexp.MustCompile(`(?m)^\s*-\s*["']?[0-9]+:443["']?\s*$`)
+	containerComposeHostNetwork = regexp.MustCompile(`(?m)^\s*network_mode:\s*["']?host["']?\s*$`)
+)
 
 type containerSite struct {
 	Domain string `json:"domain"`
@@ -134,8 +137,11 @@ func ensureContainerCompose443() error {
 	if !exists {
 		return fmt.Errorf("未找到 %s", filepath.Join(containerDataRoot, "docker-compose.yml"))
 	}
+	if containerComposeHostNetwork.Match(data) {
+		return nil
+	}
 	if !containerCompose443.Match(data) {
-		return fmt.Errorf("docker-compose.yml 未映射容器 443 端口，请先在 ports 中添加 443 映射并重新启动容器")
+		return fmt.Errorf("docker-compose.yml 未映射容器 443 端口，请先在 ports 中添加 443 映射或使用 host 网络模式并重新启动容器")
 	}
 	return nil
 }

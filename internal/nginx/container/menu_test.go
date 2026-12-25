@@ -56,7 +56,7 @@ func TestInstallNginxContainerRunsPullAndRun(t *testing.T) {
 	previousRoot := containerDataRoot
 	containerDataRoot = root
 	t.Cleanup(func() { containerDataRoot = previousRoot })
-	c := console{v: scripted(t, "\n\n\n\ny\n")}
+	c := console{v: scripted(t, "\n\n\n\n\ny\n")}
 	if err := c.installContainer(); err != nil {
 		t.Fatal(err)
 	}
@@ -90,6 +90,33 @@ func TestInstallNginxContainerRunsPullAndRun(t *testing.T) {
 		if _, err := os.Stat(file); err != nil {
 			t.Fatalf("missing initialized file %s: %v", file, err)
 		}
+	}
+}
+
+func TestInstallNginxContainerHostNetwork(t *testing.T) {
+	bin := t.TempDir()
+	trace := filepath.Join(t.TempDir(), "trace")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$TRACE\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("TRACE", trace)
+	root := filepath.Join(t.TempDir(), "nginx")
+	previousRoot := containerDataRoot
+	containerDataRoot = root
+	t.Cleanup(func() { containerDataRoot = previousRoot })
+	c := console{v: scripted(t, "\n\ny\ny\n")}
+	if err := c.installContainer(); err != nil {
+		t.Fatal(err)
+	}
+	composeBytes, err := os.ReadFile(filepath.Join(root, "docker-compose.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	compose := string(composeBytes)
+	if !strings.Contains(compose, "network_mode: host") || strings.Contains(compose, "ports:") {
+		t.Fatalf("unexpected host-network compose file:\n%s", compose)
 	}
 }
 

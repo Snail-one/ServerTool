@@ -55,6 +55,7 @@ type nginxContainer struct {
 	name    string
 	image   string
 	command string
+	state   string
 }
 
 func engineTitle(engine string) string {
@@ -68,13 +69,18 @@ func engineTitle(engine string) string {
 	}
 }
 
-func runningContainers() []nginxContainer {
+func listContainers(all bool) []nginxContainer {
 	var containers []nginxContainer
 	for _, engine := range []string{"docker", "podman"} {
 		if !system.CommandExists(engine) {
 			continue
 		}
-		out, err := output(engine, "ps", "--format", "{{.ID}}|{{.Names}}|{{.Image}}|{{.Command}}")
+		args := []string{"ps"}
+		if all {
+			args = append(args, "-a")
+		}
+		args = append(args, "--format", "{{.ID}}|{{.Names}}|{{.Image}}|{{.Command}}|{{.State}}")
+		out, err := output(engine, args...)
 		if err != nil {
 			continue
 		}
@@ -83,9 +89,12 @@ func runningContainers() []nginxContainer {
 			if len(parts) < 3 || !domain(parts[0]) {
 				continue
 			}
-			command := ""
+			command, state := "", ""
 			if len(parts) > 3 {
 				command = parts[3]
+			}
+			if len(parts) > 4 {
+				state = strings.TrimSpace(parts[4])
 			}
 			containers = append(containers, nginxContainer{
 				engine:  engine,
@@ -93,20 +102,37 @@ func runningContainers() []nginxContainer {
 				name:    parts[1],
 				image:   parts[2],
 				command: command,
+				state:   state,
 			})
 		}
 	}
 	return containers
 }
 
+func runningContainers() []nginxContainer { return listContainers(false) }
+
 func nginxContainers() []nginxContainer {
 	var containers []nginxContainer
 	for _, container := range runningContainers() {
-		if strings.Contains(strings.ToLower(container.name+" "+container.image+" "+container.command), "nginx") {
+		if isNginxContainer(container) {
 			containers = append(containers, container)
 		}
 	}
 	return containers
+}
+
+func allNginxContainers() []nginxContainer {
+	var containers []nginxContainer
+	for _, container := range listContainers(true) {
+		if isNginxContainer(container) {
+			containers = append(containers, container)
+		}
+	}
+	return containers
+}
+
+func isNginxContainer(container nginxContainer) bool {
+	return strings.Contains(strings.ToLower(container.name+" "+container.image+" "+container.command), "nginx")
 }
 
 func containerField(containers []nginxContainer) ui.CardField {
@@ -163,7 +189,11 @@ func (c console) pickContainer(v *ui.UI, containers []nginxContainer) (nginxCont
 	ui.StartPage("Nginx", "Container Nginx")
 	ui.MenuSection("Select Container")
 	for i, item := range containers {
-		ui.MenuOption(strconv.Itoa(i+1), fmt.Sprintf("%s · %s · %s", engineTitle(item.engine), item.name, item.image))
+		label := fmt.Sprintf("%s · %s · %s", engineTitle(item.engine), item.name, item.image)
+		if item.state != "" && item.state != "running" {
+			label += "（" + item.state + "）"
+		}
+		ui.MenuOption(strconv.Itoa(i+1), label)
 	}
 	ui.MenuExit("0/q", "返回")
 	index, err := c.choose(len(containers))
@@ -237,25 +267,28 @@ func writeIfMissing(path, content string, mode os.FileMode) error {
 	return os.WriteFile(path, []byte(content), mode)
 }
 
-func containerComposeFile(name, image string, port, httpsPort int) string {
-	ports := fmt.Sprintf("      - \"%d:80\"\n", port)
-	if httpsPort > 0 {
-		ports += fmt.Sprintf("      - \"%d:443\"\n", httpsPort)
+func containerComposeFile(name, image string, port, httpsPort int, hostNetwork bool) string {
+	network := "    network_mode: host\n"
+	if !hostNetwork {
+		ports := fmt.Sprintf("      - \"%d:80\"\n", port)
+		if httpsPort > 0 {
+			ports += fmt.Sprintf("      - \"%d:443\"\n", httpsPort)
+		}
+		network = "    ports:\n" + ports
 	}
 	return fmt.Sprintf(`services:
   nginx:
     image: %s
     container_name: %s
     restart: unless-stopped
-    ports:
 %s    volumes:
       - ./conf.d:/etc/nginx/conf.d
       - ./html:/usr/share/nginx/html
       - ./certs:/etc/nginx/certs
-`, image, name, ports)
+`, image, name, network)
 }
 
-func prepareContainerData(name, image string, port, httpsPort int) (conf, html, certs, composeFile string, err error) {
+func prepareContainerData(name, image string, port, httpsPort int, hostNetwork bool) (conf, html, certs, composeFile string, err error) {
 	if err = storage.EnsurePrivateDir(containerDataRoot); err != nil {
 		return "", "", "", "", err
 	}
@@ -284,7 +317,7 @@ func prepareContainerData(name, image string, port, httpsPort int) (conf, html, 
 	if err = writeIfMissing(filepath.Join(html, "index.html"), containerDefaultIndex, 0644); err != nil {
 		return "", "", "", "", err
 	}
-	if err = os.WriteFile(composeFile, []byte(containerComposeFile(name, image, port, httpsPort)), 0644); err != nil {
+	if err = os.WriteFile(composeFile, []byte(containerComposeFile(name, image, port, httpsPort, hostNetwork)), 0644); err != nil {
 		return "", "", "", "", err
 	}
 	return conf, html, certs, composeFile, nil
@@ -307,18 +340,22 @@ func (c console) installContainer() error {
 	f := common.Form{V: c.v}
 	name := strings.TrimSpace(f.Ask("容器名称", "nginx"))
 	image := strings.TrimSpace(f.Ask("Nginx 镜像", "nginx:latest"))
-	port := f.Number("宿主机 HTTP 端口", 80)
-	httpsRaw := strings.TrimSpace(f.Ask("宿主机 HTTPS 端口（- 不映射）", "443"))
+	hostNetwork := f.Yes("使用宿主网络模式（host network，不映射端口，直接监听宿主机 80/443）", false)
+	port := 80
+	httpsPort := 0
+	if !hostNetwork {
+		port = f.Number("宿主机 HTTP 端口", 80)
+		httpsRaw := strings.TrimSpace(f.Ask("宿主机 HTTPS 端口（- 不映射）", "443"))
+		if f.Err == nil && httpsRaw != "" {
+			value, err := strconv.Atoi(httpsRaw)
+			if err != nil || value < 1 || value > 65535 {
+				return fmt.Errorf("HTTPS 端口无效")
+			}
+			httpsPort = value
+		}
+	}
 	if f.Err != nil {
 		return f.Err
-	}
-	httpsPort := 0
-	if httpsRaw != "" {
-		value, err := strconv.Atoi(httpsRaw)
-		if err != nil || value < 1 || value > 65535 {
-			return fmt.Errorf("HTTPS 端口无效")
-		}
-		httpsPort = value
 	}
 	if !containerName.MatchString(name) {
 		return fmt.Errorf("容器名称无效")
@@ -326,7 +363,7 @@ func (c console) installContainer() error {
 	if !containerImageName.MatchString(image) {
 		return fmt.Errorf("镜像名称无效")
 	}
-	if port < 1 || port > 65535 {
+	if !hostNetwork && (port < 1 || port > 65535) {
 		return fmt.Errorf("端口无效")
 	}
 	names, err := output(engine, "ps", "-a", "--format", "{{.Names}}")
@@ -342,16 +379,19 @@ func (c console) installContainer() error {
 		return err
 	}
 	composePath := filepath.Join(containerDataRoot, "docker-compose.yml")
-	portSummary := fmt.Sprintf("HTTP %d → 80", port)
-	if httpsPort > 0 {
-		portSummary += fmt.Sprintf("，HTTPS %d → 443", httpsPort)
-	} else {
-		portSummary += "，未映射 HTTPS"
+	portSummary := "宿主网络模式（直接监听宿主机端口）"
+	if !hostNetwork {
+		portSummary = fmt.Sprintf("HTTP %d → 80", port)
+		if httpsPort > 0 {
+			portSummary += fmt.Sprintf("，HTTPS %d → 443", httpsPort)
+		} else {
+			portSummary += "，未映射 HTTPS"
+		}
 	}
 	if err := c.confirm(fmt.Sprintf("写入 %s，拉取镜像 %s，并以容器 %s 启动（%s）？", composePath, image, name, portSummary)); err != nil {
 		return err
 	}
-	if _, _, _, _, err := prepareContainerData(name, image, port, httpsPort); err != nil {
+	if _, _, _, _, err := prepareContainerData(name, image, port, httpsPort, hostNetwork); err != nil {
 		return err
 	}
 	if err := composeupdate.RunCompose(compose, containerDataRoot, "pull"); err != nil {
@@ -462,6 +502,10 @@ func Any() bool {
 	return len(nginxContainers()) > 0
 }
 
+func AnyUninstallable() bool {
+	return len(allNginxContainers()) > 0
+}
+
 func Run(v *ui.UI) error {
 	return containerRun(v)
 }
@@ -471,9 +515,9 @@ func Published(view *ui.UI) (string, error) {
 }
 
 func Uninstall(v *ui.UI) error {
-	containers := nginxContainers()
+	containers := allNginxContainers()
 	if len(containers) == 0 {
-		return fmt.Errorf("未检测到运行中的 Container Nginx")
+		return fmt.Errorf("未检测到 Container Nginx 容器")
 	}
 	c := console{v: v}
 	if len(containers) == 1 {
