@@ -256,33 +256,41 @@ func installAcme(v *ui.UI) error {
 	if _, err := ssl.AcmeBinary(); err == nil {
 		action = "更新"
 	}
+	method := "源码归档"
+	install := ssl.InstallAcmeFromArchive
 	gitAvailable := ssl.GitAvailable()
-	method := "git 仓库"
-	if !gitAvailable {
-		method = "源码归档"
+	if gitAvailable {
+		ui.StartPage("Nginx", "SSL 证书管理", action+" acme.sh", "选择方式")
+		index, err := common.PickGroups(v, []common.MenuGroup{{
+			Title: "安装方式",
+			Items: []string{"git 仓库", "源码归档"},
+			Hints: []string{"通过 git 克隆或更新 acme.sh 官方仓库 master 分支", "下载 GitHub master.tar.gz 源码归档并解压"},
+		}})
+		if err != nil {
+			return err
+		}
+		if index == 0 {
+			method = "git 仓库"
+			install = ssl.InstallAcme
+		}
 	}
-	ui.StartPage("Nginx", "SSL 证书管理", action+" acme.sh")
 	current := "未安装"
 	if path, err := ssl.AcmeBinary(); err == nil {
 		current = path
 	}
+	ui.StartPage("Nginx", "SSL 证书管理", action+" acme.sh")
 	ui.PrintInfoCard("acme.sh "+action,
 		ui.CardField{Label: "方式", Value: method},
 		ui.CardField{Label: "当前程序", Value: current},
 		ui.CardField{Label: "目标目录", Value: ssl.AcmeHome},
 	)
 	fmt.Println()
-	var install func() error
-	if gitAvailable {
-		if err := common.Confirm(v, fmt.Sprintf("使用 git 从 acme.sh 官方仓库%s到 %s 并配置独立账户 snail-acme？", action, ssl.AcmeHome)); err != nil {
-			return err
-		}
-		install = ssl.InstallAcme
-	} else {
-		if err := common.Confirm(v, fmt.Sprintf("未找到 git，是否回退为下载官方源码归档并%s到 %s 并配置独立账户 snail-acme？", action, ssl.AcmeHome)); err != nil {
-			return err
-		}
-		install = ssl.InstallAcmeFromArchive
+	prompt := fmt.Sprintf("使用%s从官方渠道%s到 %s 并配置独立账户 snail-acme？", method, action, ssl.AcmeHome)
+	if !gitAvailable {
+		prompt = fmt.Sprintf("未找到 git，使用%s%s到 %s 并配置独立账户 snail-acme？", method, action, ssl.AcmeHome)
+	}
+	if err := common.Confirm(v, prompt); err != nil {
+		return err
 	}
 	if err := install(); err != nil {
 		return err
