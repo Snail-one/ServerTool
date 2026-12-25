@@ -42,6 +42,35 @@ func TestDeploymentPaths(t *testing.T) {
 	}
 }
 
+func TestMatchCertificateByDomain(t *testing.T) {
+	m := fixture(t)
+	if _, _, ok, err := m.matchCertificate("www.example.com"); err != nil || ok {
+		t.Fatalf("empty store matched: %v", err)
+	}
+	writeCert := func(domainName string) {
+		t.Helper()
+		if err := os.MkdirAll(ssl.Dir(domainName), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(ssl.CertPath(domainName), []byte("cert"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(ssl.KeyPath(domainName), []byte("key"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeCert("*.example.com")
+	d, matched, ok, err := m.matchCertificate("www.example.com")
+	if err != nil || !ok || matched != "*.example.com" || d.Cert != ssl.CertPath("*.example.com") || d.Key != ssl.KeyPath("*.example.com") {
+		t.Fatalf("wildcard match = %+v %q %t %v", d, matched, ok, err)
+	}
+	writeCert("www.example.com")
+	d, matched, ok, err = m.matchCertificate("www.example.com")
+	if err != nil || !ok || matched != "www.example.com" || d.Cert != ssl.CertPath("www.example.com") || d.Key != ssl.KeyPath("www.example.com") {
+		t.Fatalf("exact match = %+v %q %t %v", d, matched, ok, err)
+	}
+}
+
 func TestDeploymentRecordRequiresValidPaths(t *testing.T) {
 	m := fixture(t)
 	name := example().Name

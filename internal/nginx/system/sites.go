@@ -12,7 +12,6 @@ import (
 	"snail_tool/internal/log"
 	"snail_tool/internal/nginx/common"
 	nginxcontainer "snail_tool/internal/nginx/container"
-	"snail_tool/internal/nginx/ssl"
 	"snail_tool/internal/ui"
 )
 
@@ -139,7 +138,7 @@ func (c console) configure(old file, s site) error {
 				s.Name = value
 				if !old.Exists && s.Kind == "proxy" && s.Name != previous {
 					s.Cert, s.Key = "", ""
-					useHTTPS = ssl.Has(s.Name)
+					_, _, useHTTPS, _ = c.matchCertificate(s.Name)
 				}
 				return nil
 			})
@@ -227,29 +226,30 @@ func (c console) configure(old file, s site) error {
 			}},
 			ui.PromptStep{Run: func() error {
 				return askStep(func(f *common.Form) error {
-					useHTTPS = f.Yes("使用已有 HTTPS 证书（新证书可在创建后申请）", useHTTPS)
+					useHTTPS = f.Yes("使用已有 HTTPS 证书（按域名匹配统一证书库）", useHTTPS)
 					return nil
 				})
 			}},
 			ui.PromptStep{Enabled: func() bool { return useHTTPS }, Run: func() error {
-				return askStep(func(f *common.Form) error {
-					if s.Cert == "" {
-						d, err := c.deploymentFor(s.Name)
-						if err != nil {
-							f.Err = err
-							return nil
-						}
-						s.Cert, s.Key = d.Cert, d.Key
-					}
-					s.Cert = f.Ask("证书链绝对路径", s.Cert)
-					return nil
-				})
-			}},
-			ui.PromptStep{Enabled: func() bool { return useHTTPS }, Run: func() error {
-				return askStep(func(f *common.Form) error {
-					s.Key = f.Ask("私钥绝对路径", s.Key)
-					return nil
-				})
+				d, matched, ok, err := c.matchCertificate(s.Name)
+				if err != nil {
+					return err
+				}
+				if ok {
+					s.Cert, s.Key = d.Cert, d.Key
+				} else if s.Cert == "" || s.Key == "" {
+					return fmt.Errorf("统一证书库中未找到 %s 的证书，请先申请或导入证书，或先创建 HTTP 站点后再申请", s.Name)
+				} else {
+					matched = s.Name
+				}
+				fmt.Println()
+				ui.PrintInfoCard("已匹配 HTTPS 证书",
+					ui.CardField{Label: "匹配域名", Value: matched},
+					ui.CardField{Label: "证书链", Value: s.Cert},
+					ui.CardField{Label: "私钥", Value: s.Key},
+				)
+				fmt.Println()
+				return nil
 			}},
 			ui.PromptStep{Enabled: func() bool { return useHTTPS }, Run: func() error {
 				return askStep(func(f *common.Form) error {

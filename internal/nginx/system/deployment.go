@@ -43,6 +43,36 @@ func (m manager) deploymentFor(name string) (deployment, error) {
 	}
 	return d, nil
 }
+
+func certificateCandidates(name string) []string {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if name == "" {
+		return nil
+	}
+	candidates := []string{name}
+	if !strings.HasPrefix(name, "*.") {
+		if index := strings.IndexByte(name, '.'); index > 0 && index < len(name)-1 {
+			candidates = append(candidates, "*."+name[index+1:])
+		}
+	}
+	return candidates
+}
+
+// matchCertificate finds a certificate in the unified store by exact domain,
+// then by the direct wildcard parent domain.
+func (m manager) matchCertificate(name string) (deployment, string, bool, error) {
+	for _, candidate := range certificateCandidates(name) {
+		if !ssl.Has(candidate) {
+			continue
+		}
+		d, err := m.deploymentFor(candidate)
+		if err != nil {
+			return deployment{}, "", false, err
+		}
+		return d, candidate, true, nil
+	}
+	return deployment{}, "", false, nil
+}
 func (m manager) validatePaths(d deployment) error {
 	if d.Cert == d.Key || strings.HasPrefix(d.Cert, d.Key+"/") || strings.HasPrefix(d.Key, d.Cert+"/") {
 		return fmt.Errorf("证书链与私钥路径冲突")

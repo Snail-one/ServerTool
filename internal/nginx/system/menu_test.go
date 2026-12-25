@@ -338,6 +338,14 @@ func TestCreateProxyValidatesDomain(t *testing.T) {
 	}
 }
 
+func TestCreateProxyRequiresMatchingCertificate(t *testing.T) {
+	m := fixture(t)
+	c := console{manager: m, v: scripted(t, "example.org\n3000\n\n\ny\n")}
+	if err := c.configure(file{}, site{Kind: "proxy"}); err == nil || !strings.Contains(err.Error(), "未找到") || !strings.Contains(err.Error(), "证书") {
+		t.Fatalf("missing certificate error = %v", err)
+	}
+}
+
 func TestCreateConfigValidatesPorts(t *testing.T) {
 	m := fixture(t)
 	c := console{manager: m, v: scripted(t, "example.org\n3000\n\n80000\n")}
