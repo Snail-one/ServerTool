@@ -25,6 +25,8 @@ snail <command>
 | `snail clean-backups` | 无 | 是 | 显示备份数量与大小，确认后清理全部模块备份 |
 | `snail clean-backups --yes` | 无 | 是 | 直接清理全部模块备份 |
 | `snail clean-data --yes` | 无 | 是 | 永久删除整个 `/var/lib/snailtool`，也供卸载时确认删除后调用 |
+| `snail renew-certificates` | 无 | 是 | 执行一次 acme.sh 证书续签和部署检查；由 `/etc/cron.d/snailtool-nginx-acme` 定时调用 |
+| `snail update-acme` | 无 | 是 | 受控更新 acme.sh 程序：存在 git 仓库时用 git，否则用官方源码归档，失败恢复旧版本；由 `/etc/cron.d/snailtool-acme-update` 每周调用 |
 | `snail sync-docker-forward` | 无 | 是 | Docker 启动后补上 `DOCKER-USER` 中的转发标记放行。由 `snail-docker-forward.service` 调用，不进入菜单 |
 
 未知命令会显示错误和用法，并以状态码 `2` 退出。

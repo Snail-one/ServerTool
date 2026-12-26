@@ -52,6 +52,12 @@ func runCommand(args []string) int {
 		}
 		permissionError = "证书部署需要 root 权限"
 		operation = nginxsystem.RenewCertificates
+	case "update-acme":
+		if len(args) != 1 {
+			return exitUsage
+		}
+		permissionError = "更新 acme.sh 需要 root 权限，请使用 sudo snail update-acme"
+		operation = nginxsystem.UpdateAcme
 	case "sync-docker-forward":
 		permissionError = "补上 Docker 转发兼容规则需要 root 权限"
 		operation = firewall.SyncDockerForward
@@ -86,5 +92,5 @@ func uninstall() error {
 }
 
 func printUsage() {
-	fmt.Println("用法：snail [update|uninstall|clean-backups [--yes]|clean-data --yes|renew-certificates|sync-docker-forward|--version|-v|version]")
+	fmt.Println("用法：snail [update|uninstall|clean-backups [--yes]|clean-data --yes|renew-certificates|update-acme|sync-docker-forward|--version|-v|version]")
 }

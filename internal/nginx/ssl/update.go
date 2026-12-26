@@ -1,0 +1,223 @@
+package ssl
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"snail_tool/internal/storage"
+	"snail_tool/internal/tempguard"
+)
+
+const (
+	autoUpdateCronMarker = "# ServerTool acme.sh auto update\n"
+	autoUpdateSchedule   = "17 4 * * 0"
+)
+
+var (
+	autoUpdateCronDisabled = autoUpdateCronMarker + "# disabled\n"
+	autoUpdateBinary       = func() (string, error) { return serverBinaryForCron("自动更新") }
+)
+
+// AutoUpdateStatus reports whether the weekly acme.sh program update task is enabled.
+func AutoUpdateStatus() (enabled, exists bool, err error) {
+	data, present, err := storage.ReadRegularFile(AcmeUpdateCronPath)
+	if err != nil {
+		return false, false, err
+	}
+	if !present {
+		return false, false, nil
+	}
+	if string(data) == autoUpdateCronDisabled {
+		return false, true, nil
+	}
+	return strings.HasPrefix(string(data), autoUpdateCronMarker), true, nil
+}
+
+func EnableAutoUpdate() error {
+	if _, err := AcmeBinary(); err != nil {
+		return err
+	}
+	bin, err := autoUpdateBinary()
+	if err != nil {
+		return err
+	}
+	job := autoUpdateCronMarker + "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n" +
+		fmt.Sprintf("%s root %s update-acme\n", autoUpdateSchedule, bin)
+	return storage.AtomicWriteFile(AcmeUpdateCronPath, []byte(job), storage.AtomicWriteOptions{Mode: 0644, ForceMode: true})
+}
+
+func DisableAutoUpdate() error {
+	return storage.AtomicWriteFile(AcmeUpdateCronPath, []byte(autoUpdateCronDisabled), storage.AtomicWriteOptions{Mode: 0644, ForceMode: true})
+}
+
+type AutoUpdateState struct {
+	Time    string `json:"time"`
+	Method  string `json:"method"`
+	Success bool   `json:"success"`
+	Version string `json:"version,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
+func ReadAutoUpdateState() (AutoUpdateState, bool, error) {
+	data, exists, err := storage.ReadRegularFile(AcmeUpdateStatePath)
+	if err != nil || !exists {
+		return AutoUpdateState{}, false, err
+	}
+	var state AutoUpdateState
+	if err := json.Unmarshal(data, &state); err != nil {
+		return AutoUpdateState{}, false, fmt.Errorf("解析 acme.sh 自动更新状态失败：%w", err)
+	}
+	return state, true, nil
+}
+
+func WriteAutoUpdateState(state AutoUpdateState) error {
+	state.Error = strings.Join(strings.Fields(state.Error), " ")
+	if runes := []rune(state.Error); len(runes) > 300 {
+		state.Error = string(runes[:300]) + "…"
+	}
+	data, err := json.MarshalIndent(state, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := storage.EnsurePrivateDir(filepath.Dir(AcmeUpdateStatePath)); err != nil {
+		return err
+	}
+	return storage.AtomicWriteFile(AcmeUpdateStatePath, append(data, '\n'), storage.AtomicWriteOptions{Mode: 0600, ForceMode: true})
+}
+
+// UpdateAcme updates the installed acme.sh program using git when an existing
+// repository and git are available, otherwise the official source archive.
+// New files are staged and validated first; failures restore the old files.
+func UpdateAcme() (method, version string, err error) {
+	if _, err := AcmeBinary(); err != nil {
+		return "", "", fmt.Errorf("请先安装 acme.sh：%w", err)
+	}
+	method = "源码归档"
+	if info, statErr := os.Lstat(filepath.Join(AcmeHome, ".git")); statErr == nil && info.IsDir() && GitAvailable() {
+		method = "git 仓库"
+	}
+	release, err := tempguard.Use()
+	if err != nil {
+		return method, "", err
+	}
+	defer release()
+	if _, err := prepareWorker(); err != nil {
+		return method, "", err
+	}
+	staging, err := os.MkdirTemp("", "servertool-acme-update-*")
+	if err != nil {
+		return method, "", fmt.Errorf("创建 acme.sh 更新临时目录失败：%w", err)
+	}
+	defer os.RemoveAll(staging)
+	var root string
+	if method == "git 仓库" {
+		git, err := exec.LookPath("git")
+		if err != nil {
+			return method, "", fmt.Errorf("未找到 git：%w", err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), acmeGitTimeout)
+		defer cancel()
+		if err := syncAcmeGit(ctx, git, staging); err != nil {
+			return method, "", err
+		}
+		root = staging
+	} else {
+		root, err = downloadAcmeArchive(staging)
+		if err != nil {
+			return method, "", err
+		}
+	}
+	version, err = activateAcmeStage(root, staging)
+	if err != nil {
+		return method, "", err
+	}
+	return method, version, nil
+}
+
+func activateAcmeStage(root, workDir string) (string, error) {
+	stageScript := filepath.Join(root, "acme.sh")
+	info, err := os.Lstat(stageScript)
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+		return "", fmt.Errorf("更新内容中未找到普通的 acme.sh 脚本")
+	}
+	type savedEntry struct {
+		name    string
+		existed bool
+	}
+	backupDir := filepath.Join(workDir, ".backup")
+	if err := storage.EnsurePrivateDir(backupDir); err != nil {
+		return "", err
+	}
+	var saved []savedEntry
+	for _, name := range acmeProgramEntries() {
+		source := filepath.Join(AcmeHome, name)
+		existing, err := os.Lstat(source)
+		if os.IsNotExist(err) {
+			saved = append(saved, savedEntry{name: name})
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if existing.Mode()&os.ModeSymlink != 0 {
+			return "", fmt.Errorf("拒绝更新软链接路径：%s", source)
+		}
+		if err := copyAcmeEntry(source, filepath.Join(backupDir, name)); err != nil {
+			return "", fmt.Errorf("备份 acme.sh 失败：%w", err)
+		}
+		saved = append(saved, savedEntry{name: name, existed: true})
+	}
+	restore := func() error {
+		var result error
+		for _, item := range saved {
+			target := filepath.Join(AcmeHome, item.name)
+			if current, err := os.Lstat(target); err == nil {
+				if current.IsDir() && current.Mode()&os.ModeSymlink == 0 {
+					if err := os.RemoveAll(target); err != nil {
+						result = errors.Join(result, err)
+						continue
+					}
+				} else if err := os.Remove(target); err != nil {
+					result = errors.Join(result, err)
+					continue
+				}
+			} else if !os.IsNotExist(err) {
+				result = errors.Join(result, err)
+				continue
+			}
+			if item.existed {
+				if err := copyAcmeEntry(filepath.Join(backupDir, item.name), target); err != nil {
+					result = errors.Join(result, err)
+				}
+			}
+		}
+		return result
+	}
+	rollback := func(cause error) error {
+		if restoreErr := restore(); restoreErr != nil {
+			return fmt.Errorf("acme.sh 更新失败：%w；恢复旧版本失败：%v", cause, restoreErr)
+		}
+		return fmt.Errorf("acme.sh 更新失败，已恢复旧版本：%w", cause)
+	}
+	if err := publishAcme(root); err != nil {
+		return "", rollback(err)
+	}
+	published, err := os.Lstat(filepath.Join(AcmeHome, "acme.sh"))
+	if err != nil || !published.Mode().IsRegular() || published.Mode()&os.ModeSymlink != 0 || published.Mode().Perm()&0111 == 0 {
+		return "", rollback(fmt.Errorf("更新后的 acme.sh 不是可执行的普通文件"))
+	}
+	if _, err := AcmeBinary(); err != nil {
+		return "", rollback(fmt.Errorf("更新后的 acme.sh 不可执行：%w", err))
+	}
+	version, err := AcmeVersion()
+	if err != nil {
+		return "", rollback(fmt.Errorf("更新后无法读取 acme.sh 版本：%w", err))
+	}
+	return version, nil
+}

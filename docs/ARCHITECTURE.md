@@ -62,7 +62,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 │   │   ├── apt.conf.d/                      自动更新策略、更新范围、软件包白名单
 │   │   ├── keyrings/                        docker.asc（安装写入，卸载删除）
 │   │   └── sources.list.d/                  docker.sources / docker.list
-│   ├── cron.d/                              snailtool-nginx-acme 续签任务
+│   ├── cron.d/                              snailtool-nginx-acme 续签任务、snailtool-acme-update 自动更新任务
 │   ├── docker/                              daemon.json（日志轮转）
 │   ├── nginx/                               系统 Nginx 主配置目录（以 nginx -V 为准）
 │   │   ├── snailtool/
@@ -142,6 +142,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 │   │   │   │   └── wireguard/etc/wireguard/ WireGuard 配置历史备份
 │   │   │   ├── certs/
 │   │   │   │   └── <域名>/                  fullchain.pem、privkey.pem、meta.json、deployment.json、after-install.sh
+│   │   │   ├── acme-update.json             上次自动更新 acme.sh 的时间、方式、版本及失败原因
 │   │   │   ├── nginx/                       容器 Nginx 数据
 │   │   │   │   ├── docker-compose.yml       Compose 配置
 │   │   │   │   ├── conf.d/                  容器站点配置
@@ -191,6 +192,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 | `/var/lib/snailtool/backups/wireguard/` | WireGuard 备份目录；按来源路径创建 `etc/wireguard/`，保存接口配置历史备份 |
 | `/var/lib/snailtool/certs/` | 统一证书库根目录 |
 | `/var/lib/snailtool/certs/<域名>/` | 单个域名的 `fullchain.pem`、`privkey.pem`、`meta.json`、`deployment.json`、`after-install.sh`；泛域名目录名把 `*.` 转为 `_wildcard.`；`meta.json` 记录来源、证书提供商和上次自动续签失败标记，续签成功后清除 |
+| `/var/lib/snailtool/acme-update.json` | 记录上次自动更新 acme.sh 的时间、方式、版本和失败原因；随 `/var/lib/snailtool/` 整体删除 |
 | `/var/lib/snailtool-acme/` | root 安装的 acme.sh 与插件。独立系统账户 `snail-acme` 管理 `state/` 下的账户、DNS 凭据及待部署文件 |
 | `/var/lib/snailtool-acme-webroot/` | 系统和容器 Nginx 的 HTTP-01 验证目录，容器内只读挂载为 `/var/lib/nginx/snail-acme` |
 | `/var/lib/snailtool/nginx/` | 容器 Nginx 数据目录，包含 `docker-compose.yml`、站点配置和网站文件 |
@@ -230,7 +232,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 | `/etc/apt/sources.list.d/`、`/etc/apt/keyrings/` | Docker 安装写入 `docker.sources`、`docker.asc`；卸载删除对应文件；中断临时文件清理扫描这些目录 |
 | `/etc/yum.repos.d/`、`/etc/pki/rpm-gpg/` | RPM 系发行版安装 Docker 时写入 `docker-ce.repo`、`docker-ce.asc`；卸载删除；临时文件清理扫描 |
 | `/etc/nut/` | 管理 `nut.conf`、`ups.conf`、`upsd.conf`、`upsd.users`、`upsmon.conf`、`upssched.conf` 的 UPS 配置和首次备份/恢复；临时文件清理扫描 |
-| `/etc/cron.d/` | 写入、禁用 `snailtool-nginx-acme`，每天 03:23 由 root 调用已安装的 ServerTool 执行 `renew-certificates` |
+| `/etc/cron.d/` | 写入、禁用 `snailtool-nginx-acme`（每天 03:23 由 root 调用已安装的 ServerTool 执行 `renew-certificates`）和 `snailtool-acme-update`（每周日 04:17 由 root 执行 `update-acme`）；停用后保留带禁用标记的文件 |
 | `/etc/nginx/` | 系统 Nginx 配置根目录；主配置实际路径以 `nginx -V` 的 `--conf-path` 为准（默认 `/etc/nginx/nginx.conf`）；读取 `conf.d/`、`sites-enabled/`、`sites-available/`、`http.d/` 中的已有配置 |
 | `<Nginx 主配置目录>/snailtool/http/`、`<Nginx 主配置目录>/snailtool/stream/` | 系统 Nginx 托管站点和 TCP/UDP 转发配置目录；停用文件以 `.conf.off` 结尾 |
 | `/etc/wireguard/` | 读取/创建/编辑/删除接口配置 `<接口名>.conf`，修改前备份到数据目录；卸载工具时保留 |
@@ -388,6 +390,7 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 
 - 在 SSL 证书管理中安装 acme.sh 时，ServerTool 使用 `useradd` 创建禁止登录的系统账户 `snail-acme`。签发和续签子进程清空附加组，不需要 sudo 或 Docker 权限。程序目录与账户状态目录分别通过 `--home` 和 `--config-home` 指定。
 - `sudo snail renew-certificates` 运行一次正常续签检查。定时任务使用启用时的 ServerTool 绝对路径，移动程序后需重新启用。服务器需运行 cron 或 crond。手动调用外部 acme.sh 不会触发 ServerTool 的部署流程。
+- `sudo snail update-acme` 在证书管理锁内执行一次受控程序更新：有 `.git` 且系统有 git 时使用 git 仓库，否则下载官方源码归档；先写入临时目录并校验，再替换 `/var/lib/snailtool-acme/` 中的程序文件，失败时恢复旧版本。结果写入 `/var/lib/snailtool/acme-update.json`。自动更新由 `/etc/cron.d/snailtool-acme-update` 在每周日 04:17 调用，不使用 `AUTO_UPGRADE` 或 acme.sh 自带升级；关闭自动更新可在“更多配置”操作，或手动删除该 cron 文件。清理全部配置不会自动删除 `/etc/cron.d/snailtool-acme-update`，但会随数据目录删除 `acme-update.json`。
 - root 只从工作目录读取已登记域名的暂存证书和私钥。先校验域名和密钥，再更新统一证书库和一组可选的宿主机部署路径。证书详情按 `p` 配置路径，切换路径会保留旧文件。导入证书仅在手动更新时部署。
 - 每轮部署完成后，按启用的配置中直接引用的证书路径识别系统 Nginx 和挂载托管配置及证书库的运行中容器。默认先检查配置，再平滑重载。外部服务可在证书续签后动作菜单中添加。自定义脚本和命令以 root 执行，只应填写管理员控制的内容。
 - 以服务名或容器引擎和名称去重，显式重启优先。自定义脚本与命令按各证书分别执行。发生写入错误时尝试回滚该证书的文件。动作失败时保留已部署证书和 `pending.json`，下一轮跳过已经成功的动作。无变化且无待处理动作时跳过重载。

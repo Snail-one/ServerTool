@@ -38,13 +38,13 @@ func captureAcmeOutput(t *testing.T, run func() error) (string, error) {
 	return string(data), runErr
 }
 
-func testAcmeArchive(t *testing.T) []byte {
+func testAcmeArchiveWithScript(t *testing.T, script string) []byte {
 	t.Helper()
 	var buffer bytes.Buffer
 	gz := gzip.NewWriter(&buffer)
 	writer := tar.NewWriter(gz)
 	files := map[string]string{
-		"acme.sh-master/acme.sh":            "#!/bin/sh\nexit 0\n",
+		"acme.sh-master/acme.sh":            script,
 		"acme.sh-master/acme.sh.completion": "completion\n",
 		"acme.sh-master/dnsapi/dns_cf.sh":   "cf\n",
 		"acme.sh-master/deploy/example.sh":  "deploy\n",
@@ -87,6 +87,10 @@ func testAcmeArchive(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	return buffer.Bytes()
+}
+
+func testAcmeArchive(t *testing.T) []byte {
+	return testAcmeArchiveWithScript(t, "#!/bin/sh\nVER=3.1.9\nexit 0\n")
 }
 
 func TestAcmeVersionReadsScriptVersion(t *testing.T) {

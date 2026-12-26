@@ -18,10 +18,12 @@ import (
 )
 
 var (
-	Root        = filepath.Join(storage.DataDir, "certs")
-	AcmeHome    = storage.DataDir + "-acme"
-	AcmeWebroot = storage.DataDir + "-acme-webroot"
-	CronPath    = "/etc/cron.d/snailtool-nginx-acme"
+	Root                = filepath.Join(storage.DataDir, "certs")
+	AcmeHome            = storage.DataDir + "-acme"
+	AcmeWebroot         = storage.DataDir + "-acme-webroot"
+	CronPath            = "/etc/cron.d/snailtool-nginx-acme"
+	AcmeUpdateCronPath  = "/etc/cron.d/snailtool-acme-update"
+	AcmeUpdateStatePath = filepath.Join(storage.DataDir, "acme-update.json")
 )
 
 type Certificate struct {

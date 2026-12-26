@@ -15,21 +15,30 @@ import (
 func TestSSLInfoFieldsShowAcmeAndRenewalStatus(t *testing.T) {
 	previousHome := ssl.AcmeHome
 	ssl.AcmeHome = t.TempDir()
-	t.Cleanup(func() { ssl.AcmeHome = previousHome })
+	previousCron, previousState := ssl.AcmeUpdateCronPath, ssl.AcmeUpdateStatePath
+	ssl.AcmeUpdateCronPath = filepath.Join(t.TempDir(), "acme-update.cron")
+	ssl.AcmeUpdateStatePath = filepath.Join(t.TempDir(), "acme-update.json")
+	t.Cleanup(func() {
+		ssl.AcmeHome = previousHome
+		ssl.AcmeUpdateCronPath, ssl.AcmeUpdateStatePath = previousCron, previousState
+	})
 	t.Setenv("PATH", t.TempDir())
 
 	fields := sslInfoFields(nil, false, false, false)
-	if len(fields) != 5 || fields[0].Label != "证书数量" || fields[0].Value != "0 张" {
+	if len(fields) != 6 || fields[0].Label != "证书数量" || fields[0].Value != "0 张" {
 		t.Fatalf("unexpected fields: %+v", fields)
 	}
 	if fields[1].Label != "acme.sh" || fields[1].Value != "未安装" || fields[1].Detail != "按 m 进入更多配置安装" {
 		t.Fatalf("unexpected acme field: %+v", fields[1])
 	}
-	if fields[2].Label != "自动续签" || fields[2].Value != "未启用" {
-		t.Fatalf("unexpected renewal field: %+v", fields[2])
+	if fields[2].Label != "自动更新" || fields[2].Value != "未开启" {
+		t.Fatalf("unexpected auto update field: %+v", fields[2])
 	}
-	if fields[3].Label != "cron" || fields[3].Value != "未安装" || fields[3].Detail != "按 m 进入更多配置安装" {
-		t.Fatalf("unexpected cron field: %+v", fields[3])
+	if fields[3].Label != "自动续签" || fields[3].Value != "未启用" {
+		t.Fatalf("unexpected renewal field: %+v", fields[3])
+	}
+	if fields[4].Label != "cron" || fields[4].Value != "未安装" || fields[4].Detail != "按 m 进入更多配置安装" {
+		t.Fatalf("unexpected cron field: %+v", fields[4])
 	}
 
 	path := filepath.Join(ssl.AcmeHome, "acme.sh")
@@ -40,11 +49,45 @@ func TestSSLInfoFieldsShowAcmeAndRenewalStatus(t *testing.T) {
 	if fields[1].Value != "已安装" || fields[1].Detail == "" {
 		t.Fatalf("unexpected installed acme field: %+v", fields[1])
 	}
-	if fields[2].Value != "已启用" {
-		t.Fatalf("unexpected enabled renewal field: %+v", fields[2])
+	if fields[3].Value != "已启用" {
+		t.Fatalf("unexpected enabled renewal field: %+v", fields[3])
 	}
-	if fields[3].Value != "已安装" {
-		t.Fatalf("unexpected installed cron field: %+v", fields[3])
+	if fields[4].Value != "已安装" {
+		t.Fatalf("unexpected installed cron field: %+v", fields[4])
+	}
+}
+
+func TestAutoUpdateFieldShowsLastResult(t *testing.T) {
+	previousHome, previousCron, previousState := ssl.AcmeHome, ssl.AcmeUpdateCronPath, ssl.AcmeUpdateStatePath
+	ssl.AcmeHome = t.TempDir()
+	ssl.AcmeUpdateCronPath = filepath.Join(t.TempDir(), "acme-update.cron")
+	ssl.AcmeUpdateStatePath = filepath.Join(t.TempDir(), "acme-update.json")
+	t.Cleanup(func() {
+		ssl.AcmeHome, ssl.AcmeUpdateCronPath, ssl.AcmeUpdateStatePath = previousHome, previousCron, previousState
+	})
+	if err := ssl.EnableAutoUpdate(); err == nil {
+		t.Fatal("auto update enabled without acme.sh")
+	}
+	if err := ssl.WriteAutoUpdateState(ssl.AutoUpdateState{Time: "2026-12-27T04:17:00Z", Method: "git 仓库", Success: true, Version: "v3.2.0"}); err != nil {
+		t.Fatal(err)
+	}
+	field := sslAutoUpdateField()
+	if field.Value != "未开启" || !strings.Contains(field.Detail, "成功 · v3.2.0") || !strings.Contains(field.Detail, "git 仓库") {
+		t.Fatalf("success field = %+v", field)
+	}
+	if err := ssl.WriteAutoUpdateState(ssl.AutoUpdateState{Time: "2026-12-27T04:17:00Z", Method: "源码归档", Success: false, Error: "network down"}); err != nil {
+		t.Fatal(err)
+	}
+	field = sslAutoUpdateField()
+	if !strings.Contains(field.Detail, "失败：network down") {
+		t.Fatalf("failure field = %+v", field)
+	}
+	if err := ssl.DisableAutoUpdate(); err != nil {
+		t.Fatal(err)
+	}
+	field = sslAutoUpdateField()
+	if field.Value != "已关闭" {
+		t.Fatalf("disabled field = %+v", field)
 	}
 }
 
@@ -175,7 +218,8 @@ func TestSSLMoreChoiceSupportsConfigShortcuts(t *testing.T) {
 		{"1\n", false, "1"},
 		{"2\n", false, "2"},
 		{"3\n", false, "3"},
-		{"4\n", false, "4"},
+		{"4\n", true, "4"},
+		{"5\n", false, "5"},
 		{"x\n2\n", false, "2"},
 	} {
 		got, err := sslMoreChoice(scriptedUI(t, tc.answers), tc.cronInstalled)
@@ -187,7 +231,7 @@ func TestSSLMoreChoiceSupportsConfigShortcuts(t *testing.T) {
 		answers       string
 		cronInstalled bool
 	}{
-		{"4\nq\n", true},
+		{"5\nq\n", true},
 		{"q\n", false},
 	} {
 		if _, err := sslMoreChoice(scriptedUI(t, tc.answers), tc.cronInstalled); !errors.Is(err, ui.ErrReturnToMenu) {

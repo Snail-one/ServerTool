@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"snail_tool/internal/nginx/common"
 	nginxcontainer "snail_tool/internal/nginx/container"
@@ -123,12 +124,14 @@ func sslMoreSettings(v *ui.UI) error {
 		}
 		cronInstalled := cronAvailable()
 		defaultEmail, _ := ssl.DefaultEmail()
+		autoEnabled, autoExists, autoErr := ssl.AutoUpdateStatus()
 		draw := func() {
 			ui.StartPage("Nginx", "SSL 证书管理", "更多配置")
 			ui.PrintInfoCard("更多配置",
 				sslAcmeField(),
 				sslEmailField(defaultEmail),
 				sslRenewalField(enabled, cronExists),
+				sslAutoUpdateField(),
 				sslCronField(cronInstalled),
 			)
 			fmt.Println()
@@ -147,8 +150,21 @@ func sslMoreSettings(v *ui.UI) error {
 			} else {
 				ui.MenuOptionHint("3", "启用全部自动续签", "开启每日自动续签任务，自动续签所有 acme.sh 证书")
 			}
+			autoLabel := "开启自动更新 acme.sh"
+			autoHint := "每周日 04:17 执行 snail update-acme，不修改自动续签设置"
+			switch {
+			case autoErr != nil:
+				autoLabel = "自动更新状态检测失败"
+				autoHint = autoErr.Error()
+			case autoEnabled:
+				autoLabel = "关闭自动更新 acme.sh"
+				autoHint = "停用每周自动更新 acme.sh 任务"
+			case autoExists:
+				autoHint = "已手动关闭 · 重新开启每周自动更新 acme.sh"
+			}
+			ui.MenuOptionHint("4", autoLabel, autoHint)
 			if !cronInstalled {
-				ui.MenuOptionHint("4", "安装 cron 自动续签依赖", "安装 cron / crond 作为自动续签依赖")
+				ui.MenuOptionHint("5", "安装 cron 自动续签依赖", "安装 cron / crond 作为自动续签及自动更新依赖")
 			}
 			ui.MenuExit("0/q", "返回")
 		}
@@ -167,6 +183,8 @@ func sslMoreSettings(v *ui.UI) error {
 		case "3":
 			ui.RunAction(v, "切换自动续签失败", func() error { return toggleRenewal(v) })
 		case "4":
+			ui.RunAction(v, "切换自动更新失败", func() error { return toggleAcmeAutoUpdate(v) })
+		case "5":
 			ui.RunAction(v, "安装 cron 失败", func() error { return ensureCronForRenewal(v) })
 		}
 	}
@@ -229,9 +247,9 @@ func sslMoreChoiceWithPage(v *ui.UI, cronInstalled bool, draw func()) (string, e
 		}
 		choice := strings.ToLower(strings.TrimSpace(raw))
 		switch choice {
-		case "1", "2", "3":
+		case "1", "2", "3", "4":
 			return choice, nil
-		case "4":
+		case "5":
 			if !cronInstalled {
 				return choice, nil
 			}
@@ -275,6 +293,48 @@ func sslAcmeField() ui.CardField {
 	return ui.CardField{Label: "acme.sh", Value: status, Detail: detail}
 }
 
+func sslAutoUpdateField() ui.CardField {
+	enabled, exists, err := ssl.AutoUpdateStatus()
+	field := ui.CardField{Label: "自动更新"}
+	if err != nil {
+		field.Value = "检测失败"
+		field.Detail = err.Error()
+		return field
+	}
+	switch {
+	case enabled:
+		field.Value = "已开启"
+		field.Detail = ssl.AcmeUpdateCronPath + " · 每周日 04:17"
+	case exists:
+		field.Value = "已关闭"
+		field.Detail = ssl.AcmeUpdateCronPath + " · 已手动关闭"
+	default:
+		field.Value = "未开启"
+	}
+	state, ok, stateErr := ssl.ReadAutoUpdateState()
+	if stateErr != nil || !ok {
+		return field
+	}
+	when := state.Time
+	if parsed, parseErr := time.Parse(time.RFC3339, state.Time); parseErr == nil {
+		when = parsed.Local().Format("2006-01-02 15:04")
+	}
+	if state.Success {
+		version := strings.TrimPrefix(state.Version, "v")
+		field.Detail = "上次 " + when + " · 成功 · v" + version
+		if state.Method != "" {
+			field.Detail += "（" + state.Method + "）"
+		}
+		return field
+	}
+	message := state.Error
+	if message == "" {
+		message = "未知错误"
+	}
+	field.Detail = "上次 " + when + " · 失败：" + message
+	return field
+}
+
 func sslCronField(cronInstalled bool) ui.CardField {
 	if !cronInstalled {
 		return ui.CardField{Label: "cron", Value: "未安装", Detail: "按 m 进入更多配置安装"}
@@ -286,6 +346,7 @@ func sslInfoFields(certs []ssl.Certificate, renewalEnabled, cronExists, cronInst
 	return []ui.CardField{
 		{Label: "证书数量", Value: fmt.Sprintf("%d 张", len(certs))},
 		sslAcmeField(),
+		sslAutoUpdateField(),
 		sslRenewalField(renewalEnabled, cronExists),
 		sslCronField(cronInstalled),
 		{Label: "证书目录", Value: ssl.Root},
@@ -323,7 +384,6 @@ func installAcme(v *ui.UI) error {
 		action = "更新"
 	}
 	method := "源码归档"
-	install := ssl.InstallAcmeFromArchive
 	gitAvailable := ssl.GitAvailable()
 	if gitAvailable {
 		groups := []common.MenuGroup{{
@@ -346,7 +406,6 @@ func installAcme(v *ui.UI) error {
 		}
 		if index == 0 {
 			method = "git 仓库"
-			install = ssl.InstallAcme
 		}
 	}
 	ui.StartPage("Nginx", "SSL 证书管理", action+" acme.sh")
@@ -365,7 +424,7 @@ func installAcme(v *ui.UI) error {
 	if err := common.Confirm(v, prompt); err != nil {
 		return err
 	}
-	if err := install(); err != nil {
+	if err := nginxsystem.InstallAcmeProgram(method); err != nil {
 		return err
 	}
 	path, err := ssl.AcmeBinary()
@@ -992,6 +1051,45 @@ func deleteCertificateDomain(v *ui.UI, cert ssl.Certificate) error {
 	}
 	ui.PrintSuccessCard("证书已删除", ui.CardField{Label: "域名", Value: cert.Domain})
 	offerHTTP01Removal(v, cert.Domain)
+	return nil
+}
+
+func toggleAcmeAutoUpdate(v *ui.UI) error {
+	enabled, _, err := ssl.AutoUpdateStatus()
+	if err != nil {
+		return err
+	}
+	ui.StartPage("Nginx", "SSL 证书管理", "自动更新 acme.sh")
+	ui.PrintInfoCard("自动更新 acme.sh",
+		ui.CardField{Label: "任务文件", Value: ssl.AcmeUpdateCronPath},
+		ui.CardField{Label: "执行时间", Value: "每周日 04:17"},
+		ui.CardField{Label: "更新方式", Value: "存在 git 仓库且系统有 git 时使用 git，否则使用源码归档"},
+		ui.CardField{Label: "说明", Value: "仅更新 acme.sh 程序，不修改自动续签设置和 AUTO_UPGRADE 配置"},
+	)
+	fmt.Println()
+	if enabled {
+		if err := common.Confirm(v, "关闭 acme.sh 自动更新任务？"); err != nil {
+			return err
+		}
+		if err := ssl.DisableAutoUpdate(); err != nil {
+			return err
+		}
+		fmt.Println("已关闭 acme.sh 自动更新")
+		return nil
+	}
+	if !cronAvailable() {
+		return fmt.Errorf("未检测到 cron，请先在更多配置中安装 cron 自动续签依赖")
+	}
+	if _, err := ssl.AcmeBinary(); err != nil {
+		return fmt.Errorf("请先安装 acme.sh")
+	}
+	if err := common.Confirm(v, "写入每周自动更新任务 "+ssl.AcmeUpdateCronPath+"？将自动更新 acme.sh 程序，不修改自动续签设置。"); err != nil {
+		return err
+	}
+	if err := ssl.EnableAutoUpdate(); err != nil {
+		return err
+	}
+	fmt.Println("已开启 acme.sh 自动更新，每周日 04:17 执行")
 	return nil
 }
 

@@ -130,6 +130,34 @@ func GitAvailable() bool {
 	return err == nil
 }
 
+func syncAcmeGit(ctx context.Context, git, dir string) error {
+	if err := runAcmeGit(ctx, git, dir, "init", "-q"); err != nil {
+		return err
+	}
+	_ = runAcmeGit(ctx, git, dir, "remote", "remove", "origin")
+	if err := runAcmeGit(ctx, git, dir, "remote", "add", "origin", acmeRepoURL); err != nil {
+		return err
+	}
+	log.Info("正在通过 git 获取 acme.sh 官方仓库 " + acmeRepoBranch + " 分支")
+	log.Info("执行：git -C " + dir + " fetch --depth 1 origin " + acmeRepoBranch)
+	if err := runAcmeGit(ctx, git, dir, "fetch", "--depth", "1", "origin", acmeRepoBranch); err != nil {
+		return err
+	}
+	log.Info("执行：git -C " + dir + " checkout -q -f -B " + acmeRepoBranch + " FETCH_HEAD")
+	if err := runAcmeGit(ctx, git, dir, "checkout", "-q", "-f", "-B", acmeRepoBranch, "FETCH_HEAD"); err != nil {
+		return err
+	}
+	script := filepath.Join(dir, "acme.sh")
+	info, err := os.Lstat(script)
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("acme.sh 仓库中未找到 acme.sh 脚本")
+	}
+	if err := os.Chmod(script, 0755); err != nil {
+		return fmt.Errorf("设置 acme.sh 文件权限失败：%w", err)
+	}
+	return nil
+}
+
 // InstallAcme clones or updates the official acme.sh repository into AcmeHome
 // with git. Existing account files and certificates in AcmeHome are preserved.
 func InstallAcme() error {
@@ -147,35 +175,11 @@ func InstallAcme() error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), acmeGitTimeout)
 	defer cancel()
-	if err := runAcmeGit(ctx, git, "init", "-q"); err != nil {
-		return err
-	}
-	_ = runAcmeGit(ctx, git, "remote", "remove", "origin")
-	if err := runAcmeGit(ctx, git, "remote", "add", "origin", acmeRepoURL); err != nil {
-		return err
-	}
-	log.Info("正在通过 git 获取 acme.sh 官方仓库 " + acmeRepoBranch + " 分支")
-	log.Info("执行：git -C " + AcmeHome + " fetch --depth 1 origin " + acmeRepoBranch)
-	if err := runAcmeGit(ctx, git, "fetch", "--depth", "1", "origin", acmeRepoBranch); err != nil {
-		return err
-	}
-	log.Info("执行：git -C " + AcmeHome + " checkout -q -f -B " + acmeRepoBranch + " FETCH_HEAD")
-	if err := runAcmeGit(ctx, git, "checkout", "-q", "-f", "-B", acmeRepoBranch, "FETCH_HEAD"); err != nil {
-		return err
-	}
-	script := filepath.Join(AcmeHome, "acme.sh")
-	info, err := os.Lstat(script)
-	if err != nil || !info.Mode().IsRegular() {
-		return fmt.Errorf("acme.sh 仓库中未找到 acme.sh 脚本")
-	}
-	if err := os.Chmod(script, 0755); err != nil {
-		return fmt.Errorf("设置 acme.sh 文件权限失败：%w", err)
-	}
-	return nil
+	return syncAcmeGit(ctx, git, AcmeHome)
 }
 
-func runAcmeGit(ctx context.Context, git string, args ...string) error {
-	full := append([]string{"-C", AcmeHome, "-c", "core.hooksPath=/dev/null"}, args...)
+func runAcmeGit(ctx context.Context, git, dir string, args ...string) error {
+	full := append([]string{"-C", dir, "-c", "core.hooksPath=/dev/null"}, args...)
 	cmd := exec.CommandContext(ctx, git, full...)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	out, err := cmd.CombinedOutput()
@@ -191,6 +195,34 @@ func runAcmeGit(ctx context.Context, git string, args ...string) error {
 	return fmt.Errorf("git %s 失败：%w", args[0], err)
 }
 
+func downloadAcmeArchive(staging string) (string, error) {
+	log.Info("正在下载 acme.sh 源码归档：" + acmeArchiveURL)
+	req, err := http.NewRequest(http.MethodGet, acmeArchiveURL, nil)
+	if err != nil {
+		return "", err
+	}
+	resp, err := acmeHTTPClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("下载 acme.sh 失败: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("下载 acme.sh 失败: HTTP %s", resp.Status)
+	}
+	if resp.ContentLength > maxAcmeArchiveSize {
+		return "", fmt.Errorf("acme.sh 归档超过大小限制")
+	}
+	archive, err := io.ReadAll(io.LimitReader(resp.Body, maxAcmeArchiveSize+1))
+	if err != nil {
+		return "", fmt.Errorf("下载 acme.sh 失败: %w", err)
+	}
+	if len(archive) > maxAcmeArchiveSize {
+		return "", fmt.Errorf("acme.sh 归档超过大小限制")
+	}
+	log.Info(fmt.Sprintf("源码归档下载完成（%d 字节），正在解压并安装 acme.sh", len(archive)))
+	return extractAcmeArchive(archive, staging)
+}
+
 // InstallAcmeFromArchive downloads the official acme.sh source archive into
 // AcmeHome when git is unavailable. Existing account files remain intact.
 func InstallAcmeFromArchive() error {
@@ -199,39 +231,12 @@ func InstallAcmeFromArchive() error {
 		return err
 	}
 	defer release()
-
-	log.Info("正在下载 acme.sh 源码归档：" + acmeArchiveURL)
-	req, err := http.NewRequest(http.MethodGet, acmeArchiveURL, nil)
-	if err != nil {
-		return err
-	}
-	resp, err := acmeHTTPClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("下载 acme.sh 失败: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("下载 acme.sh 失败: HTTP %s", resp.Status)
-	}
-	if resp.ContentLength > maxAcmeArchiveSize {
-		return fmt.Errorf("acme.sh 归档超过大小限制")
-	}
-	archive, err := io.ReadAll(io.LimitReader(resp.Body, maxAcmeArchiveSize+1))
-	if err != nil {
-		return fmt.Errorf("下载 acme.sh 失败: %w", err)
-	}
-	if len(archive) > maxAcmeArchiveSize {
-		return fmt.Errorf("acme.sh 归档超过大小限制")
-	}
-	log.Info(fmt.Sprintf("源码归档下载完成（%d 字节），正在解压并安装 acme.sh", len(archive)))
-
 	staging, err := os.MkdirTemp("", "servertool-acme-*")
 	if err != nil {
 		return fmt.Errorf("创建 acme.sh 临时目录失败: %w", err)
 	}
 	defer os.RemoveAll(staging)
-
-	root, err := extractAcmeArchive(archive, staging)
+	root, err := downloadAcmeArchive(staging)
 	if err != nil {
 		return err
 	}
@@ -317,15 +322,16 @@ func extractAcmeArchive(archive []byte, staging string) (string, error) {
 	return root, nil
 }
 
+func acmeProgramEntries() []string {
+	entries := []string{"acme.sh", "acme.sh.completion"}
+	return append(entries, strings.Fields(acmeSubfolders)...)
+}
+
 func publishAcme(root string) error {
 	if _, err := prepareWorker(); err != nil {
 		return err
 	}
-	entries := []string{"acme.sh", "acme.sh.completion"}
-	for _, name := range strings.Fields(acmeSubfolders) {
-		entries = append(entries, name)
-	}
-	for _, name := range entries {
+	for _, name := range acmeProgramEntries() {
 		source := filepath.Join(root, name)
 		info, err := os.Lstat(source)
 		if os.IsNotExist(err) {
@@ -493,6 +499,28 @@ func RenewalStatus() (enabled bool, exists bool, err error) {
 	return strings.HasPrefix(string(data), cronMarker), true, nil
 }
 
+func serverBinaryForCron(requirement string) (string, error) {
+	bin, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	if !common.PathOK(bin) {
+		return "", fmt.Errorf("无效的 ServerTool 路径 %q", bin)
+	}
+	if os.Geteuid() == 0 {
+		for p := bin; p != "/"; p = filepath.Dir(p) {
+			info, e := os.Lstat(p)
+			if e != nil {
+				return "", e
+			}
+			if info.Sys().(*syscall.Stat_t).Uid != 0 || info.Mode().Perm()&0022 != 0 || info.Mode()&os.ModeSymlink != 0 {
+				return "", fmt.Errorf("%s要求 ServerTool 安装在 root 控制的路径：%s", requirement, p)
+			}
+		}
+	}
+	return bin, nil
+}
+
 func EnableRenewal() error {
 	_, err := AcmeBinary()
 	if err != nil {
@@ -501,23 +529,9 @@ func EnableRenewal() error {
 	if _, err := prepareWorker(); err != nil {
 		return err
 	}
-	bin, err := os.Executable()
+	bin, err := serverBinaryForCron("自动续签")
 	if err != nil {
 		return err
-	}
-	if !common.PathOK(bin) {
-		return fmt.Errorf("无效的 ServerTool 路径 %q", bin)
-	}
-	if os.Geteuid() == 0 {
-		for p := bin; p != "/"; p = filepath.Dir(p) {
-			info, e := os.Lstat(p)
-			if e != nil {
-				return e
-			}
-			if info.Sys().(*syscall.Stat_t).Uid != 0 || info.Mode().Perm()&0022 != 0 || info.Mode()&os.ModeSymlink != 0 {
-				return fmt.Errorf("自动续签要求 ServerTool 安装在 root 控制的路径：%s", p)
-			}
-		}
 	}
 	job := cronMarker + "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n" +
 		fmt.Sprintf("23 3 * * * root %s renew-certificates\n", bin)
