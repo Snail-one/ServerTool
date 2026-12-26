@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"snail_tool/internal/log"
 	"snail_tool/internal/nginx/common"
 	"snail_tool/internal/storage"
 	"snail_tool/internal/tempguard"
@@ -153,9 +154,12 @@ func InstallAcme() error {
 	if err := runAcmeGit(ctx, git, "remote", "add", "origin", acmeRepoURL); err != nil {
 		return err
 	}
+	log.Info("正在通过 git 获取 acme.sh 官方仓库 " + acmeRepoBranch + " 分支")
+	log.Info("执行：git -C " + AcmeHome + " fetch --depth 1 origin " + acmeRepoBranch)
 	if err := runAcmeGit(ctx, git, "fetch", "--depth", "1", "origin", acmeRepoBranch); err != nil {
 		return err
 	}
+	log.Info("执行：git -C " + AcmeHome + " checkout -q -f -B " + acmeRepoBranch + " FETCH_HEAD")
 	if err := runAcmeGit(ctx, git, "checkout", "-q", "-f", "-B", acmeRepoBranch, "FETCH_HEAD"); err != nil {
 		return err
 	}
@@ -196,6 +200,7 @@ func InstallAcmeFromArchive() error {
 	}
 	defer release()
 
+	log.Info("正在下载 acme.sh 源码归档：" + acmeArchiveURL)
 	req, err := http.NewRequest(http.MethodGet, acmeArchiveURL, nil)
 	if err != nil {
 		return err
@@ -218,6 +223,7 @@ func InstallAcmeFromArchive() error {
 	if len(archive) > maxAcmeArchiveSize {
 		return fmt.Errorf("acme.sh 归档超过大小限制")
 	}
+	log.Info(fmt.Sprintf("源码归档下载完成（%d 字节），正在解压并安装 acme.sh", len(archive)))
 
 	staging, err := os.MkdirTemp("", "servertool-acme-*")
 	if err != nil {

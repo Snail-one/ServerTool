@@ -11,6 +11,57 @@ import (
 	"snail_tool/internal/ui"
 )
 
+func TestMappingMenuListsEntriesAndAddShortcut(t *testing.T) {
+	target := fallbackFixture(t, "docker")
+	target.name = "front"
+	target.image = "nginx:latest"
+	file := filepath.Join(containerDataRoot, "docker-compose.yml")
+	initial := containerComposeFile(target.name, target.image, 8080, 8443, false)
+	if err := os.WriteFile(file, []byte(initial), 0644); err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+case "$*" in
+ *"ps -q nginx") echo test;;
+ *"NetworkMode"*) echo 'bridge {"80/tcp":[{"HostPort":"8080"}],"443/tcp":[{"HostPort":"8443"}]}';;
+ *"conf.d"*) echo "$MOUNT";;
+ *".Id"*) echo test;;
+esac
+exit 0
+`
+	if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), "docker"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	c := console{v: scripted(t, "a\n0\nq\n")}
+	var runErr error
+	output := captureContainerTestOutput(t, func() {
+		runErr = c.manageMappings(target, nil)
+	})
+	if !errors.Is(runErr, ui.ErrReturnToMenu) {
+		t.Fatalf("manageMappings() error = %v", runErr)
+	}
+	for _, want := range []string{
+		"映射列表",
+		"1   8080 → 80",
+		"2   8443 → 443",
+		"快捷操作",
+		"a   添加 TCP 映射",
+		"0/q 返回",
+	} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("mapping list missing %q in:\n%s", want, output)
+		}
+	}
+	for _, unwanted := range []string{"1   添加 TCP 映射", "修改或删除 8080"} {
+		if strings.Contains(output, unwanted) {
+			t.Fatalf("mapping list should not contain %q in:\n%s", unwanted, output)
+		}
+	}
+	if got := storage.ReadFileString(file); got != initial {
+		t.Fatalf("cancelled add changed compose:\n%s", got)
+	}
+}
+
 func TestManagedMappings(t *testing.T) {
 	base := containerComposeFile("front", "nginx:alpine", 8080, 8443, false)
 	image, ports, err := managedMappings(base, "front")
@@ -193,7 +244,7 @@ exit 0
 				t.Fatal(err)
 			}
 			t.Setenv("FAIL", fail)
-			c := console{v: scripted(t, "3\ny\ny\n")}
+			c := console{v: scripted(t, "2\nd\ny\n")}
 			var current nginxContainer
 			err := c.manageMappings(target, func(v nginxContainer) { current = v })
 			if (err != nil) != (fail != "") || current.id != "replacement" {

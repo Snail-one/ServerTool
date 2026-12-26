@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +14,29 @@ import (
 	"testing"
 	"time"
 )
+
+func captureAcmeOutput(t *testing.T, run func() error) (string, error) {
+	t.Helper()
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := os.Stdout
+	os.Stdout = writer
+	runErr := run()
+	os.Stdout = previous
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return string(data), runErr
+}
 
 func testAcmeArchive(t *testing.T) []byte {
 	t.Helper()
@@ -97,8 +121,14 @@ func TestInstallAcmeFromArchiveDownloadsOfficialArchiveAndPreservesConfig(t *tes
 	if err := os.WriteFile(filepath.Join(StateDir(), "account.conf"), []byte("ACCOUNT_EMAIL='keep'\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := InstallAcmeFromArchive(); err != nil {
+	output, err := captureAcmeOutput(t, InstallAcmeFromArchive)
+	if err != nil {
 		t.Fatal(err)
+	}
+	for _, want := range []string{"正在下载 acme.sh 源码归档", "源码归档下载完成"} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("archive install progress missing %q:\n%s", want, output)
+		}
 	}
 	if got, err := AcmeBinary(); err != nil || got != filepath.Join(AcmeHome, "acme.sh") {
 		t.Fatalf("AcmeBinary() = %q, %v", got, err)
@@ -186,8 +216,14 @@ func TestInstallAcmeUsesGitAndPreservesConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := InstallAcme(); err != nil {
+	output, err := captureAcmeOutput(t, InstallAcme)
+	if err != nil {
 		t.Fatal(err)
+	}
+	for _, want := range []string{"正在通过 git 获取 acme.sh 官方仓库 master 分支", "fetch --depth 1 origin master", "checkout -q -f -B master FETCH_HEAD"} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("git install progress missing %q:\n%s", want, output)
+		}
 	}
 	if got, err := AcmeBinary(); err != nil || got != filepath.Join(AcmeHome, "acme.sh") {
 		t.Fatalf("AcmeBinary() = %q, %v", got, err)

@@ -283,9 +283,34 @@ func sslInfoFields(certs []ssl.Certificate, renewalEnabled, cronExists, cronInst
 	}
 }
 
+func currentAcmeStatus() (version, path string) {
+	version, path = "未安装", "未安装"
+	binary, err := ssl.AcmeBinary()
+	if err != nil {
+		return version, path
+	}
+	path = binary
+	version = "未知"
+	if value, err := ssl.AcmeVersion(); err == nil {
+		value = strings.TrimPrefix(strings.TrimSpace(value), "v")
+		if value != "" {
+			version = "v" + value
+		}
+	}
+	return version, path
+}
+
+func acmeSourceSummary(method string) string {
+	if method == "git 仓库" {
+		return "官方仓库 master 分支"
+	}
+	return "GitHub master.tar.gz 源码归档"
+}
+
 func installAcme(v *ui.UI) error {
+	currentVersion, currentPath := currentAcmeStatus()
 	action := "安装"
-	if _, err := ssl.AcmeBinary(); err == nil {
+	if currentPath != "未安装" {
 		action = "更新"
 	}
 	method := "源码归档"
@@ -293,12 +318,19 @@ func installAcme(v *ui.UI) error {
 	gitAvailable := ssl.GitAvailable()
 	if gitAvailable {
 		groups := []common.MenuGroup{{
-			Title: "安装方式",
+			Title: action + "方式",
 			Items: []string{"git 仓库", "源码归档"},
 			Hints: []string{"通过 git 克隆或更新 acme.sh 官方仓库 master 分支", "下载 GitHub master.tar.gz 源码归档并解压"},
 		}}
 		index, err := common.PickGroupsPage(v, groups, func() {
 			ui.StartPage("Nginx", "SSL 证书管理", action+" acme.sh", "选择方式")
+			ui.PrintInfoCard("acme.sh 当前状态",
+				ui.CardField{Label: "当前版本", Value: currentVersion},
+				ui.CardField{Label: "当前程序", Value: currentPath},
+				ui.CardField{Label: "目标目录", Value: ssl.AcmeHome},
+				ui.CardField{Label: "说明", Value: "获取官方 master 最新文件，保留账户、DNS 凭据和证书配置"},
+			)
+			fmt.Println()
 		})
 		if err != nil {
 			return err
@@ -308,18 +340,16 @@ func installAcme(v *ui.UI) error {
 			install = ssl.InstallAcme
 		}
 	}
-	current := "未安装"
-	if path, err := ssl.AcmeBinary(); err == nil {
-		current = path
-	}
 	ui.StartPage("Nginx", "SSL 证书管理", action+" acme.sh")
 	ui.PrintInfoCard("acme.sh "+action,
 		ui.CardField{Label: "方式", Value: method},
-		ui.CardField{Label: "当前程序", Value: current},
+		ui.CardField{Label: action + "来源", Value: acmeSourceSummary(method)},
+		ui.CardField{Label: "当前版本", Value: currentVersion},
+		ui.CardField{Label: "当前程序", Value: currentPath},
 		ui.CardField{Label: "目标目录", Value: ssl.AcmeHome},
 	)
 	fmt.Println()
-	prompt := fmt.Sprintf("使用%s从官方渠道%s到 %s 并配置独立账户 snail-acme？", method, action, ssl.AcmeHome)
+	prompt := fmt.Sprintf("使用 %s 从官方渠道%s到 %s 并配置独立账户 snail-acme？", method, action, ssl.AcmeHome)
 	if !gitAvailable {
 		prompt = fmt.Sprintf("未找到 git，使用%s%s到 %s 并配置独立账户 snail-acme？", method, action, ssl.AcmeHome)
 	}

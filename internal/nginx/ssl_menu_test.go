@@ -47,6 +47,26 @@ func TestSSLInfoFieldsShowAcmeAndRenewalStatus(t *testing.T) {
 	}
 }
 
+func TestCurrentAcmeStatus(t *testing.T) {
+	previousHome := ssl.AcmeHome
+	ssl.AcmeHome = t.TempDir()
+	t.Cleanup(func() { ssl.AcmeHome = previousHome })
+	t.Setenv("PATH", t.TempDir())
+
+	version, path := currentAcmeStatus()
+	if version != "未安装" || path != "未安装" {
+		t.Fatalf("missing acme status = %q, %q", version, path)
+	}
+	script := filepath.Join(ssl.AcmeHome, "acme.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nVER=3.1.9\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	version, path = currentAcmeStatus()
+	if version != "v3.1.9" || path != script {
+		t.Fatalf("installed acme status = %q, %q", version, path)
+	}
+}
+
 func scriptedUI(t *testing.T, answers string) *ui.UI {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "answers")

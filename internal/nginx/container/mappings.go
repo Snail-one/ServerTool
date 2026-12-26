@@ -1,6 +1,7 @@
 package container
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -212,7 +213,6 @@ func (c console) manageMappings(t nginxContainer, onSelect func(nginxContainer))
 	if err != nil {
 		return err
 	}
-	args := []string{"-f", file.path}
 	id, err := output(compose.Name, append(slices.Clone(compose.Args), "-f", file.path, "ps", "-q", "nginx")...)
 	if err != nil {
 		return err
@@ -220,59 +220,183 @@ func (c console) manageMappings(t nginxContainer, onSelect func(nginxContainer))
 	if t.id == "" || id == "" || strings.ContainsAny(id, " \t\n") || !(strings.HasPrefix(id, t.id) || (len(id) >= 12 && strings.HasPrefix(t.id, id))) {
 		return fmt.Errorf("Compose 服务与所选容器不匹配")
 	}
-	items := []string{"添加 TCP 映射"}
-	for _, b := range ports {
-		items = append(items, fmt.Sprintf("修改或删除 %d → %d", b.host, b.inner))
-	}
-	draw := func() {
-		c.page("服务管理", "端口映射管理")
-		printNetworkOverview(n)
-		fmt.Println()
-	}
-	index, err := c.pickPage(items, draw)
-	if err != nil {
-		return err
-	}
-	next := slices.Clone(ports)
-	var b binding
-	if index > 0 {
-		b = ports[index-1]
-	}
-	f := common.Form{V: c.v}
-	if index > 0 && f.Yes("删除此映射", false) {
-		next = slices.Delete(next, index-1, index)
-	} else {
-		old := b.host
-		if index == 0 {
-			b.inner = 80
-		}
-		b.inner = f.ListenPort("容器 TCP 端口", b.inner)
-		if index == 0 {
-			b.host = b.inner
-		}
-		b.host = f.ListenPort("宿主机 TCP 端口（所有网络接口）", b.host)
-		if f.Err != nil {
-			return f.Err
-		}
-		if old != b.host {
-			for _, v := range ports {
-				if v.host == b.host {
-					return fmt.Errorf("宿主机端口已映射")
+	invalid := false
+	for !c.v.InputEnded() {
+		draw := func() {
+			c.page("服务管理", "端口映射管理")
+			printNetworkOverview(n)
+			fmt.Println()
+			ui.MenuSection("映射列表")
+			if len(ports) == 0 {
+				fmt.Println("  暂无 TCP 映射")
+			} else {
+				for index, b := range ports {
+					ui.MenuOptionHint(strconv.Itoa(index+1), fmt.Sprintf("%d → %d", b.host, b.inner), "修改或删除")
 				}
 			}
-			if err = checkHostPort(b.host); err != nil {
+			fmt.Println()
+			ui.MenuSection("快捷操作")
+			ui.MenuShortcutHint("a", "添加 TCP 映射", "添加一条宿主机到容器的 TCP 映射")
+			ui.MenuExit("0/q", "返回")
+		}
+		draw()
+		if invalid {
+			ui.InvalidChoice()
+			invalid = false
+		}
+		prompt := "请选择映射序号或操作："
+		if len(ports) == 0 {
+			prompt = "请选择操作："
+		}
+		raw, err := c.v.AskRequired(prompt)
+		if err != nil {
+			return err
+		}
+		if ui.IsReturnChoice(raw) {
+			return ui.ErrReturnToMenu
+		}
+		choice := strings.ToLower(strings.TrimSpace(raw))
+		if choice == "a" {
+			next, err := c.promptMappingPorts(ports, -1)
+			if err != nil {
+				if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
+					continue
+				}
 				return err
 			}
+			nextPorts := append(slices.Clone(ports), next)
+			if err := c.applyMappingChange(t, file, image, ports, nextPorts, onSelect); err != nil {
+				if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
+					continue
+				}
+				return err
+			}
+			return nil
 		}
-		if index == 0 {
-			next = append(next, b)
-		} else {
-			next[index-1] = b
+		index, convErr := strconv.Atoi(choice)
+		if convErr != nil || index < 1 || index > len(ports) {
+			invalid = true
+			continue
+		}
+		action, err := c.chooseMappingAction(index-1, ports[index-1])
+		if err != nil {
+			return err
+		}
+		switch action {
+		case "back":
+			continue
+		case "edit":
+			updated, err := c.promptMappingPorts(ports, index-1)
+			if err != nil {
+				if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
+					continue
+				}
+				return err
+			}
+			if updated == ports[index-1] {
+				fmt.Println("映射未修改")
+				c.v.Pause()
+				continue
+			}
+			next := slices.Clone(ports)
+			next[index-1] = updated
+			if err := c.applyMappingChange(t, file, image, ports, next, onSelect); err != nil {
+				if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
+					continue
+				}
+				return err
+			}
+			return nil
+		case "delete":
+			next := slices.Delete(slices.Clone(ports), index-1, index)
+			if err := c.applyMappingChange(t, file, image, ports, next, onSelect); err != nil {
+				if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
+					continue
+				}
+				return err
+			}
+			return nil
 		}
 	}
+	return ui.ErrReturnToMenu
+}
+
+func (c console) chooseMappingAction(index int, b binding) (string, error) {
+	invalid := false
+	for {
+		c.page("服务管理", "端口映射管理", fmt.Sprintf("映射 %d", index+1))
+		ui.PrintInfoCard("TCP 端口映射",
+			ui.CardField{Label: "宿主机端口", Value: strconv.Itoa(b.host)},
+			ui.CardField{Label: "容器端口", Value: strconv.Itoa(b.inner)},
+			ui.CardField{Label: "映射内容", Value: fmt.Sprintf("%d → %d", b.host, b.inner)},
+			ui.CardField{Label: "协议", Value: "TCP"},
+			ui.CardField{Label: "监听地址", Value: "所有网络接口"},
+		)
+		fmt.Println()
+		ui.MenuSection("映射操作")
+		ui.MenuShortcutHint("e", "修改映射", "修改宿主机端口和容器端口")
+		ui.MenuShortcutHint("d", "删除映射", "删除此 TCP 端口映射")
+		ui.MenuExit("0/q", "返回映射列表")
+		if invalid {
+			ui.InvalidChoice()
+			invalid = false
+		}
+		raw, err := c.v.AskRequired("请选择操作：")
+		if err != nil {
+			return "", err
+		}
+		if ui.IsReturnChoice(raw) {
+			return "back", nil
+		}
+		switch strings.ToLower(strings.TrimSpace(raw)) {
+		case "e":
+			return "edit", nil
+		case "d":
+			return "delete", nil
+		default:
+			invalid = true
+		}
+	}
+}
+
+func (c console) promptMappingPorts(ports []binding, index int) (binding, error) {
+	var next binding
+	var old binding
+	if index >= 0 {
+		old = ports[index]
+		next = old
+	} else {
+		next.inner = 80
+	}
+	f := common.Form{V: c.v}
+	next.inner = f.ListenPort("容器 TCP 端口", next.inner)
 	if f.Err != nil {
-		return f.Err
+		return binding{}, f.Err
 	}
+	if index < 0 {
+		next.host = next.inner
+	}
+	next.host = f.ListenPort("宿主机 TCP 端口（所有网络接口）", next.host)
+	if f.Err != nil {
+		return binding{}, f.Err
+	}
+	if index < 0 || next.host != old.host {
+		for i, existing := range ports {
+			if i == index {
+				continue
+			}
+			if existing.host == next.host {
+				return binding{}, fmt.Errorf("宿主机端口已映射")
+			}
+		}
+		if err := checkHostPort(next.host); err != nil {
+			return binding{}, err
+		}
+	}
+	return next, nil
+}
+
+func (c console) applyMappingChange(t nginxContainer, file configChange, image string, ports, next []binding, onSelect func(nginxContainer)) error {
 	if slices.Equal(ports, next) {
 		return nil
 	}
@@ -286,15 +410,20 @@ func (c console) manageMappings(t nginxContainer, onSelect func(nginxContainer))
 		fmt.Println(ch.path)
 		printContainerDiff(ch)
 	}
-	if err = c.confirm("保存上述配置并重建 " + t.name + "？映射将对所有接口发布，服务会短暂中断"); err != nil {
+	if err := c.confirm("保存上述配置并重建 " + t.name + "？映射将对所有接口发布，服务会短暂中断"); err != nil {
 		return err
 	}
 	store := storage.BackupStore{Root: filepath.Dir(containerDataRoot), Module: "nginx"}
 	for _, ch := range changes {
-		if _, err = store.Snapshot(ch.path); err != nil {
+		if _, err := store.Snapshot(ch.path); err != nil {
 			return err
 		}
 	}
+	compose, err := composeupdate.Runtime(t.engine).DetectComposeCommand()
+	if err != nil {
+		return err
+	}
+	args := []string{"-f", file.path}
 	stop := c.v.WatchInterrupt()
 	defer stop()
 	return t.commitConfigs(changes, func(restore bool) error {
@@ -306,11 +435,12 @@ func (c console) manageMappings(t nginxContainer, onSelect func(nginxContainer))
 			return err
 		}
 		fresh := t
-		fresh.id, err = output(t.engine, "inspect", "--format", "{{.Id}}", t.name)
+		id, err := output(t.engine, "inspect", "--format", "{{.Id}}", t.name)
 		if err != nil {
 			return err
 		}
-		if err = fresh.checkMount(); err != nil {
+		fresh.id = id
+		if err := fresh.checkMount(); err != nil {
 			return err
 		}
 		live, err := fresh.network()
@@ -320,10 +450,12 @@ func (c console) manageMappings(t nginxContainer, onSelect func(nginxContainer))
 		if !live.matches(expected) {
 			return fmt.Errorf("重建后的映射与预期不一致")
 		}
-		if _, err = output(t.engine, "exec", fresh.id, "nginx", "-t"); err != nil {
+		if _, err := output(t.engine, "exec", fresh.id, "nginx", "-t"); err != nil {
 			return err
 		}
-		onSelect(fresh)
+		if onSelect != nil {
+			onSelect(fresh)
+		}
 		fmt.Println("容器映射已更新")
 		printNetworkOverview(live)
 		return nil
