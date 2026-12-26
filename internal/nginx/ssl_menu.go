@@ -117,27 +117,27 @@ func sslMoreSettings(v *ui.UI) error {
 		draw := func() {
 			ui.StartPage("Nginx", "SSL 证书管理", "更多配置")
 			ui.PrintInfoCard("更多配置",
-				sslRenewalField(enabled, cronExists),
-				sslEmailField(defaultEmail),
 				sslAcmeField(),
+				sslEmailField(defaultEmail),
+				sslRenewalField(enabled, cronExists),
 				sslCronField(cronInstalled),
 			)
 			fmt.Println()
-			if enabled {
-				ui.MenuOptionHint("1", "关闭全部自动续签", "关闭每日自动续签任务，所有 acme.sh 证书不再自动续签")
-			} else {
-				ui.MenuOptionHint("1", "启用全部自动续签", "开启每日自动续签任务，自动续签所有 acme.sh 证书")
+			acmeLabel := "安装 acme.sh"
+			if _, err := ssl.AcmeBinary(); err == nil {
+				acmeLabel = "更新 acme.sh"
 			}
+			ui.MenuOptionHint("1", acmeLabel, "选择 git 仓库或源码归档；未安装 git 时使用源码归档")
 			displayEmail := defaultEmail
 			if displayEmail == "" {
 				displayEmail = "未设置"
 			}
 			ui.MenuOptionHint("2", "默认账户邮箱", displayEmail+" · 申请证书时自动预填")
-			acmeLabel := "安装 acme.sh"
-			if _, err := ssl.AcmeBinary(); err == nil {
-				acmeLabel = "更新 acme.sh"
+			if enabled {
+				ui.MenuOptionHint("3", "关闭全部自动续签", "关闭每日自动续签任务，所有 acme.sh 证书不再自动续签")
+			} else {
+				ui.MenuOptionHint("3", "启用全部自动续签", "开启每日自动续签任务，自动续签所有 acme.sh 证书")
 			}
-			ui.MenuOptionHint("3", acmeLabel, "选择 git 仓库或源码归档；未安装 git 时使用源码归档")
 			if !cronInstalled {
 				ui.MenuOptionHint("4", "安装 cron 自动续签依赖", "安装 cron / crond 作为自动续签依赖")
 			}
@@ -152,11 +152,11 @@ func sslMoreSettings(v *ui.UI) error {
 		}
 		switch choice {
 		case "1":
-			ui.RunAction(v, "切换自动续签失败", func() error { return toggleRenewal(v) })
+			ui.RunAction(v, "安装 acme.sh 失败", func() error { return installAcme(v) })
 		case "2":
 			ui.RunAction(v, "设置默认邮箱失败", func() error { return setDefaultEmail(v) })
 		case "3":
-			ui.RunAction(v, "安装 acme.sh 失败", func() error { return installAcme(v) })
+			ui.RunAction(v, "切换自动续签失败", func() error { return toggleRenewal(v) })
 		case "4":
 			ui.RunAction(v, "安装 cron 失败", func() error { return ensureCronForRenewal(v) })
 		}
