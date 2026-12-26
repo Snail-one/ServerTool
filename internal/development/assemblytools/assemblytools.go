@@ -155,7 +155,7 @@ func (inventory *Inventory) CrossBadge() string {
 	case len(crossTools):
 		return ui.InstallationBadge(true)
 	default:
-		return ui.SoftwareBadge(fmt.Sprintf("已安装 %d/%d", installed, len(crossTools)), true)
+		return ui.SoftwareBadge("部分安装", false)
 	}
 }
 

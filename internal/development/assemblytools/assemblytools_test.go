@@ -116,14 +116,19 @@ func TestCrossToolchainMenuInstallsTarget(t *testing.T) {
 	}
 }
 
-func TestCrossBadgeUsesUnifiedInstalledLabel(t *testing.T) {
+func TestCrossBadgeUsesUnifiedStatusLabels(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
-	inventory := &Inventory{
-		manager:   packagemanager.Manager{Name: "apt-get"},
-		installed: map[string]bool{"binutils-aarch64-linux-gnu": true},
-	}
-	if got := inventory.CrossBadge(); !strings.Contains(got, "[已安装 1/3]") {
-		t.Fatalf("CrossBadge() = %q, want unified partial label", got)
+	for state, want := range map[int]string{0: "[未安装]", 1: "[部分安装]", 3: "[已安装]"} {
+		installed := map[string]bool{}
+		for index := 0; index < state; index++ {
+			for _, pkg := range packagesFor(crossTools[index].id, "apt-get") {
+				installed[pkg] = true
+			}
+		}
+		inventory := &Inventory{manager: packagemanager.Manager{Name: "apt-get"}, installed: installed}
+		if got := inventory.CrossBadge(); got != want {
+			t.Fatalf("CrossBadge() with %d/3 = %q, want %q", state, got, want)
+		}
 	}
 }
 
