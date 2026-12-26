@@ -3,13 +3,17 @@ package system
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
 	"snail_tool/internal/nginx/common"
+	"snail_tool/internal/nginx/config"
 	platform "snail_tool/internal/system"
 	"snail_tool/internal/system/packagemanager"
 	"snail_tool/internal/ui"
@@ -65,6 +69,125 @@ func (m manager) configStatus() ui.CardField {
 	return check
 }
 
+func formatSystemListeners(listens []common.Listen) ([]string, string) {
+	type listenKey struct {
+		port  int
+		proto string
+	}
+	var order []listenKey
+	seen := map[listenKey]bool{}
+	wildcard := map[listenKey]bool{}
+	specific := map[listenKey][]string{}
+	var wildcardUsed bool
+	var specificScope []string
+	for _, listen := range listens {
+		if listen.Port == 0 {
+			continue
+		}
+		proto := "tcp"
+		if listen.UDP {
+			proto = "udp"
+		}
+		key := listenKey{port: listen.Port, proto: proto}
+		if !seen[key] {
+			seen[key] = true
+			order = append(order, key)
+		}
+		addr := strings.Trim(strings.TrimSpace(listen.Addr), "[]")
+		switch addr {
+		case "", "0.0.0.0", "::", "*":
+			wildcard[key] = true
+			wildcardUsed = true
+		default:
+			if !slices.Contains(specific[key], addr) {
+				specific[key] = append(specific[key], addr)
+			}
+			if !slices.Contains(specificScope, addr) {
+				specificScope = append(specificScope, addr)
+			}
+		}
+	}
+	slices.SortFunc(order, func(a, b listenKey) int {
+		if a.port != b.port {
+			return a.port - b.port
+		}
+		return strings.Compare(a.proto, b.proto)
+	})
+	var items []string
+	for _, key := range order {
+		if wildcard[key] {
+			items = append(items, fmt.Sprintf("%d/%s", key.port, key.proto))
+		}
+		addrs := specific[key]
+		slices.Sort(addrs)
+		for _, addr := range addrs {
+			items = append(items, fmt.Sprintf("%s/%s", net.JoinHostPort(addr, strconv.Itoa(key.port)), key.proto))
+		}
+	}
+	slices.Sort(specificScope)
+	scope := ""
+	switch {
+	case wildcardUsed && len(specificScope) > 0:
+		scope = "所有接口及 " + strings.Join(specificScope, "、")
+	case wildcardUsed:
+		scope = "所有接口"
+	case len(specificScope) > 0:
+		scope = strings.Join(specificScope, "、")
+	}
+	return items, scope
+}
+
+var nginxListenLine = regexp.MustCompile(`(?m)^[ \t]*listen[ \t]+([^;\r\n]+);`)
+
+func parseNginxListeners(dump string) ([]common.Listen, error) {
+	cfg, parseErr := config.Parse(dump)
+	if parseErr == nil {
+		if listens := common.Listeners(cfg); len(listens) > 0 {
+			return listens, nil
+		}
+	}
+	matches := nginxListenLine.FindAllStringSubmatch(dump, -1)
+	var listens []common.Listen
+	for _, match := range matches {
+		snippet, err := config.Parse("server { listen " + match[1] + "; }")
+		if err != nil {
+			continue
+		}
+		listens = append(listens, common.Listeners(snippet)...)
+	}
+	if len(listens) == 0 && parseErr != nil {
+		return nil, parseErr
+	}
+	return listens, nil
+}
+
+func systemListenFields(m manager) []ui.CardField {
+	dump, err := nginxDump(m)
+	if err != nil {
+		return []ui.CardField{{Label: "监听端口", Value: "检测失败", Detail: "请在系统 Nginx 的「检查配置」中查看详情"}}
+	}
+	listens, err := parseNginxListeners(dump)
+	if err != nil {
+		return []ui.CardField{{Label: "监听端口", Value: "检测失败", Detail: "无法解析 nginx -T 输出"}}
+	}
+	items, scope := formatSystemListeners(listens)
+	if len(items) == 0 {
+		return []ui.CardField{{Label: "监听端口", Value: "未检测到"}}
+	}
+	fields := []ui.CardField{{Label: "监听端口", Value: fmt.Sprintf("%d 项", len(items))}}
+	for index, item := range items {
+		branch := "├─ "
+		if index == len(items)-1 {
+			branch = "└─ "
+		}
+		fields = append(fields, ui.CardField{Value: branch + item})
+	}
+	if scope != "" {
+		fields = append(fields, ui.CardField{Label: "监听地址", Value: scope})
+	}
+	return fields
+}
+
 func systemFields(m manager, installed bool) []ui.CardField {
 	if !installed {
 		return []ui.CardField{
@@ -96,6 +219,7 @@ func systemFields(m manager, installed bool) []ui.CardField {
 		m.configStatus(),
 		{Label: "主配置", Value: m.main},
 	}
+	fields = append(fields, systemListenFields(m)...)
 	files, err := m.list()
 	if err != nil {
 		fields = append(fields, ui.CardField{Label: "托管文件", Value: "检测失败", Detail: err.Error()})

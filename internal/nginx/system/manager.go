@@ -1,6 +1,7 @@
 package system
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -27,6 +28,23 @@ func output(cmd string, args ...string) (string, error) {
 		return out, fmt.Errorf("%s %s：%w %s", cmd, strings.Join(args, " "), err, out)
 	}
 	return out, nil
+}
+
+func nginxDump(m manager) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "nginx", "-T", "-c", m.main)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		detail := strings.TrimSpace(stderr.String())
+		if detail == "" {
+			detail = err.Error()
+		}
+		return "", fmt.Errorf("nginx -T 失败: %s", detail)
+	}
+	return stdout.String(), nil
 }
 func active() bool { _, err := output("systemctl", "is-active", "--quiet", "nginx"); return err == nil }
 

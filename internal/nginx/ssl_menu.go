@@ -137,7 +137,7 @@ func sslMoreSettings(v *ui.UI) error {
 			if _, err := ssl.AcmeBinary(); err == nil {
 				acmeLabel = "更新 acme.sh"
 			}
-			ui.MenuOptionHint("3", acmeLabel, "优先使用 git，无 git 时可回退源码归档")
+			ui.MenuOptionHint("3", acmeLabel, "选择 git 仓库或源码归档；未安装 git 时使用源码归档")
 			if !cronInstalled {
 				ui.MenuOptionHint("4", "安装 cron 自动续签依赖", "安装 cron / crond 作为自动续签依赖")
 			}
