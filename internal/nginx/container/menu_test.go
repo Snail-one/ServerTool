@@ -185,6 +185,7 @@ func TestContainerSiteRenderAndDecode(t *testing.T) {
 			t.Fatalf("proxy config missing target:\n%s", text)
 		}
 		decoded, ok := decodeContainerSite(text)
+		site.Port, site.TLS, site.PortSummary = 80, 443, "80 / 443"
 		if !ok || decoded != site {
 			t.Fatalf("decode = %+v, %t", decoded, ok)
 		}

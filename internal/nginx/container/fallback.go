@@ -214,6 +214,18 @@ func printContainerDiff(f configChange) {
 }
 
 func (container nginxContainer) applyConfigs(changes []configChange) error {
+	return container.commitConfigs(changes, func(restore bool) error {
+		if restore {
+			if _, err := output(container.engine, "exec", container.id, "nginx", "-t"); err != nil {
+				return err
+			}
+		}
+		_, err := output(container.engine, "exec", container.id, "nginx", "-s", "reload")
+		return err
+	})
+}
+
+func (container nginxContainer) commitConfigs(changes []configChange, activate func(restore bool) error) error {
 	if err := container.checkMount(); err != nil {
 		return err
 	}
@@ -243,9 +255,7 @@ func (container nginxContainer) applyConfigs(changes []configChange) error {
 			}
 		}
 		if restore == nil && reload {
-			if restore = run("-t"); restore == nil {
-				restore = run("-s", "reload")
-			}
+			restore = activate(true)
 		}
 		if restore != nil {
 			return fmt.Errorf("容器配置应用失败：%w，回滚异常：%w", cause, restore)
@@ -275,7 +285,7 @@ func (container nginxContainer) applyConfigs(changes []configChange) error {
 	if err := run("-t"); err != nil {
 		return rollback(err, false)
 	}
-	if err := run("-s", "reload"); err != nil {
+	if err := activate(false); err != nil {
 		return rollback(err, true)
 	}
 	return nil

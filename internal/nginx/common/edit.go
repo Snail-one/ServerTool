@@ -524,6 +524,19 @@ func RemoveInlinedCommon(source string, server *config.Directive, commonDir, inc
 // is true, the HTTP listens are moved into a small redirect server block and
 // the original server keeps all of its custom content for HTTPS.
 func EnableHTTPS(source string, cfg *config.Config, server *config.Directive, tlsPort int, cert, key, name string, redirect bool) (string, error) {
+	return configureHTTPS(source, cfg, server, tlsPort, cert, key, name, redirect, false)
+}
+
+// EnableRedirect splits HTTP off an existing TLS server without regenerating
+// its certificate, listen flags or HTTP/2 settings.
+func EnableRedirect(source string, site *Site, publicPort int) (string, error) {
+	if len(site.Servers) != 1 || site.TLSPort == 0 || site.Redirect {
+		return "", fmt.Errorf("请核对现有 HTTPS 监听和跳转配置")
+	}
+	return configureHTTPS(source, site.Config, site.PrimaryServer(), publicPort, site.Cert, site.Key, site.Name, true, true)
+}
+
+func configureHTTPS(source string, cfg *config.Config, server *config.Directive, tlsPort int, cert, key, name string, redirect, redirectOnly bool) (string, error) {
 	if server == nil {
 		return "", fmt.Errorf("缺少 server 块")
 	}
@@ -584,10 +597,7 @@ func EnableHTTPS(source string, cfg *config.Config, server *config.Directive, tl
 				break
 			}
 		}
-		portSuffix := ""
-		if tlsPort != 443 {
-			portSuffix = ":" + strconv.Itoa(tlsPort)
-		}
+		portSuffix := HTTPSPortSuffix(tlsPort)
 		b.WriteString("    location / {\n        return 308 https://" + host + portSuffix + "$request_uri;\n    }\n}\n")
 		for _, d := range httpListens {
 			edits = append(edits, config.RemoveDirective(out, d))
@@ -603,6 +613,9 @@ func EnableHTTPS(source string, cfg *config.Config, server *config.Directive, tl
 		server = findEquivalentServer(cfg, server)
 		if server == nil {
 			return "", fmt.Errorf("修改后无法定位 server 块")
+		}
+		if redirectOnly {
+			return config.ApplyEdits(out, []config.Edit{{Start: server.Start, End: server.Start, Text: b.String() + "\n"}})
 		}
 		return enableHTTPSAddDirectives(out, cfg, server, tlsPort, cert, key, b.String())
 	}

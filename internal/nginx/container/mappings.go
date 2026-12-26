@@ -1,0 +1,258 @@
+package container
+
+import (
+	"fmt"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	composeupdate "snail_tool/internal/container/compose/update"
+	"snail_tool/internal/nginx/common"
+	"snail_tool/internal/storage"
+)
+
+var mappingLine = regexp.MustCompile(`(?m)^      - "([0-9]+):([0-9]+)"$`)
+var imageLine = regexp.MustCompile(`(?m)^    image: ([a-zA-Z0-9._/:@-]+)$`)
+
+func renderMappings(name, image string, ports []binding) string {
+
+	var block strings.Builder
+	if len(ports) > 0 {
+		block.WriteString("    ports:\n")
+		for _, b := range ports {
+			fmt.Fprintf(&block, "      - \"%d:%d\"\n", b.host, b.inner)
+		}
+	}
+	return composeWithNetwork(name, image, block.String())
+}
+
+// Round-trip the entire managed file before allowing changes. Never rewrite
+// user-authored services, bind addresses or extra Compose options.
+func managedMappings(text, name string) (string, []binding, error) {
+	image := imageLine.FindStringSubmatch(text)
+	var ports []binding
+	seen := map[int]bool{}
+	for _, m := range mappingLine.FindAllStringSubmatch(text, -1) {
+		host, _ := strconv.Atoi(m[1])
+		inner, _ := strconv.Atoi(m[2])
+		if !common.Port(host) || !common.Port(inner) || seen[host] {
+			return "", nil, fmt.Errorf("端口映射无效或重复")
+		}
+		seen[host] = true
+		ports = append(ports, binding{host: host, inner: inner})
+	}
+	if image == nil || !containerName.MatchString(name) || renderMappings(name, image[1], ports) != text {
+		return "", nil, fmt.Errorf("仅支持本工具生成的单服务 Compose 文件，请手动维护自定义配置")
+	}
+	return image[1], ports, nil
+}
+
+func (n networkInfo) matches(ports []binding) bool {
+	if n.mode == "host" {
+		return false
+	}
+	var active []binding
+	for _, b := range n.bindings {
+		if b.ip != "" && b.ip != "0.0.0.0" && b.ip != "::" {
+			return false
+		}
+		b.ip = ""
+		if !slices.Contains(active, b) {
+			active = append(active, b)
+		}
+	}
+	if len(ports) != len(active) {
+		return false
+	}
+	for _, b := range ports {
+		if !slices.Contains(active, b) {
+			return false
+		}
+	}
+	return true
+}
+
+func (c console) mappingRedirects(before, after []binding) ([]configChange, error) {
+	old, next := networkInfo{bindings: before}, networkInfo{bindings: after}
+	list, err := containerSiteConfigs()
+	if err != nil {
+		return nil, err
+	}
+	var changes []configChange
+	for _, path := range list.paths[:list.managed] {
+		ch, err := readChange(path, "")
+		if err != nil {
+			return nil, err
+		}
+		site, err := common.InspectSource(ch.before, path, "http")
+		if err != nil {
+			return nil, err
+		}
+		if !site.Redirect || site.TLSPort == 0 {
+			continue
+		}
+		a, b := old.published(site.TLSPort), next.published(site.TLSPort)
+		if slices.Equal(a, b) {
+			continue
+		}
+		fmt.Println("更新 HTTPS 跳转：", path)
+		f := common.Form{V: c.v}
+		port := next.redirectPort(&f, site.TLSPort)
+		if f.Err != nil {
+			return nil, f.Err
+		}
+		if len(b) == 0 {
+			fmt.Println("移除 HTTPS 映射后仅按容器内端口跳转：", path)
+		}
+		ch.after, err = syncRedirect(ch.before, port)
+		if err != nil {
+			return nil, fmt.Errorf("%s：%w", path, err)
+		}
+		if ch.after != ch.before {
+			changes = append(changes, ch)
+		}
+	}
+	return changes, nil
+}
+
+func (c console) manageMappings(t nginxContainer, onSelect func(nginxContainer)) error {
+	n, err := t.network()
+	if err != nil {
+		return err
+	}
+	fmt.Println(n.describe())
+	if n.mode == "host" {
+		fmt.Println("Host 网络无需映射，请在站点设置中修改监听端口。")
+		return nil
+	}
+	if err = t.checkMount(); err != nil {
+		return err
+	}
+	file, err := readChange(filepath.Join(containerDataRoot, "docker-compose.yml"), "")
+	if err != nil {
+		return err
+	}
+	image, ports, err := managedMappings(file.before, t.name)
+	if err != nil {
+		return err
+	}
+	if !n.matches(ports) {
+		return fmt.Errorf("运行中的映射与 Compose 不一致，请先核对")
+	}
+	compose, err := composeupdate.Runtime(t.engine).DetectComposeCommand()
+	if err != nil {
+		return err
+	}
+	args := []string{"-f", file.path}
+	id, err := output(compose.Name, append(slices.Clone(compose.Args), "-f", file.path, "ps", "-q", "nginx")...)
+	if err != nil {
+		return err
+	}
+	if t.id == "" || id == "" || strings.ContainsAny(id, " \t\n") || !(strings.HasPrefix(id, t.id) || (len(id) >= 12 && strings.HasPrefix(t.id, id))) {
+		return fmt.Errorf("Compose 服务与所选容器不匹配")
+	}
+	items := []string{"添加 TCP 映射"}
+	for _, b := range ports {
+		items = append(items, fmt.Sprintf("修改或删除  %d → %d", b.host, b.inner))
+	}
+	index, err := c.pick(items)
+	if err != nil {
+		return err
+	}
+	next := slices.Clone(ports)
+	var b binding
+	if index > 0 {
+		b = ports[index-1]
+	}
+	f := common.Form{V: c.v}
+	if index > 0 && f.Yes("删除此映射", false) {
+		next = slices.Delete(next, index-1, index)
+	} else {
+		old := b.host
+		if index == 0 {
+			b.inner = 80
+		}
+		b.inner = f.ListenPort("容器 TCP 端口", b.inner)
+		if index == 0 {
+			b.host = b.inner
+		}
+		b.host = f.ListenPort("宿主机 TCP 端口（所有网络接口）", b.host)
+		if f.Err != nil {
+			return f.Err
+		}
+		if old != b.host {
+			for _, v := range ports {
+				if v.host == b.host {
+					return fmt.Errorf("宿主机端口已映射")
+				}
+			}
+			if err = checkHostPort(b.host); err != nil {
+				return err
+			}
+		}
+		if index == 0 {
+			next = append(next, b)
+		} else {
+			next[index-1] = b
+		}
+	}
+	if f.Err != nil {
+		return f.Err
+	}
+	if slices.Equal(ports, next) {
+		return nil
+	}
+	file.after = renderMappings(t.name, image, next)
+	changes, err := c.mappingRedirects(ports, next)
+	if err != nil {
+		return err
+	}
+	changes = append(changes, file)
+	for _, ch := range changes {
+		fmt.Println(ch.path)
+		printContainerDiff(ch)
+	}
+	if err = c.confirm("保存上述配置并重建 " + t.name + "？映射将对所有接口发布，服务会短暂中断"); err != nil {
+		return err
+	}
+	store := storage.BackupStore{Root: filepath.Dir(containerDataRoot), Module: "nginx"}
+	for _, ch := range changes {
+		if _, err = store.Snapshot(ch.path); err != nil {
+			return err
+		}
+	}
+	stop := c.v.WatchInterrupt()
+	defer stop()
+	return t.commitConfigs(changes, func(restore bool) error {
+		expected := next
+		if restore {
+			expected = ports
+		}
+		if err := composeupdate.RunCompose(compose, containerDataRoot, append(args, "up", "-d", "--no-deps", "--force-recreate", "nginx")...); err != nil {
+			return err
+		}
+		fresh := t
+		fresh.id, err = output(t.engine, "inspect", "--format", "{{.Id}}", t.name)
+		if err != nil {
+			return err
+		}
+		if err = fresh.checkMount(); err != nil {
+			return err
+		}
+		live, err := fresh.network()
+		if err != nil {
+			return err
+		}
+		if !live.matches(expected) {
+			return fmt.Errorf("重建后的映射与预期不一致")
+		}
+		if _, err = output(t.engine, "exec", fresh.id, "nginx", "-t"); err != nil {
+			return err
+		}
+		onSelect(fresh)
+		fmt.Println("容器映射", live.describe())
+		return nil
+	})
+}

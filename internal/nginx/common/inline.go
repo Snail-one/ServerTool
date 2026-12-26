@@ -19,13 +19,7 @@ func (p Proxy) StartInlineServer(b *strings.Builder) {
 `, p.Port, p.Port, p.Name)
 	if p.Cert != "" {
 		if p.Redirect {
-			host := "$server_name"
-			if strings.HasPrefix(p.Name, "*.") {
-				host = "$host"
-			}
-			if p.TLS != 443 {
-				host += fmt.Sprintf(":%d", p.TLS)
-			}
+			host := p.RedirectHost()
 			fmt.Fprintf(b, `
     location / {
         return 308 https://%s$request_uri;

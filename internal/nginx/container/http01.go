@@ -1,11 +1,9 @@
 package container
 
 import (
-	"encoding/json"
 	"fmt"
 	"net"
-	"strconv"
-	"strings"
+	"slices"
 
 	"snail_tool/internal/nginx/common"
 	"snail_tool/internal/nginx/ssl"
@@ -21,30 +19,17 @@ func (target nginxContainer) http01Ports() ([]int, error) {
 	if mount != ssl.AcmeWebroot {
 		return nil, fmt.Errorf("未挂载 HTTP-01 验证目录 %s", ssl.AcmeWebroot)
 	}
-	network, err := output(target.engine, "inspect", "--format", `{{.HostConfig.NetworkMode}} {{json .NetworkSettings.Ports}}`, target.id)
+	network, err := target.network()
 	if err != nil {
 		return nil, err
 	}
-	mode, data, _ := strings.Cut(network, " ")
-	if mode == "host" {
+	if network.mode == "host" {
 		return []int{80}, nil
 	}
-	var ports map[string][]struct{ HostIP, HostPort string }
-	if err = json.Unmarshal([]byte(data), &ports); err != nil {
-		return nil, err
-	}
 	var result []int
-	for k, bindings := range ports {
-		port, proto, _ := strings.Cut(k, "/")
-		n, err := strconv.Atoi(port)
-		if proto != "tcp" || err != nil || !common.Port(n) {
-			continue
-		}
-		for _, b := range bindings {
-			if b.HostPort == "80" && !net.ParseIP(b.HostIP).IsLoopback() {
-				result = append(result, n)
-				break
-			}
+	for _, b := range network.bindings {
+		if b.host == 80 && !net.ParseIP(b.ip).IsLoopback() && !slices.Contains(result, b.inner) {
+			result = append(result, b.inner)
 		}
 	}
 	return result, nil

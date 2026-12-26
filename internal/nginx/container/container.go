@@ -285,14 +285,17 @@ func writeIfMissing(path, content string, mode os.FileMode) error {
 }
 
 func containerComposeFile(name, image string, port, httpsPort int, hostNetwork bool) string {
-	network := "    network_mode: host\n"
-	if !hostNetwork {
-		ports := fmt.Sprintf("      - \"%d:80\"\n", port)
-		if httpsPort > 0 {
-			ports += fmt.Sprintf("      - \"%d:443\"\n", httpsPort)
-		}
-		network = "    ports:\n" + ports
+	if hostNetwork {
+		return composeWithNetwork(name, image, "    network_mode: host\n")
 	}
+	ports := []binding{{host: port, inner: 80}}
+	if httpsPort > 0 {
+		ports = append(ports, binding{host: httpsPort, inner: 443})
+	}
+	return renderMappings(name, image, ports)
+}
+
+func composeWithNetwork(name, image, network string) string {
 	return fmt.Sprintf(`services:
   nginx:
     image: %s
@@ -395,7 +398,7 @@ func (c console) installContainer() error {
 		}},
 		{Run: func() error {
 			f := common.Form{V: c.v}
-			hostNetwork = f.Yes("使用宿主网络模式（host network，不映射端口，直接监听宿主机 80/443）", hostNetwork)
+			hostNetwork = f.Yes("使用宿主网络模式（host network，不映射端口，站点可自定义监听端口）", hostNetwork)
 			return f.Err
 		}},
 		{Enabled: func() bool { return !hostNetwork }, Run: func() error {
@@ -420,6 +423,9 @@ func (c console) installContainer() error {
 				value, err := strconv.Atoi(httpsRaw)
 				if err != nil || value < 1 || value > 65535 {
 					return fmt.Errorf("HTTPS 端口无效")
+				}
+				if value == port {
+					return fmt.Errorf("HTTP 和 HTTPS 不能映射到同一宿主机端口")
 				}
 				httpsPort = value
 			}
@@ -559,8 +565,9 @@ func (c console) containerServices(container nginxContainer, onSelect func(nginx
 		ui.MenuOptionHint("3", "重载容器", "校验配置后重载容器内 Nginx")
 		ui.MenuOptionHint("4", "重启容器", "重启当前 Nginx 容器")
 		ui.MenuOptionHint("5", "切换容器", "选择其他运行中的 Nginx 容器")
+		ui.MenuOptionHint("6", "端口映射管理", "添加、修改或删除 TCP 映射，确认后重建容器")
 		ui.MenuExit("0/q", "返回")
-		choice, err := c.choose(5)
+		choice, err := c.choose(6)
 		if err != nil {
 			return err
 		}
@@ -589,6 +596,15 @@ func (c console) containerServices(container nginxContainer, onSelect func(nginx
 				}
 				fmt.Println("容器已重启")
 				return nil
+			})
+		case 5:
+			ui.RunAction(c.v, "修改映射失败", func() error {
+				return c.manageMappings(container, func(next nginxContainer) {
+					container = next
+					if onSelect != nil {
+						onSelect(next)
+					}
+				})
 			})
 		case 4:
 			picked, err := c.pickContainer(c.v, runningContainers())

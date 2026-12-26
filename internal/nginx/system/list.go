@@ -3,7 +3,6 @@ package system
 import (
 	"fmt"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"snail_tool/internal/nginx/common"
@@ -42,7 +41,7 @@ func (m manager) siteList(files []file, main string) siteList {
 		if err == nil && parsed.Kind != "unknown" && parsed.Kind != "" {
 			row.Name, row.Kind = parsed.Name, siteKinds[parsed.Kind]
 			row.Source = parsed.Source
-			ports := strconv.Itoa(parsed.Port)
+			ports := parsed.PortSummary()
 			target := parsed.Target
 			if parsed.Stream() {
 				row.Group = common.StreamGroup
@@ -53,9 +52,7 @@ func (m manager) siteList(files []file, main string) siteList {
 				}
 				if parsed.TLSPort != 0 || parsed.Cert != "" {
 					row.Protocol, row.Cert = "HTTPS", parsed.Cert
-					if parsed.TLSPort != 0 {
-						ports += fmt.Sprintf(" / %d", parsed.TLSPort)
-					}
+
 				}
 			}
 			row.Route = ports + " → " + target

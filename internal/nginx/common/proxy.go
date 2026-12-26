@@ -36,12 +36,12 @@ func (layout Layout) template() *template.Template {
 }
 
 type Proxy struct {
-	Layout                         Layout
-	Dir                            string
-	Local                          Overrides
-	Name, Cert, Key                string
-	Port, TLS, SizeMB, Timeout     int
-	Redirect, Socket, Host, Buffer bool
+	Layout                                Layout
+	Dir                                   string
+	Local                                 Overrides
+	Name, Cert, Key                       string
+	Port, TLS, PublicTLS, SizeMB, Timeout int
+	Redirect, Socket, Host, Buffer        bool
 }
 
 func NeedsUpgradeMap(config string) bool {
@@ -56,10 +56,11 @@ func (p Proxy) RedirectHost() string {
 	if strings.HasPrefix(p.Name, "*.") {
 		host = "$host"
 	}
-	if p.TLS != 443 {
-		host += ":" + strconv.Itoa(p.TLS)
+	port := p.PublicTLS
+	if port == 0 {
+		port = p.TLS
 	}
-	return host
+	return host + HTTPSPortSuffix(port)
 }
 
 func (p Proxy) StartServer(b *strings.Builder) error {

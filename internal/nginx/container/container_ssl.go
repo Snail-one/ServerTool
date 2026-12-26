@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -17,23 +16,21 @@ import (
 	"snail_tool/internal/ui"
 )
 
-var (
-	containerCompose443         = regexp.MustCompile(`(?m)^\s*-\s*["']?[0-9]+:443["']?\s*$`)
-	containerComposeHostNetwork = regexp.MustCompile(`(?m)^\s*network_mode:\s*["']?host["']?\s*$`)
-)
-
 type containerSite struct {
-	Domain        string
-	Target        string
-	CertDomain    string
-	Local         common.Overrides
-	SizeMB        int
-	Timeout       int
-	Buffer        bool
-	Independent   bool
-	Static        bool
-	DisableSocket bool
-	NoHTTPS       bool
+	Port, TLS, PublicTLS int
+	PortSummary          string
+	NoRedirect           bool
+	Domain               string
+	Target               string
+	CertDomain           string
+	Local                common.Overrides
+	SizeMB               int
+	Timeout              int
+	Buffer               bool
+	Independent          bool
+	Static               bool
+	DisableSocket        bool
+	NoHTTPS              bool
 }
 
 func (s containerSite) certificateName() string {
@@ -59,6 +56,19 @@ func (s containerSite) render() (string, error) {
 }
 
 func (s containerSite) renderFor(layout common.Layout) (string, error) {
+	if s.Port == 0 {
+		s.Port = 80
+	}
+	if s.TLS == 0 {
+		s.TLS = 443
+	}
+	if s.PublicTLS == 0 {
+		s.PublicTLS = s.TLS
+	}
+	if !common.Port(s.Port) || (!s.NoHTTPS && (!common.Port(s.TLS) || s.Port == s.TLS || !common.Port(s.PublicTLS))) {
+		return "", fmt.Errorf("监听端口无效或 HTTP、HTTPS 端口相同")
+	}
+
 	name := strings.ToLower(strings.TrimSpace(s.Domain))
 	if !common.Domain(strings.TrimPrefix(name, "*.")) {
 		return "", fmt.Errorf("域名无效")
@@ -78,7 +88,7 @@ func (s containerSite) renderFor(layout common.Layout) (string, error) {
 			return "", err
 		}
 		proxy := common.Proxy{Dir: common.ContainerDir, Layout: layout, Name: name, Cert: certPath, Key: keyPath,
-			Port: 80, TLS: 443, SizeMB: 1024, Timeout: 300, Redirect: !s.NoHTTPS, Socket: !s.DisableSocket, Host: true}
+			Port: s.Port, TLS: s.TLS, PublicTLS: s.PublicTLS, SizeMB: 1024, Timeout: 300, Redirect: !s.NoHTTPS && !s.NoRedirect, Socket: !s.DisableSocket, Host: true}
 		if layout == common.Inline {
 			d := common.NewInlineProxy()
 			proxy.SizeMB, proxy.Timeout, proxy.Socket, proxy.Host, proxy.Buffer = d.SizeMB, d.Timeout, d.Socket, d.Host, d.Buffer
@@ -109,33 +119,8 @@ func (s containerSite) renderFor(layout common.Layout) (string, error) {
     location / {
         try_files $uri $uri/ =404;
     }`
-	if s.NoHTTPS {
-		return fmt.Sprintf(`server {
-    listen 80;
-    server_name %s;
-
-%s
-}
-`, name, body), nil
-	}
-	return fmt.Sprintf(`server {
-    listen 80;
-    server_name %s;
-
-    location / {
-        return 301 https://$host$request_uri;
-    }
-}
-
-server {
-    listen 443 ssl;
-    server_name %s;
-    ssl_certificate %s;
-    ssl_certificate_key %s;
-
-%s
-}
-`, name, name, certPath, keyPath, body), nil
+	head := common.StaticServer(name, s.Port, s.TLS, s.PublicTLS, certPath, keyPath, !s.NoRedirect, true)
+	return head + "\n" + body + "\n}\n", nil
 }
 
 // decodeContainerSite inspects a native container site file and converts it to
@@ -151,7 +136,11 @@ func decodeContainerSite(text string) (containerSite, bool) {
 		return containerSite{}, false
 	}
 	s := containerSite{
+		PortSummary:   parsed.PortSummary(),
 		Domain:        parsed.Name,
+		Port:          parsed.Port,
+		TLS:           parsed.TLSPort,
+		NoRedirect:    parsed.Cert != "" && !parsed.Redirect,
 		Target:        common.ShortTarget(parsed.Target),
 		Independent:   parsed.Target != "" && parsed.Source == common.SourceIndependent,
 		DisableSocket: parsed.Kind == "proxy" && parsed.Target != "" && !parsed.Socket,
@@ -194,23 +183,6 @@ func decodeContainerSite(text string) (containerSite, bool) {
 		}
 	}
 	return s, true
-}
-
-func ensureContainerCompose443() error {
-	data, exists, err := storage.ReadRegularFile(filepath.Join(containerDataRoot, "docker-compose.yml"))
-	if err != nil {
-		return err
-	}
-	if !exists {
-		return fmt.Errorf("未找到 %s", filepath.Join(containerDataRoot, "docker-compose.yml"))
-	}
-	if containerComposeHostNetwork.Match(data) {
-		return nil
-	}
-	if !containerCompose443.Match(data) {
-		return fmt.Errorf("docker-compose.yml 未映射容器 443 端口，请先在 ports 中添加 443 映射或使用 host 网络模式并重新启动容器")
-	}
-	return nil
 }
 
 func (c console) pickAddContainerConfig(fallback configChange) (string, error) {
@@ -370,11 +342,11 @@ func (c console) containerSites(container nginxContainer) error {
 			switch kind {
 			case "proxy", "proxy-independent":
 				independent := kind == "proxy-independent"
-				ui.RunAction(c.v, "配置容器 HTTPS 站点失败", func() error {
+				ui.RunAction(c.v, "配置容器站点失败", func() error {
 					return c.child("站点管理").configureContainerHTTPSFor(container, containerSite{Independent: independent})
 				})
 			case "static":
-				ui.RunAction(c.v, "配置容器 HTTPS 站点失败", func() error {
+				ui.RunAction(c.v, "配置容器站点失败", func() error {
 					return c.child("站点管理").configureContainerHTTPSFor(container, containerSite{Static: true})
 				})
 			case "fallback":
@@ -463,16 +435,15 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 			}
 			if site.NoHTTPS {
 				fields = append(fields,
-					ui.CardField{Label: "监听端口", Value: "80"},
 					ui.CardField{Label: "HTTPS", Value: "未启用"},
 				)
 			} else {
 				fields = append(fields,
-					ui.CardField{Label: "监听端口", Value: "80 / 443"},
-					ui.CardField{Label: "HTTPS", Value: "443 · " + common.Expiry(ssl.CertPath(site.certificateName()))},
+					ui.CardField{Label: "HTTPS", Value: strconv.Itoa(site.TLS) + " · " + common.Expiry(ssl.CertPath(site.certificateName()))},
 					ui.CardField{Label: "证书", Value: ssl.CertPath(site.certificateName())},
 				)
 			}
+			fields = append(fields, container.portFields(site)...)
 			fields = append(fields, ui.CardField{Label: "配置文件", Value: confPath})
 			ui.PrintInfoCard("站点信息", fields...)
 		} else {
@@ -486,7 +457,7 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 		ui.MenuSection("查看与修改")
 		ui.MenuOptionHint("1", "查看完整配置", "显示配置文件原文")
 		if ok {
-			ui.MenuOptionHint("2", "站点设置", "分项修改域名、代理目标、HTTPS 与高级参数")
+			ui.MenuOptionHint("2", "站点设置", "分项修改端口、域名、代理目标、HTTPS 与高级参数")
 		}
 		ui.MenuOptionHint("3", "手动编辑", "使用编辑器直接修改原文")
 		fmt.Println()
@@ -657,6 +628,7 @@ func (c console) containerSiteSettings(container nginxContainer, confPath string
 		} else {
 			fields = append(fields, ui.CardField{Label: "证书", Value: ssl.CertPath(site.certificateName())})
 		}
+		fields = append(fields, container.portFields(site)...)
 		fields = append(fields, ui.CardField{Label: "配置文件", Value: confPath})
 		ui.PrintInfoCard("站点设置", fields...)
 		fmt.Println()
@@ -666,6 +638,15 @@ func (c console) containerSiteSettings(container nginxContainer, confPath string
 			modes = append(modes, mode)
 			labels = append(labels, label)
 			hints = append(hints, hint)
+		}
+		if site.Port > 0 {
+			add("httpPort", "HTTP 监听端口", "修改 HTTP 监听端口")
+		}
+		if site.TLS > 0 {
+			add("tlsPort", "HTTPS 监听端口", "修改 HTTPS 监听和跳转端口")
+			if site.Port > 0 {
+				add("redirect", "强制 HTTPS", "切换 HTTP 跳转")
+			}
 		}
 		add("domain", "域名", "修改站点域名")
 		if site.Target != "" {
@@ -685,6 +666,8 @@ func (c console) containerSiteSettings(container nginxContainer, confPath string
 			return err
 		}
 		switch modes[index] {
+		case "httpPort", "tlsPort", "redirect":
+			ui.RunAction(c.v, "修改端口或跳转失败", func() error { return c.editPorts(container, confPath, text, modes[index]) })
 		case "domain":
 			changed := false
 			ui.RunAction(c.v, "修改域名失败", func() error {
@@ -697,7 +680,7 @@ func (c console) containerSiteSettings(container nginxContainer, confPath string
 			}
 		case "target":
 			ui.RunAction(c.v, "修改代理目标失败", func() error {
-				return c.configureContainerHTTPSFor(container, site)
+				return c.configureSite(container, site, confPath)
 			})
 		case "https":
 			ui.RunAction(c.v, "修改 HTTPS 设置失败", func() error {
@@ -789,7 +772,7 @@ func (c console) editContainerSiteDomain(container nginxContainer, confPath stri
 			}
 		}
 	}
-	nextText, err := next.render()
+	nextText, err := changeIdentity(text, site, next)
 	if err != nil {
 		return false, err
 	}
@@ -901,8 +884,12 @@ func (c console) editContainerSiteCertificate(container nginxContainer, confPath
 		next.NoHTTPS = true
 		next.CertDomain = ""
 	} else {
-		if site.NoHTTPS || site.CertDomain == "" {
-			if err := ensureContainerCompose443(); err != nil {
+		if site.NoHTTPS {
+			n, e := container.network()
+			if e != nil {
+				return false, e
+			}
+			if err := n.configureTLS(&f, &next); err != nil {
 				return false, err
 			}
 		}
@@ -920,7 +907,7 @@ func (c console) editContainerSiteCertificate(container nginxContainer, confPath
 			return false, nil
 		}
 	}
-	nextText, err := next.render()
+	nextText, err := changeIdentity(text, site, next)
 	if err != nil {
 		return false, err
 	}
@@ -991,6 +978,10 @@ func (c console) pickContainerSiteLayout() (bool, error) {
 }
 
 func (c console) configureContainerHTTPSFor(container nginxContainer, preset containerSite) error {
+	return c.configureSite(container, preset, "")
+}
+
+func (c console) configureSite(container nginxContainer, preset containerSite, confPath string) error {
 	name, target, certName := preset.Domain, preset.Target, preset.CertDomain
 	useHTTPS := !preset.NoHTTPS
 	domainStep := ui.PromptStep{Enabled: func() bool { return preset.Domain == "" }, Run: func() error {
@@ -1064,7 +1055,25 @@ func (c console) configureContainerHTTPSFor(container nginxContainer, preset con
 		certName = selected
 		return nil
 	}}
-	if err := ui.RunPromptSteps(domainStep, targetStep, httpsStep, certificateStep); err != nil {
+	var network networkInfo
+	httpStep := ui.PromptStep{Enabled: func() bool { return preset.Domain == "" }, Run: func() error {
+		var err error
+		network, err = container.network()
+		if err != nil {
+			return err
+		}
+		f := common.Form{V: c.v}
+		if preset.Port == 0 {
+			preset.Port = 80
+		}
+		preset.Port = network.askPort(&f, false, preset.Port, 0)
+		return f.Err
+	}}
+	tlsStep := ui.PromptStep{Enabled: func() bool { return preset.Domain == "" && useHTTPS }, Run: func() error {
+		f := common.Form{V: c.v}
+		return network.configureTLS(&f, &preset)
+	}}
+	if err := ui.RunPromptSteps(domainStep, httpStep, targetStep, httpsStep, tlsStep, certificateStep); err != nil {
 		return err
 	}
 	site := preset
@@ -1081,9 +1090,6 @@ func (c console) configureContainerHTTPSFor(container nginxContainer, preset con
 		site.DisableSocket = !socketEnabled
 	}
 	if !site.NoHTTPS {
-		if err := ensureContainerCompose443(); err != nil {
-			return err
-		}
 		if certName != "" && certName != name {
 			site.CertDomain = certName
 			cert, _, err := storage.ReadRegularFile(ssl.CertPath(certName))
@@ -1099,7 +1105,9 @@ func (c console) configureContainerHTTPSFor(container nginxContainer, preset con
 			}
 		}
 	}
-	confPath := containerConfPath(name)
+	if confPath == "" {
+		confPath = containerConfPath(name)
+	}
 	targetLabel := "静态首页"
 	if target != "" {
 		targetLabel = "代理 " + target
@@ -1114,13 +1122,16 @@ func (c console) configureContainerHTTPSFor(container nginxContainer, preset con
 	if data, exists, err := storage.ReadRegularFile(confPath); err != nil {
 		return err
 	} else if exists {
+		if preset.Domain == "" {
+			return fmt.Errorf("站点已存在，请使用站点设置修改")
+		}
 		text := string(data)
 		parsed, err := common.InspectSource(text, confPath, "http")
 		if err != nil {
 			return err
 		}
 		next := text
-		if parsed.Target != target {
+		if common.ShortTarget(parsed.Target) != target {
 			if parsed.Target == "" || target == "" {
 				return fmt.Errorf("已有站点不支持自动切换静态首页与反向代理，请手动编辑")
 			}
@@ -1139,20 +1150,17 @@ func (c console) configureContainerHTTPSFor(container nginxContainer, preset con
 		if next == text {
 			return nil
 		}
-		change, err := readChange(confPath, next)
-		if err != nil {
-			return err
-		}
+		change := configChange{path: confPath, before: text, after: next, exists: true}
 		return c.saveContainerConfigs(container, &change)
+	}
+	if preset.Domain != "" {
+		return fmt.Errorf("站点配置已移除，请重新选择")
 	}
 	text, err := site.render()
 	if err != nil {
 		return err
 	}
-	change, err := readChange(confPath, text)
-	if err != nil {
-		return err
-	}
+	change := configChange{path: confPath, after: text}
 	return c.saveContainerConfigs(container, &change)
 }
 

@@ -255,7 +255,7 @@ func TestContainerFallbackResetBackupAndRollback(t *testing.T) {
 func TestContainerProxyUsesOwnUpgradeMap(t *testing.T) {
 	target := fallbackFixture(t, "docker")
 	for _, name := range []string{"app.example.com", "api.example.com"} {
-		site := containerSite{Domain: name, CertDomain: "example.com", Target: "http://backend:8080"}
+		site := containerSite{Domain: name, Port: 80, TLS: 443, PortSummary: "80 / 443", CertDomain: "example.com", Target: "http://backend:8080"}
 		text, err := site.render()
 		if err != nil {
 			t.Fatal(err)

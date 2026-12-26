@@ -77,19 +77,7 @@ func (s site) renderFor(layout common.Layout) (string, error) {
 			return "", err
 		}
 	} else {
-		http := fmt.Sprintf("    listen %d;\n    server_name %s;\n", s.Port, s.Name)
-		fmt.Fprintln(&b, "server {")
-		fmt.Fprint(&b, http)
-		if s.Cert != "" {
-			if s.Redirect {
-				suffix := ""
-				if s.TLS != 443 {
-					suffix = fmt.Sprintf(":%d", s.TLS)
-				}
-				fmt.Fprintf(&b, "    location / { return 301 https://$host%s$request_uri; }\n}\nserver {\n    server_name %s;\n", suffix, s.Name)
-			}
-			fmt.Fprintf(&b, "    listen %d ssl;\n    ssl_certificate %s;\n    ssl_certificate_key %s;\n", s.TLS, s.Cert, s.Key)
-		}
+		b.WriteString(common.StaticServer(s.Name, s.Port, s.TLS, s.TLS, s.Cert, s.Key, s.Redirect, false))
 	}
 	fmt.Fprintf(&b, "    access_log /var/log/nginx/snail-%s.log;\n", strings.ReplaceAll(s.Name, "*.", "wildcard-"))
 	if s.Kind != "proxy" {
@@ -405,8 +393,8 @@ func applySiteChanges(source string, old site, next site) (string, error) {
 		if err = refresh(); err != nil {
 			return "", err
 		}
-		if next.Redirect {
-			if out, err = updateRedirectPort(out, parsed, next.TLS); err != nil {
+		if old.Redirect && next.Redirect {
+			if out, err = common.UpdateRedirectPort(out, parsed, next.TLS); err != nil {
 				return "", err
 			}
 			if err = refresh(); err != nil {
@@ -602,8 +590,14 @@ func applySiteChanges(source string, old site, next site) (string, error) {
 			return "", err
 		}
 	}
-	if old.Rate != next.Rate || old.Cache != next.Cache || (!httpsToggled && old.Redirect != next.Redirect) {
+	if old.Rate != next.Rate || old.Cache != next.Cache {
 		return "", fmt.Errorf("该修改涉及结构变化，请使用手动编辑以保留现有配置")
+	}
+	if !httpsToggled && old.Redirect != next.Redirect {
+		if next.Redirect {
+			return common.EnableRedirect(out, parsed, next.TLS)
+		}
+		return common.RemoveRedirect(out, parsed)
 	}
 	return out, nil
 }
@@ -775,70 +769,4 @@ func parseHeaderSpecs(spec string) map[string]string {
 		}
 	}
 	return out
-}
-
-// updateRedirectPort keeps HTTP -> HTTPS redirect URLs in sync when the HTTPS
-// listen port changes on an existing site.
-func updateRedirectPort(source string, parsed *common.Site, tlsPort int) (string, error) {
-	if parsed == nil || parsed.Config == nil {
-		return source, nil
-	}
-	var edits []config.Edit
-	for _, d := range parsed.Config.DirectivesNamed("return") {
-		args := d.ArgsValues()
-		if len(args) == 0 {
-			continue
-		}
-		urlIndex := -1
-		for i, arg := range args {
-			if strings.HasPrefix(strings.ToLower(arg), "https://") {
-				urlIndex = i
-				break
-			}
-		}
-		if urlIndex < 0 {
-			continue
-		}
-		rawURL := args[urlIndex]
-		rest := rawURL[len("https://"):]
-		hostVar := "$server_name"
-		if strings.HasPrefix(rest, "$host") {
-			hostVar = "$host"
-			rest = strings.TrimPrefix(rest, "$host")
-			if strings.HasPrefix(rest, ":") {
-				if idx := strings.IndexAny(rest, "$/"); idx >= 0 {
-					rest = rest[idx:]
-				} else {
-					rest = ""
-				}
-			}
-		} else if strings.HasPrefix(rest, "$server_name") {
-			rest = strings.TrimPrefix(rest, "$server_name")
-			if strings.HasPrefix(rest, ":") {
-				if idx := strings.IndexAny(rest, "$/"); idx >= 0 {
-					rest = rest[idx:]
-				} else {
-					rest = ""
-				}
-			}
-		} else {
-			continue
-		}
-		newURL := "https://" + hostVar
-		if tlsPort != 443 && tlsPort != 0 {
-			newURL += ":" + strconv.Itoa(tlsPort)
-		}
-		newURL += rest
-		newArgs := append([]string{}, args...)
-		newArgs[urlIndex] = newURL
-		edit, err := config.SetDirective(source, d, "return", newArgs...)
-		if err != nil {
-			return "", err
-		}
-		edits = append(edits, edit)
-	}
-	if len(edits) == 0 {
-		return source, nil
-	}
-	return config.ApplyEdits(source, edits)
 }
