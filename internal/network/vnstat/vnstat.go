@@ -113,7 +113,14 @@ func Run(view *ui.UI) error {
 				invalid = true
 				continue
 			}
-			ui.RunAction(view, "启用 vnStat 服务失败，已返回 vnStat", func() error { return enableService() })
+			ui.RunAction(view, "启用 vnStat 服务失败，已返回 vnStat", func() error { return enableService(view) })
+			status = inspect()
+		case "x":
+			if !status.Installed || !status.Systemd || !(status.ServiceActive || status.ServiceEnabled) {
+				invalid = true
+				continue
+			}
+			ui.RunAction(view, "停止 vnStat 服务失败，已返回 vnStat", func() error { return disableService(view) })
 			status = inspect()
 		default:
 			invalid = true
@@ -160,6 +167,9 @@ func draw(status Status) {
 		ui.MenuOptionHint("2", "重新检测工具", "重新读取程序路径、版本和服务状态")
 		if status.Systemd && !(status.ServiceActive && status.ServiceEnabled) {
 			ui.MenuOptionHint("e", "启用并启动 vnStat 服务", "执行 systemctl enable --now vnstat")
+		}
+		if status.Systemd && (status.ServiceActive || status.ServiceEnabled) {
+			ui.MenuOptionHint("x", "停止并禁用 vnStat 服务", "执行 systemctl disable --now vnstat，保留数据库")
 		}
 	} else {
 		ui.MenuOptionHint("1", "安装 vnStat", "使用系统软件源安装 "+vnstatPackage)
@@ -210,12 +220,19 @@ func showTraffic() error {
 	return nil
 }
 
-func enableService() error {
+func enableService(view *ui.UI) error {
 	if !isRoot() {
 		return fmt.Errorf("启用 vnStat 服务需要 root 权限，请使用 sudo 运行本工具")
 	}
 	if !commandExists("systemctl") {
 		return fmt.Errorf("未检测到 systemd")
+	}
+	confirmed, err := view.Confirm("启用并启动 vnStat 服务，设置开机自启？(y/N)：")
+	if err != nil {
+		return err
+	}
+	if !confirmed {
+		return ui.ErrCancelAction
 	}
 	if err := serviceRun("systemctl", "enable", "--now", "vnstat"); err != nil {
 		return err
@@ -225,5 +242,30 @@ func enableService() error {
 		return fmt.Errorf("vnStat 服务未处于运行状态")
 	}
 	ui.PrintSuccessCard("vnStat 服务已启动", ui.CardField{Label: "开机自启", Value: "已开启"})
+	return nil
+}
+
+func disableService(view *ui.UI) error {
+	if !isRoot() {
+		return fmt.Errorf("停止 vnStat 服务需要 root 权限，请使用 sudo 运行本工具")
+	}
+	if !commandExists("systemctl") {
+		return fmt.Errorf("未检测到 systemd")
+	}
+	confirmed, err := view.Confirm("停止并禁用 vnStat 服务？数据库和历史流量不会删除。(y/N)：")
+	if err != nil {
+		return err
+	}
+	if !confirmed {
+		return ui.ErrCancelAction
+	}
+	if err := serviceRun("systemctl", "disable", "--now", "vnstat"); err != nil {
+		return err
+	}
+	output, _ := programOutput("systemctl", "is-active", "vnstat")
+	if strings.TrimSpace(output) == "active" {
+		return fmt.Errorf("vnStat 服务仍在运行")
+	}
+	ui.PrintSuccessCard("vnStat 服务已停止", ui.CardField{Label: "开机自启", Value: "已关闭"})
 	return nil
 }

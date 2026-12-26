@@ -91,6 +91,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 │   │   ├── apt-daily.timer.d/               90-servertool-schedule.conf
 │   │   └── apt-daily-upgrade.timer.d/       90-servertool-schedule.conf
 │   ├── wireguard/                           <接口名>.conf
+│   ├── vnstat.conf                          vnStat 软件包默认配置（工具不修改）
 │   └── yum.repos.d/                         docker-ce.repo（RPM 系 Docker 安装）
 ├── home/
 │   └── <用户>/                              目标用户主目录；root 时为 /root/
@@ -144,9 +145,11 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 │   │   │   │   ├── docker-compose.yml       Compose 配置
 │   │   │   │   ├── conf.d/                  容器站点配置
 │   │   │   │   └── html/                    容器静态网站目录
+│   │   │   ├── captures/                    tcpdump / TShark 抓包输出（pcap / pcapng）
 │   │   │   └── tmp/                         配置编辑副本
 │   │   ├── docker/                          Docker 运行时数据（完全卸载时删除）
-│   │   └── containerd/                      containerd 数据（Docker 卸载时保留）
+│   │   ├── containerd/                      containerd 数据（Docker 卸载时保留）
+│   │   └── vnstat/                          vnStat 软件包流量数据库（vnstat.service 维护，不属本工具数据目录）
 │   ├── log/
 │   │   ├── nginx/                           Nginx 日志（读取）
 │   │   └── unattended-upgrades/             APT 自动更新日志（读取）
@@ -193,7 +196,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 | `/var/lib/snailtool/nginx/conf.d/` | 容器 Nginx 站点配置，挂载到容器 `/etc/nginx/conf.d`；`default.conf` 为默认兜底（首行带模板内容摘要），业务站点配置命名为 `snail-*.conf` |
 | `/var/lib/snailtool/nginx/conf.d/common/` | 容器独立的反代公共配置，随配置目录挂载到 `/etc/nginx/conf.d/common/` |
 | `/var/lib/snailtool/nginx/html/` | 容器 Nginx 静态网站目录，挂载到容器 `/usr/share/nginx/html`；首次创建写入默认首页 |
-| `/var/lib/snailtool/captures/` | tcpdump / TShark 抓包输出目录，仅保存用户在工具中填写的 pcap / pcapng 文件名 |
+| `/var/lib/snailtool/captures/` | tcpdump / TShark 抓包输出目录，仅保存用户填写的 pcap / pcapng 文件名；随 `/var/lib/snailtool/` 整体删除，不提供单独清理入口 |
 | `/var/lib/snailtool/tmp/` | 配置编辑副本目录，保存 `.snail-nftables-edit-*.conf`、`.wireguard-edit-*.conf` |
 
 ### 2.3 用户主目录 `<用户主目录>/`
@@ -256,6 +259,8 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 | `/run/nut/` | 生成的 NUT 配置引用 `upssched.pipe` 和 `upssched.lock` 运行时路径 |
 | `/run/user/<UID>/` | Podman rootless 完全卸载时检查并以目标用户设置 `XDG_RUNTIME_DIR` |
 | `/var/run/docker.sock` | 检测 Docker 防火墙后端时连接的本机 Docker 套接字路径 |
+| `/etc/vnstat.conf`、`/var/lib/vnstat/`、`/var/lib/vnstat/vnstat.db` | vnStat 软件包自带的配置与流量数据库；ServerTool 只在用户确认后启用/停用 `vnstat.service`，不修改配置、不直接读写数据库；清理全部配置不会自动停止服务或删除这些文件 |
+| `/usr/lib/systemd/system/vnstat.service`、`/etc/systemd/system/multi-user.target.wants/vnstat.service` | vnStat 服务单元及 `systemctl enable vnstat` 创建的开机自启链接；可在「网络管理 → vnStat」使用 `x` 执行 `systemctl disable --now vnstat` 清理，服务停止/禁用不删除数据库 |
 
 ### 2.6 临时目录、锁和虚拟文件系统
 
@@ -291,7 +296,7 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 | Nginx（容器） | `docker`、`podman`、对应 Compose 命令、`systemctl`（证书动作）、`diff` | 查询/管理 Nginx 容器、执行容器内 `nginx -t`/`nginx -s reload`、生成配置差异预览、Compose 拉取和启动、重启/删除容器 |
 | WireGuard | `wg`、`wg-quick`、`systemctl`、`ip`、包管理器、`vim`/`vi`/`nano` | 生成密钥、查看接口/对端/握手流量、启停接口、设置自启、编辑配置、安装/卸载 `wireguard-tools` |
 | 抓包工具 | `tcpdump`、`tshark`、`/sys/class/net`、包管理器 | 读取网络接口，安装 `tcpdump` / `tshark`（RPM、Arch 为 `wireshark-cli`），执行抓包并可选保存 pcap/pcapng 到 `/var/lib/snailtool/captures/` |
-| vnStat | `vnstat`、`systemctl`、包管理器 | 安装 `vnstat`，查看网络流量概览，必要时启用并启动 `vnstat.service` |
+| vnStat | `vnstat`、`systemctl`、包管理器 | 安装 `vnstat`，查看网络流量概览；确认后启用或停止/禁用 `vnstat.service` |
 | 清理与卸载 | `systemctl`、`nft`、包管理器、`groupdel`、`runuser`、`snail` | 清理防火墙/NUT/Docker/Podman/Nginx/WireGuard/Go；卸载时调用已安装程序自身的 `clean-data --yes` |
 
 `scripts/install.sh` 另需 `awk`、`chmod`、`flock`、`install`、`mktemp`、`mv`、`sed`、`stat`、`uname`、`curl` 或 `wget`、`sha256sum` 或 `shasum`、`id`、`rm`、`sleep`、`stty`。独立脚本 `scripts/ssh.sh` 使用 `awk`、`sed`、`stat`、`cp`、`chmod`、`chown`、`mv` 以及 `sshd`、`nft` 和系统服务管理命令。
@@ -314,11 +319,11 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 | 10 防火墙 | 删除内核中的 `inet snail` 表；有首次快照时恢复接入前 `/etc/nftables.conf`、权限、属主和 `nftables.service` 自启状态；无快照时只移除以 `SNAIL` 标记识别的区块并仅在无其他配置时关闭自启；不执行全局 `flush ruleset`，保留其他表。单独执行此入口时会先另存当前配置备份 |
 | `n` Nginx | 移除系统 Nginx 主配置中工具管理的 `http`/`stream` 加载入口并重载；保留托管站点、证书、网站内容、全局配置和备份 |
 | 11 清理备份 | 按模块清理或清理全部备份；支持防火墙、SSH、Docker、UPS、WireGuard、Nginx，另外提供清理旧位置备份 |
-| 12 清理全部本工具配置 | 依次执行 1–10 和 Nginx 清理；全部成功后才删除整个 `/var/lib/snailtool/`（含全部备份、快照、锁文件和子目录）；任一步失败即停止并保留数据目录 |
-| 13 删除软件数据目录 | 单独删除整个 `/var/lib/snailtool/`；不修改现有系统配置、用户配置和已安装程序 |
+| 12 清理全部本工具配置 | 依次执行 1–10 和 Nginx 清理；全部成功后才删除整个 `/var/lib/snailtool/`（含全部备份、快照、锁文件、隐藏文件、子目录及 `/var/lib/snailtool/captures/` 抓包文件）；任一步失败即停止并保留数据目录。不卸载已安装的软件包，也不清理用户主目录中的 VS Code Server 目录 |
+| 13 删除软件数据目录 | 单独删除整个 `/var/lib/snailtool/`（含 `captures/` 抓包文件）；不修改现有系统配置、用户配置和已安装程序 |
 | 14 清理中断临时文件 | 只清理下方 4.4 列出的可识别残留 |
 
-> “彻底删除 VS Code Server”已移至「开发环境 → 3 彻底删除 VS Code Server」：停止当前配置用户的 VS Code Server 进程，并删除 `~/.vscode-server`、`~/.vscode-server-insiders`、`~/.vscode-remote`；当前终端若由 VS Code Server 启动会拒绝操作。
+> “彻底删除 VS Code Server”已移至「开发环境 → 3 彻底删除 VS Code Server」：停止当前配置用户的 VS Code Server 进程，并删除 `~/.vscode-server`、`~/.vscode-server-insiders`、`~/.vscode-remote`；当前终端若由 VS Code Server 启动会拒绝操作。该操作不属于清理配置的 1–14 项，也不包含在“清理全部本工具配置”中。
 
 ### 4.2 备份清理与旧备份
 
@@ -363,6 +368,14 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 - 根目录 Swap：`.servertool-swap-<数字>`（普通文件、权限 `0600`、非活动 Swap）、`.servertool-swap-backup-<数字>` 目录（权限 `0700`，仅含 0 或 1 个 `swapfile` 且满足恢复条件时清理）。
 
 清理前会读取 `/proc` 中进程的当前目录和已打开文件；仍被使用、被用作工作目录或可能用于活动 Swap 恢复的项会单独列出并保留。扫描或删除期间持有 `/tmp/.servertool-temps-<UID>.lock` 独占锁，安装、更新和其他写入临时文件的操作持有共享锁。只有确认后才删除；删除前再次核对身份、类型、软链接和挂载点，任何一项变化都会停止。
+
+### 4.5 开发环境与网络工具清理边界
+
+- **Go 环境**：第 9 项只移除工具写入的 `~/.bashrc` `GO` 区块和 `/usr/local/bin` 中指向 `/opt/go/current/bin/` 的 `go`、`gofmt` 软链接，保留 `/opt/go/` 下已安装版本；删除版本使用 Go 菜单中的“卸载 Go 版本”，官方位置 `/usr/local/go` 的迁移删除需要单独确认。
+- **C/C++ 编译工具**：仅通过系统包管理器安装 `build-essential`、`gcc`、`gcc-c++`、`make`、`base-devel` 或 `build-base`，ServerTool 不写入配置文件；清理配置不自动卸载软件包，需要时使用系统包管理器移除。
+- **VS Code Server**：不属于“清理配置”的 1–14 项和数据目录删除范围；只通过「开发环境 → 3 彻底删除 VS Code Server」停止进程并删除 `~/.vscode-server`、`~/.vscode-server-insiders`、`~/.vscode-remote`，`~/.vscode` 等其他目录不受影响。
+- **tcpdump / TShark**：安装的软件包及抓包程序由系统包管理器管理；抓包输出只允许写入 `/var/lib/snailtool/captures/`，由“清理全部本工具配置”“删除软件数据目录”、`snail clean-data --yes` 或卸载时删除数据目录一并清除。清理配置不单独删除抓包文件，也不自动卸载已安装的 `tcpdump`、`tshark` 或 `wireshark-cli`。
+- **vnStat**：安装软件包后由用户确认执行 `systemctl enable --now vnstat`，或在工具页按 `x` 执行 `systemctl disable --now vnstat` 停止并禁用服务；两种操作都不修改 `/etc/vnstat.conf`，也不会创建或删除 `/var/lib/vnstat/vnstat.db`。`x` 只解除 ServerTool 启用的服务和开机自启，保留流量数据库；清理全部本工具配置不会自动停止 vnStat 服务。如需彻底移除，先执行 `sudo systemctl disable --now vnstat`，再用系统包管理器卸载 `vnstat`，确认后再删除 `/var/lib/vnstat/`。
 
 ### 证书部署和续签后动作
 

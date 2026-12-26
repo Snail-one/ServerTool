@@ -111,10 +111,33 @@ func TestEnableService(t *testing.T) {
 		calls = append(calls, append([]string{name}, args...))
 		return nil
 	}
-	if err := enableService(); err != nil {
+	if err := enableService(newUIWithInput(t, "y\n")); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(calls, [][]string{{"systemctl", "enable", "--now", "vnstat"}}) {
+		t.Fatalf("service calls = %v", calls)
+	}
+}
+
+func TestDisableService(t *testing.T) {
+	restoreDependencies(t)
+	commandExists = func(name string) bool { return name == "systemctl" }
+	isRoot = func() bool { return true }
+	programOutput = func(name string, args ...string) (string, error) {
+		if name == "systemctl" && reflect.DeepEqual(args, []string{"is-active", "vnstat"}) {
+			return "inactive\n", nil
+		}
+		return "", nil
+	}
+	var calls [][]string
+	serviceRun = func(name string, args ...string) error {
+		calls = append(calls, append([]string{name}, args...))
+		return nil
+	}
+	if err := disableService(newUIWithInput(t, "y\n")); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(calls, [][]string{{"systemctl", "disable", "--now", "vnstat"}}) {
 		t.Fatalf("service calls = %v", calls)
 	}
 }
