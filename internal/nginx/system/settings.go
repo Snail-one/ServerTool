@@ -58,7 +58,6 @@ var settings = []settingGroup{
 
 func (c console) settingsMenu(group settingGroup) error {
 	for !c.v.InputEnded() {
-		c.page()
 		main, err := read(c.main)
 		if err != nil {
 			return err
@@ -70,25 +69,28 @@ func (c console) settingsMenu(group settingGroup) error {
 		if err != nil {
 			return err
 		}
-		fmt.Println("仅显示主配置中直接设置的全局值，未设置时可能使用默认值或包含文件中的配置。")
-		fmt.Println()
-		for i, item := range group.items {
-			value, err := config.lookup(item)
-			status := value.text
-			switch {
-			case err != nil:
-				status = "需手动编辑"
-			case status == "":
-				status = ui.MutedText("未设置")
-			case status == "on":
-				status = ui.StateText("已开启", true)
-			case status == "off":
-				status = "已关闭"
+		draw := func() {
+			c.page()
+			fmt.Println("仅显示主配置中直接设置的全局值，未设置时可能使用默认值或包含文件中的配置。")
+			fmt.Println()
+			for i, item := range group.items {
+				value, err := config.lookup(item)
+				status := value.text
+				switch {
+				case err != nil:
+					status = "需手动编辑"
+				case status == "":
+					status = ui.MutedText("未设置")
+				case status == "on":
+					status = ui.StateText("已开启", true)
+				case status == "off":
+					status = "已关闭"
+				}
+				ui.MenuOptionStatusHint(fmt.Sprint(i+1), item.label, status, item.key)
 			}
-			ui.MenuOptionStatusHint(fmt.Sprint(i+1), item.label, status, item.key)
+			ui.MenuExit("0/q", "返回")
 		}
-		ui.MenuExit("0/q", "返回")
-		i, err := c.choose(len(group.items))
+		i, err := c.chooseDrawing(len(group.items), draw)
 		if err != nil {
 			return err
 		}

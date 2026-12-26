@@ -2,6 +2,7 @@ package common
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -83,6 +84,31 @@ func TestChooseIgnoresBlankLinesWithoutInvalidFlood(t *testing.T) {
 	}
 	if count := strings.Count(output, "请选择"); count != 2 {
 		t.Fatalf("prompt appeared %d times, want 2 (invalid retry only):\n%s", count, output)
+	}
+}
+
+func TestChooseDrawingRedrawsPageBeforeRetryPrompt(t *testing.T) {
+	view := scriptedView(t, "9\n2\n")
+	draws := 0
+	draw := func() {
+		draws++
+		fmt.Println("PAGE")
+	}
+	var choice int
+	var err error
+	output := captureStdout(t, func() {
+		choice, err = ChooseDrawing(view, 4, draw)
+	})
+	if err != nil || choice != 1 || draws != 2 {
+		t.Fatalf("ChooseDrawing() = %d, %v, draws=%d", choice, err, draws)
+	}
+	lastPage := strings.LastIndex(output, "PAGE")
+	errAt := strings.Index(output, "无效选项")
+	if lastPage < 0 || errAt < 0 || errAt < lastPage {
+		t.Fatalf("invalid message must follow redrawn page: %q", output)
+	}
+	if strings.Count(output, "PAGE") != 2 {
+		t.Fatalf("page redraw count = %d, output: %q", strings.Count(output, "PAGE"), output)
 	}
 }
 

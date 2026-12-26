@@ -64,7 +64,6 @@ func (m manager) includeWarnings(main string) []ui.CardField {
 
 func (c console) global() error {
 	for !c.v.InputEnded() {
-		c.page("全局配置")
 		main, e := read(c.main)
 		if e != nil {
 			return e
@@ -77,16 +76,25 @@ func (c console) global() error {
 		} else {
 			fields = append(fields, ui.CardField{Label: "状态", Value: "未找到主配置"})
 		}
-		ui.PrintInfoCard("全局配置", fields...)
-		if main.Exists {
-			for _, warning := range c.includeWarnings(main.Text) {
-				ui.PrintWarningCard(warning.Label, ui.CardField{Label: "加载提示", Value: warning.Value, Detail: warning.Detail})
+		drawHeader := func() {
+			c.page("全局配置")
+			ui.PrintInfoCard("全局配置", fields...)
+			if main.Exists {
+				for _, warning := range c.includeWarnings(main.Text) {
+					ui.PrintWarningCard(warning.Label, ui.CardField{Label: "加载提示", Value: warning.Value, Detail: warning.Detail})
+				}
 			}
+			fmt.Println()
 		}
-		fmt.Println()
 		if !main.Exists {
-			ui.MenuExit("0/q", "返回")
+			invalid := false
 			for {
+				drawHeader()
+				ui.MenuExit("0/q", "返回")
+				if invalid {
+					ui.InvalidChoice()
+					invalid = false
+				}
 				choice, err := c.v.AskRequired("请选择：")
 				if err != nil {
 					return err
@@ -94,10 +102,10 @@ func (c console) global() error {
 				if ui.IsReturnChoice(choice) {
 					return ui.ErrReturnToMenu
 				}
-				ui.InvalidChoice()
+				invalid = true
 			}
 		}
-		i, e := c.pickGroups(globalMenuGroups())
+		i, e := c.pickGroupsPage(globalMenuGroups(), drawHeader)
 		if e != nil {
 			return e
 		}
@@ -139,17 +147,19 @@ func (m manager) includeStatus(main, group string) string {
 
 func (c console) reattach() error {
 	for !c.v.InputEnded() {
-		c.page()
 		main, err := read(c.main)
 		if err != nil {
 			return err
 		}
-		ui.MenuSection("选择要接入的托管目录")
-		for i, group := range managedGroups {
-			ui.MenuOptionStatusHint(fmt.Sprint(i+1), group.label, c.includeStatus(main.Text, group.key), c.dir(group.key))
+		draw := func() {
+			c.page()
+			ui.MenuSection("选择要接入的托管目录")
+			for i, group := range managedGroups {
+				ui.MenuOptionStatusHint(fmt.Sprint(i+1), group.label, c.includeStatus(main.Text, group.key), c.dir(group.key))
+			}
+			ui.MenuExit("0/q", "返回")
 		}
-		ui.MenuExit("0/q", "返回")
-		g, err := c.choose(len(managedGroups))
+		g, err := c.chooseDrawing(len(managedGroups), draw)
 		if err != nil {
 			return err
 		}
@@ -166,16 +176,18 @@ func (c console) reattach() error {
 
 func (c console) logs() error {
 	for !c.v.InputEnded() {
-		c.page("查看日志")
 		paths, _ := filepath.Glob("/var/log/nginx/*.log")
 		sort.Strings(paths)
-		ui.PrintInfoCard("日志信息",
-			ui.CardField{Label: "日志目录", Value: "/var/log/nginx"},
-			ui.CardField{Label: "日志文件", Value: fmt.Sprintf("%d 个", len(paths))},
-			ui.CardField{Label: "服务日志", Value: "nginx.service（systemd journal）"},
-			ui.CardField{Label: "读取行数", Value: "最近 100 行"},
-		)
-		fmt.Println()
+		draw := func() {
+			c.page("查看日志")
+			ui.PrintInfoCard("日志信息",
+				ui.CardField{Label: "日志目录", Value: "/var/log/nginx"},
+				ui.CardField{Label: "日志文件", Value: fmt.Sprintf("%d 个", len(paths))},
+				ui.CardField{Label: "服务日志", Value: "nginx.service（systemd journal）"},
+				ui.CardField{Label: "读取行数", Value: "最近 100 行"},
+			)
+			fmt.Println()
+		}
 		var groups []menuGroup
 		if len(paths) > 0 {
 			pathHints := make([]string, len(paths))
@@ -189,7 +201,7 @@ func (c console) logs() error {
 			items: []string{"nginx.service 日志", "自定义日志路径"},
 			hints: []string{"查看 nginx.service 的 systemd 日志", "输入绝对路径查看指定日志"},
 		})
-		i, e := c.pickGroups(groups)
+		i, e := c.pickGroupsPage(groups, draw)
 		if e != nil {
 			return e
 		}

@@ -113,8 +113,6 @@ type SharedMenu struct {
 
 func (m SharedMenu) Run() error {
 	for !m.View.InputEnded() {
-		m.Page()
-		ui.PrintInfoCard("公共配置", ui.CardField{Label: "目录", Value: m.Dir}, ui.CardField{Label: "影响范围", Value: "当前实例中引用这些文件的反向代理"})
 		files := make([]Edit, 0, len(SharedFiles))
 		group := MenuGroup{Title: "公共配置"}
 		for _, spec := range SharedFiles {
@@ -132,12 +130,16 @@ func (m SharedMenu) Run() error {
 			group.Items = append(group.Items, spec.Label)
 			group.Hints = append(group.Hints, spec.Name+" · "+state)
 		}
-		fmt.Println()
-		i, err := PickGroups(m.View, []MenuGroup{group, {
+		draw := func() {
+			m.Page()
+			ui.PrintInfoCard("公共配置", ui.CardField{Label: "目录", Value: m.Dir}, ui.CardField{Label: "影响范围", Value: "当前实例中引用这些文件的反向代理"})
+			fmt.Println()
+		}
+		i, err := PickGroupsPage(m.View, []MenuGroup{group, {
 			Title: "批量操作",
 			Items: []string{"已有反代接入公共配置", "恢复全部默认模板", "恢复单个默认模板"},
 			Hints: []string{"迁移内联或六文件模板，保留站点独立设置", "替换当前实例的三份公共文件", "选择某一份公共文件恢复内置模板"},
-		}})
+		}}, draw)
 		if err != nil {
 			return err
 		}
@@ -182,7 +184,7 @@ func (m SharedMenu) restoreOne(files []Edit) error {
 			hints[i] = "替换为内置默认模板"
 		}
 	}
-	i, err := PickGroups(m.View, []MenuGroup{{Title: "选择要恢复的公共文件", Items: items, Hints: hints}})
+	i, err := PickGroupsPage(m.View, []MenuGroup{{Title: "选择要恢复的公共文件", Items: items, Hints: hints}}, nil)
 	if err != nil {
 		return err
 	}
@@ -196,15 +198,19 @@ func (m SharedMenu) restoreOne(files []Edit) error {
 
 func (m SharedMenu) detail(f Edit) error {
 	for !m.View.InputEnded() {
-		m.Page(filepath.Base(f.Path))
 		text := f.Before
 		if !f.Exists {
-			fmt.Println("文件尚未创建，以下为内置模板。")
 			text = f.After
 		}
-		fmt.Println(f.Path)
-		fmt.Println(text)
-		i, err := Pick(m.View, []string{"编辑公共配置", "恢复默认模板"})
+		draw := func() {
+			m.Page(filepath.Base(f.Path))
+			if !f.Exists {
+				fmt.Println("文件尚未创建，以下为内置模板。")
+			}
+			fmt.Println(f.Path)
+			fmt.Println(text)
+		}
+		i, err := PickPage(m.View, []string{"编辑公共配置", "恢复默认模板"}, draw)
 		if err != nil {
 			return err
 		}

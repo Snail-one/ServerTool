@@ -136,36 +136,50 @@ func systemMenuGroups(installed bool) []menuGroup {
 }
 
 func (c console) chooseSystemMenu(installed bool) (int, error) {
+	return c.chooseSystemMenuWithPage(installed, nil)
+}
+
+func (c console) chooseSystemMenuWithPage(installed bool, drawPage func()) (int, error) {
 	groups := systemMenuGroups(installed)
 	total := 0
-	for index, group := range groups {
-		if index > 0 {
-			fmt.Println()
-		}
-		if group.title != "" {
-			ui.MenuSection(group.title)
-		}
-		for itemIndex, item := range group.items {
-			total++
-			key := strconv.Itoa(total)
-			hint := ""
-			if itemIndex < len(group.hints) {
-				hint = group.hints[itemIndex]
-			}
-			if hint != "" {
-				ui.MenuOptionHint(key, item, hint)
-			} else {
-				ui.MenuOption(key, item)
-			}
-		}
+	for _, group := range groups {
+		total += len(group.items)
 	}
-	if installed {
-		fmt.Println()
-		ui.MenuSection("快捷操作")
-		ui.MenuShortcutHint("u", "更新", "安装或更新系统 Nginx 与 stream 模块")
-	}
-	ui.MenuExit("0/q", "返回")
+	invalid := false
 	for {
+		if drawPage != nil {
+			drawPage()
+		}
+		for index, group := range groups {
+			if index > 0 {
+				fmt.Println()
+			}
+			if group.title != "" {
+				ui.MenuSection(group.title)
+			}
+			for itemIndex, item := range group.items {
+				key := strconv.Itoa(sumGroupItems(groups, index) + itemIndex + 1)
+				hint := ""
+				if itemIndex < len(group.hints) {
+					hint = group.hints[itemIndex]
+				}
+				if hint != "" {
+					ui.MenuOptionHint(key, item, hint)
+				} else {
+					ui.MenuOption(key, item)
+				}
+			}
+		}
+		if installed {
+			fmt.Println()
+			ui.MenuSection("快捷操作")
+			ui.MenuShortcutHint("u", "更新", "安装或更新系统 Nginx 与 stream 模块")
+		}
+		ui.MenuExit("0/q", "返回")
+		if invalid {
+			ui.InvalidChoice()
+			invalid = false
+		}
 		raw, err := c.v.AskRequired("请选择：")
 		if err != nil {
 			return 0, err
@@ -180,8 +194,16 @@ func (c console) chooseSystemMenu(installed bool) (int, error) {
 		if number, err := strconv.Atoi(choice); err == nil && number >= 1 && number <= total {
 			return number - 1, nil
 		}
-		ui.InvalidChoice()
+		invalid = true
 	}
+}
+
+func sumGroupItems(groups []menuGroup, end int) int {
+	total := 0
+	for i := 0; i < end && i < len(groups); i++ {
+		total += len(groups[i].items)
+	}
+	return total
 }
 
 func Run(v *ui.UI) error {
@@ -195,11 +217,13 @@ func Run(v *ui.UI) error {
 func systemRun(v *ui.UI, m manager) error {
 	c := console{manager: m, v: v}
 	for !v.InputEnded() {
-		c.page()
 		installed := platform.CommandExists("nginx")
-		ui.PrintInfoCard("系统 Nginx", systemFields(m, installed)...)
-		fmt.Println()
-		i, e := c.chooseSystemMenu(installed)
+		draw := func() {
+			c.page()
+			ui.PrintInfoCard("系统 Nginx", systemFields(m, installed)...)
+			fmt.Println()
+		}
+		i, e := c.chooseSystemMenuWithPage(installed, draw)
 		if e != nil {
 			return e
 		}
@@ -292,29 +316,32 @@ func (c console) install() error {
 	packages := []string{"nginx", stream}
 	labels := []string{"Nginx", "stream 模块（按发行版提供）"}
 	for !c.v.InputEnded() {
-		c.page("安装 / 更新")
 		installed, detectErr := packagemanager.Installed(pm, packagemanager.QueryOutput)
-		if detectErr != nil {
-			ui.PrintWarningCard("安装状态检测失败", ui.CardField{Label: "原因", Value: detectErr.Error()})
-		} else {
-			var fields []ui.CardField
-			for index, label := range labels {
-				status := "未安装"
-				if installed[packages[index]] {
-					status = "已安装"
-				}
-				fields = append(fields, ui.CardField{Label: label, Value: status, Detail: "软件包 " + packages[index]})
-			}
-			ui.PrintInfoCard("安装状态", fields...)
-		}
-		fmt.Println()
-		i, e := c.pickGroups([]menuGroup{
+		groups := []menuGroup{
 			{
 				title: "安装项目",
 				items: labels,
 				hints: []string{"Nginx 主程序软件包", "提供 TCP / UDP stream 支持"},
 			},
-		})
+		}
+		draw := func() {
+			c.page("安装 / 更新")
+			if detectErr != nil {
+				ui.PrintWarningCard("安装状态检测失败", ui.CardField{Label: "原因", Value: detectErr.Error()})
+			} else {
+				var fields []ui.CardField
+				for index, label := range labels {
+					status := "未安装"
+					if installed[packages[index]] {
+						status = "已安装"
+					}
+					fields = append(fields, ui.CardField{Label: label, Value: status, Detail: "软件包 " + packages[index]})
+				}
+				ui.PrintInfoCard("安装状态", fields...)
+			}
+			fmt.Println()
+		}
+		i, e := c.pickGroupsPage(groups, draw)
 		if e != nil {
 			return e
 		}
@@ -352,22 +379,26 @@ func serviceMenuGroups() []menuGroup {
 func (c console) service() error {
 	verbs := []string{"status", "start", "stop", "restart", "reload", "enable", "disable"}
 	for !c.v.InputEnded() {
-		c.page("服务管理")
-		if platform.CommandExists("nginx") {
-			ui.PrintInfoCard("服务状态",
-				ui.CardField{Label: "运行状态", Value: stateText()},
-				ui.CardField{Label: "开机自启", Value: autostartText()},
-				ui.CardField{Label: "版本", Value: versionText()},
-				ui.CardField{Label: "主配置", Value: c.main},
-			)
-		} else {
-			ui.PrintInfoCard("服务状态",
-				ui.CardField{Label: "状态", Value: "未安装"},
-				ui.CardField{Label: "主配置", Value: c.main},
-			)
+		nginxExists := platform.CommandExists("nginx")
+		statusFields := []ui.CardField{
+			{Label: "运行状态", Value: stateText()},
+			{Label: "开机自启", Value: autostartText()},
+			{Label: "版本", Value: versionText()},
+			{Label: "主配置", Value: c.main},
 		}
-		fmt.Println()
-		i, e := c.pickGroups(serviceMenuGroups())
+		draw := func() {
+			c.page("服务管理")
+			if nginxExists {
+				ui.PrintInfoCard("服务状态", statusFields...)
+			} else {
+				ui.PrintInfoCard("服务状态",
+					ui.CardField{Label: "状态", Value: "未安装"},
+					ui.CardField{Label: "主配置", Value: c.main},
+				)
+			}
+			fmt.Println()
+		}
+		i, e := c.pickGroupsPage(serviceMenuGroups(), draw)
 		if e != nil {
 			return e
 		}

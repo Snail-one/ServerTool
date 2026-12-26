@@ -340,7 +340,6 @@ func (c console) backupVersions(filter string, g backupGroup) error {
 		if filter != "" {
 			title = "查看历史并恢复"
 		}
-		c.page(title)
 		fields := []ui.CardField{
 			{Label: "备份对象", Value: g.name},
 			{Label: "历史记录", Value: fmt.Sprintf("%d 份", len(g.versions))},
@@ -349,11 +348,14 @@ func (c console) backupVersions(filter string, g backupGroup) error {
 		if filter == "" {
 			fields = append(fields, ui.CardField{Label: "类型", Value: g.kind})
 		}
-		ui.PrintInfoCard("备份信息", fields...)
-		fmt.Println()
-		printVersions(g.versions, ui.TerminalWidth())
-		ui.MenuExit("0/q", "返回")
-		i, err := c.choose(len(g.versions))
+		draw := func() {
+			c.page(title)
+			ui.PrintInfoCard("备份信息", fields...)
+			fmt.Println()
+			printVersions(g.versions, ui.TerminalWidth())
+			ui.MenuExit("0/q", "返回")
+		}
+		i, err := c.chooseDrawing(len(g.versions), draw)
 		if err != nil {
 			return err
 		}
@@ -394,18 +396,26 @@ func (c console) backups(filter string) error {
 		for _, row := range rows {
 			files[row.path] = true
 		}
-		c.page("备份与恢复")
-		ui.PrintInfoCard("备份状态",
-			ui.CardField{Label: "备份目录", Value: filepath.Join(c.store.Root, "backups", "nginx")},
-			ui.CardField{Label: "历史记录", Value: fmt.Sprintf("%d 个对象 · %d 份备份", len(groups), len(files))},
-			ui.CardField{Label: "保留策略", Value: fmt.Sprintf("每个来源最多 %d 份", storage.MaxBackupSnapshots)})
-		fmt.Println()
-		printBackupGroups(groups, ui.TerminalWidth())
-		fmt.Println()
-		ui.MenuSection("备份操作")
-		ui.MenuShortcutHint("a", "立即备份", "主配置与全部托管文件")
-		ui.MenuExit("0/q", "返回")
+		draw := func() {
+			c.page("备份与恢复")
+			ui.PrintInfoCard("备份状态",
+				ui.CardField{Label: "备份目录", Value: filepath.Join(c.store.Root, "backups", "nginx")},
+				ui.CardField{Label: "历史记录", Value: fmt.Sprintf("%d 个对象 · %d 份备份", len(groups), len(files))},
+				ui.CardField{Label: "保留策略", Value: fmt.Sprintf("每个来源最多 %d 份", storage.MaxBackupSnapshots)})
+			fmt.Println()
+			printBackupGroups(groups, ui.TerminalWidth())
+			fmt.Println()
+			ui.MenuSection("备份操作")
+			ui.MenuShortcutHint("a", "立即备份", "主配置与全部托管文件")
+			ui.MenuExit("0/q", "返回")
+		}
+		invalid := false
 		for {
+			draw()
+			if invalid {
+				ui.InvalidChoice()
+				invalid = false
+			}
 			raw, err := c.v.AskRequired("请选择：")
 			if err != nil {
 				return err
@@ -420,7 +430,7 @@ func (c console) backups(filter string) error {
 			}
 			n, err := strconv.Atoi(raw)
 			if err != nil || n < 1 || n > len(groups) {
-				ui.InvalidChoice()
+				invalid = true
 				continue
 			}
 			ui.RunAction(c.v, "读取历史版本失败", func() error { return c.child("备份与恢复").backupVersions("", groups[n-1]) })

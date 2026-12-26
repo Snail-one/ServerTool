@@ -159,11 +159,28 @@ func Pick(view *ui.UI, items []string) (int, error) {
 	if len(items) == 0 {
 		return 0, fmt.Errorf("暂无可选项目")
 	}
+	drawMenuItems(items)
+	return Choose(view, len(items))
+}
+
+// PickPage redraws the page header and items before retrying an invalid choice.
+func PickPage(view *ui.UI, items []string, drawPage func()) (int, error) {
+	if len(items) == 0 {
+		return 0, fmt.Errorf("暂无可选项目")
+	}
+	return ChooseDrawing(view, len(items), func() {
+		if drawPage != nil {
+			drawPage()
+		}
+		drawMenuItems(items)
+	})
+}
+
+func drawMenuItems(items []string) {
 	for i, name := range items {
 		ui.MenuOption(strconv.Itoa(i+1), name)
 	}
 	ui.MenuExit("0/q", "返回")
-	return Choose(view, len(items))
 }
 
 type MenuGroup struct {
@@ -173,6 +190,31 @@ type MenuGroup struct {
 }
 
 func PickGroups(view *ui.UI, groups []MenuGroup) (int, error) {
+	total, err := drawMenuGroups(groups)
+	if err != nil {
+		return 0, err
+	}
+	return Choose(view, total)
+}
+
+// PickGroupsPage redraws the page header and grouped menu before retrying.
+func PickGroupsPage(view *ui.UI, groups []MenuGroup, drawPage func()) (int, error) {
+	total := 0
+	for _, group := range groups {
+		total += len(group.Items)
+	}
+	if total == 0 {
+		return 0, fmt.Errorf("暂无可选项目")
+	}
+	return ChooseDrawing(view, total, func() {
+		if drawPage != nil {
+			drawPage()
+		}
+		_, _ = drawMenuGroups(groups)
+	})
+}
+
+func drawMenuGroups(groups []MenuGroup) (int, error) {
 	var items []string
 	for i, group := range groups {
 		if i > 0 {
@@ -199,7 +241,7 @@ func PickGroups(view *ui.UI, groups []MenuGroup) (int, error) {
 		return 0, fmt.Errorf("暂无可选项目")
 	}
 	ui.MenuExit("0/q", "返回")
-	return Choose(view, len(items))
+	return len(items), nil
 }
 
 func Choose(view *ui.UI, total int) (int, error) {
@@ -216,5 +258,32 @@ func Choose(view *ui.UI, total int) (int, error) {
 			return n - 1, nil
 		}
 		ui.InvalidChoice()
+	}
+}
+
+// ChooseDrawing redraws the full page and reports the invalid choice before
+// prompting again. draw must render the page including its menu rows.
+func ChooseDrawing(view *ui.UI, total int, draw func()) (int, error) {
+	invalid := false
+	for {
+		if draw != nil {
+			draw()
+		}
+		if invalid {
+			ui.InvalidChoice()
+			invalid = false
+		}
+		s, e := view.AskRequired("请选择：")
+		if e != nil {
+			return 0, e
+		}
+		if ui.IsReturnChoice(s) {
+			return 0, ui.ErrReturnToMenu
+		}
+		n, e := strconv.Atoi(s)
+		if e == nil && n > 0 && n <= total {
+			return n - 1, nil
+		}
+		invalid = true
 	}
 }

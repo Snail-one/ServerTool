@@ -124,8 +124,9 @@ func (c console) configureMode(old file, s site, mode string) error {
 				for i, p := range ports {
 					labels[i] = strconv.Itoa(p)
 				}
-				ui.MenuSection("选择要修改的监听项")
-				idx, err := common.Pick(c.v, labels)
+				idx, err := common.PickPage(c.v, labels, func() {
+					ui.MenuSection("选择要修改的监听项")
+				})
 				if err != nil {
 					return err
 				}
@@ -566,6 +567,7 @@ func toggle(files []file) ([]change, error) {
 	return batch, nil
 }
 func (c console) sites() error {
+	invalid := false
 	for !c.v.InputEnded() {
 		c.page("站点与转发")
 		files, e := c.list()
@@ -596,11 +598,14 @@ func (c console) sites() error {
 		ui.MenuShortcutHint("r", common.RegenerateLabel, "使用最新内置反代模板")
 		ui.MenuShortcutHint("i", "已有配置 / 导入", "导入已有站点配置")
 		ui.MenuExit("0/q", "返回")
+		if invalid {
+			ui.InvalidChoice()
+			invalid = false
+		}
 		choice, err := c.v.AskRequired("请选择：")
 		if err != nil {
 			return err
 		}
-		fmt.Println()
 		if ui.IsReturnChoice(choice) {
 			return ui.ErrReturnToMenu
 		}
@@ -614,8 +619,7 @@ func (c console) sites() error {
 		switch choice {
 		case "e":
 			if !fallback.disabled {
-				ui.InvalidChoice()
-				c.v.Pause()
+				invalid = true
 				continue
 			}
 			ui.RunAction(c.v, "启用默认兜底配置失败", func() error {
@@ -651,8 +655,7 @@ func (c console) sites() error {
 			case "fallback":
 				label, _, ok := fallback.action()
 				if !ok {
-					ui.InvalidChoice()
-					c.v.Pause()
+					invalid = true
 					continue
 				}
 				ui.RunAction(c.v, label+"失败", func() error {
@@ -681,15 +684,13 @@ func (c console) sites() error {
 				return c.child("站点与转发").existing()
 			})
 		default:
-			ui.InvalidChoice()
-			c.v.Pause()
+			invalid = true
 		}
 	}
 	return ui.ErrReturnToMenu
 }
 
 func (c console) pickAddConfig(fallback fallbackState) (string, error) {
-	c.page("添加配置")
 	items := []string{"反向代理", "静态网站", "stream 转发"}
 	hints := []string{"输入域名和代理目标", "填写已有网站目录", "配置本机端口到目标 host:port（需要 stream 模块）"}
 	kinds := []string{"proxy", "static", "stream"}
@@ -698,19 +699,19 @@ func (c console) pickAddConfig(fallback fallbackState) (string, error) {
 		hints = append(hints, hint)
 		kinds = append(kinds, "fallback")
 	}
-	index, err := c.pickGroups([]menuGroup{{title: "选择添加类型", items: items, hints: hints}})
+	index, err := c.pickGroupsPage([]menuGroup{{title: "选择添加类型", items: items, hints: hints}}, func() { c.page("添加配置") })
 	if err != nil {
 		return "", err
 	}
 	if kinds[index] != "proxy" {
 		return kinds[index], nil
 	}
-	c.page("反向代理配置方式")
-	layout, err := c.pickGroups([]menuGroup{{
+	layouts := []menuGroup{{
 		title: "选择配置方式",
 		items: []string{"公共配置", "独立配置"},
 		hints: []string{"引用公共 ssl.conf / proxy.conf，统一修改所有站点", "配置直接写入站点文件，不引用公共反代配置"},
-	}})
+	}}
+	layout, err := c.pickGroupsPage(layouts, func() { c.page("反向代理配置方式") })
 	if err != nil {
 		return "", err
 	}
@@ -733,14 +734,6 @@ func (c console) siteSettings(x file) error {
 		if !ok {
 			return ui.ErrReturnToMenu
 		}
-		c.page(filepath.Base(current.Path), "站点设置")
-		ui.PrintInfoCard("站点设置",
-			ui.CardField{Label: "站点", Value: s.Name},
-			ui.CardField{Label: "类型", Value: siteKinds[s.Kind]},
-			ui.CardField{Label: "配置文件", Value: current.Path},
-		)
-		fmt.Println()
-		ui.MenuSection("站点设置")
 		var modes, labels, hints []string
 		add := func(mode, label, hint string) {
 			modes = append(modes, mode)
@@ -764,11 +757,21 @@ func (c console) siteSettings(x file) error {
 			add("https", "HTTPS 设置", "启用或关闭 HTTPS、证书、HTTPS 端口与跳转")
 			add("advanced", "高级参数", "请求体大小、限流、访问控制、超时、缓冲、请求头与路径")
 		}
-		for i := range modes {
-			ui.MenuOptionHint(strconv.Itoa(i+1), labels[i], hints[i])
+		draw := func() {
+			c.page(filepath.Base(current.Path), "站点设置")
+			ui.PrintInfoCard("站点设置",
+				ui.CardField{Label: "站点", Value: s.Name},
+				ui.CardField{Label: "类型", Value: siteKinds[s.Kind]},
+				ui.CardField{Label: "配置文件", Value: current.Path},
+			)
+			fmt.Println()
+			ui.MenuSection("站点设置")
+			for i := range modes {
+				ui.MenuOptionHint(strconv.Itoa(i+1), labels[i], hints[i])
+			}
+			ui.MenuExit("0/q", "返回")
 		}
-		ui.MenuExit("0/q", "返回")
-		index, err := c.choose(len(modes))
+		index, err := c.chooseDrawing(len(modes), draw)
 		if err != nil {
 			return err
 		}
@@ -780,6 +783,8 @@ func (c console) siteSettings(x file) error {
 }
 
 func (c console) siteDetail(x file) error {
+	invalid := false
+siteDetailLoop:
 	for !c.v.InputEnded() {
 		c.page(filepath.Base(x.Path))
 		s, ok := decode(x.Text)
@@ -846,6 +851,10 @@ func (c console) siteDetail(x file) error {
 			}
 		}
 		ui.MenuExit("0/q", "返回")
+		if invalid {
+			ui.InvalidChoice()
+			invalid = false
+		}
 		var action int
 		for {
 			choice, err := c.v.AskRequired("请选择：")
@@ -859,8 +868,8 @@ func (c console) siteDetail(x file) error {
 			switch choice {
 			case "r":
 				if layoutAction < 0 || !s.Independent {
-					ui.InvalidChoice()
-					continue
+					invalid = true
+					continue siteDetailLoop
 				}
 				action = 8
 			case "d":
@@ -869,15 +878,15 @@ func (c console) siteDetail(x file) error {
 				action = 6
 			case "a":
 				if layoutAction < 0 {
-					ui.InvalidChoice()
-					continue
+					invalid = true
+					continue siteDetailLoop
 				}
 				action = layoutAction
 			default:
 				number, convErr := strconv.Atoi(choice)
 				if convErr != nil || number < 1 || number > 5 {
-					ui.InvalidChoice()
-					continue
+					invalid = true
+					continue siteDetailLoop
 				}
 				action = number - 1
 			}
@@ -1043,7 +1052,6 @@ func (c console) batchToggle(list siteList) error {
 func (c console) existing() error {
 	for !c.v.InputEnded() {
 		page := c.child("已有配置 / 导入")
-		page.page()
 		paths := map[string]bool{}
 		for _, pattern := range []string{"conf.d/*.conf", "sites-enabled/*", "sites-available/*", "http.d/*.conf"} {
 			found, _ := filepath.Glob(filepath.Join(c.root(), pattern))
@@ -1069,12 +1077,7 @@ func (c console) existing() error {
 			labels = append(labels, p)
 		}
 		sort.Strings(labels)
-		ui.PrintInfoCard("已有配置",
-			ui.CardField{Label: "配置来源目录", Value: c.root()},
-			ui.CardField{Label: "已发现配置", Value: fmt.Sprintf("%d 个", len(labels))},
-			ui.CardField{Label: "主配置", Value: c.main},
-		)
-		fmt.Println()
+		discoveredCount := len(labels)
 		labels = append(labels, "手动输入配置目录内路径")
 		var groups []menuGroup
 		if len(labels) > 1 {
@@ -1086,7 +1089,16 @@ func (c console) existing() error {
 			groups = append(groups, menuGroup{title: "已发现配置", items: discovered, hints: hints})
 		}
 		groups = append(groups, menuGroup{title: "手动输入", items: labels[len(labels)-1:], hints: []string{"填写 Nginx 配置目录内的绝对路径"}})
-		i, e := c.pickGroups(groups)
+		drawHeader := func() {
+			page.page()
+			ui.PrintInfoCard("已有配置",
+				ui.CardField{Label: "配置来源目录", Value: c.root()},
+				ui.CardField{Label: "已发现配置", Value: fmt.Sprintf("%d 个", discoveredCount)},
+				ui.CardField{Label: "主配置", Value: c.main},
+			)
+			fmt.Println()
+		}
+		i, e := page.pickGroupsPage(groups, drawHeader)
 		if e != nil {
 			return e
 		}
@@ -1116,29 +1128,32 @@ func (c console) existing() error {
 			continue
 		}
 		detail := page.child(filepath.Base(p))
+		detailGroups := []menuGroup{
+			{
+				title: "查看与编辑",
+				items: []string{"查看", "编辑原文件", "历史恢复"},
+				hints: []string{"显示该配置原文", "直接编辑外部配置文件", "查看并恢复该文件的历史备份"},
+			},
+			{
+				title: "导入",
+				items: []string{"导入独立 HTTP 站点（原文件保留占位注释）"},
+				hints: []string{"迁移到托管目录，原文件改为占位注释"},
+			},
+		}
 		for !c.v.InputEnded() {
-			detail.page()
 			x, e = read(p)
 			if e != nil {
 				return e
 			}
-			ui.PrintInfoCard("配置详情",
-				ui.CardField{Label: "文件", Value: p},
-				ui.CardField{Label: "状态", Value: "已有外部配置文件"},
-			)
-			fmt.Println()
-			a, e := detail.pickGroups([]menuGroup{
-				{
-					title: "查看与编辑",
-					items: []string{"查看", "编辑原文件", "历史恢复"},
-					hints: []string{"显示该配置原文", "直接编辑外部配置文件", "查看并恢复该文件的历史备份"},
-				},
-				{
-					title: "导入",
-					items: []string{"导入独立 HTTP 站点（原文件保留占位注释）"},
-					hints: []string{"迁移到托管目录，原文件改为占位注释"},
-				},
-			})
+			detailDraw := func() {
+				detail.page()
+				ui.PrintInfoCard("配置详情",
+					ui.CardField{Label: "文件", Value: p},
+					ui.CardField{Label: "状态", Value: "已有外部配置文件"},
+				)
+				fmt.Println()
+			}
+			a, e := detail.pickGroupsPage(detailGroups, detailDraw)
 			if e != nil {
 				break
 			}

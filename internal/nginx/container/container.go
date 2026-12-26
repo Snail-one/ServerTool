@@ -202,17 +202,19 @@ func containerInfoFields(c nginxContainer) []ui.CardField {
 }
 
 func (c console) pickContainer(v *ui.UI, containers []nginxContainer) (nginxContainer, error) {
-	c.page("选择容器")
-	ui.MenuSection("选择容器")
-	for i, item := range containers {
-		label := fmt.Sprintf("%s · %s · %s", engineTitle(item.engine), item.name, item.image)
-		if item.state != "" && item.state != "running" {
-			label += "（" + item.state + "）"
+	draw := func() {
+		c.page("选择容器")
+		ui.MenuSection("选择容器")
+		for i, item := range containers {
+			label := fmt.Sprintf("%s · %s · %s", engineTitle(item.engine), item.name, item.image)
+			if item.state != "" && item.state != "running" {
+				label += "（" + item.state + "）"
+			}
+			ui.MenuOption(strconv.Itoa(i+1), label)
 		}
-		ui.MenuOption(strconv.Itoa(i+1), label)
+		ui.MenuExit("0/q", "返回")
 	}
-	ui.MenuExit("0/q", "返回")
-	index, err := c.choose(len(containers))
+	index, err := c.chooseDrawing(len(containers), draw)
 	if err != nil {
 		return nginxContainer{}, err
 	}
@@ -229,21 +231,7 @@ func availableEngines() []string {
 	return engines
 }
 
-func waitForReturn(v *ui.UI) error {
-	for {
-		choice, err := v.AskRequired("请选择：")
-		if err != nil {
-			return err
-		}
-		if ui.IsReturnChoice(choice) {
-			return ui.ErrReturnToMenu
-		}
-		ui.InvalidChoice()
-	}
-}
-
 func (c console) noNginxMenu(runningCount, engineCount int) (int, error) {
-	c.page()
 	field := ui.CardField{Label: "状态", Value: "未检测到运行中的 Nginx 容器"}
 	switch {
 	case engineCount == 0:
@@ -253,21 +241,44 @@ func (c console) noNginxMenu(runningCount, engineCount int) (int, error) {
 	default:
 		field.Detail = "可安装新的 Nginx 容器，或从运行中的容器中选择"
 	}
-	ui.PrintInfoCard("容器 Nginx", field)
-	fmt.Println()
-	if engineCount == 0 {
+	draw := func() {
+		c.page()
+		ui.PrintInfoCard("容器 Nginx", field)
+		fmt.Println()
+		if engineCount == 0 {
+			ui.MenuExit("0/q", "返回")
+			return
+		}
+		ui.MenuSection("容器操作")
+		ui.MenuOptionHint("1", "安装 Nginx 容器", "拉取镜像并创建 Nginx 容器")
+		if runningCount > 0 {
+			ui.MenuOptionHint("2", "从运行中的容器中选择", "选择已有容器作为 Nginx 管理对象")
+		}
 		ui.MenuExit("0/q", "返回")
-		return 0, waitForReturn(c.v)
 	}
-	ui.MenuSection("容器操作")
-	ui.MenuOptionHint("1", "安装 Nginx 容器", "拉取镜像并创建 Nginx 容器")
+	if engineCount == 0 {
+		invalid := false
+		for {
+			draw()
+			if invalid {
+				ui.InvalidChoice()
+				invalid = false
+			}
+			choice, err := c.v.AskRequired("请选择：")
+			if err != nil {
+				return 0, err
+			}
+			if ui.IsReturnChoice(choice) {
+				return 0, ui.ErrReturnToMenu
+			}
+			invalid = true
+		}
+	}
 	total := 1
 	if runningCount > 0 {
 		total++
-		ui.MenuOptionHint(strconv.Itoa(total), "从运行中的容器中选择", "选择已有容器作为 Nginx 管理对象")
 	}
-	ui.MenuExit("0/q", "返回")
-	return c.choose(total)
+	return c.chooseDrawing(total, draw)
 }
 
 func writeIfMissing(path, content string, mode os.FileMode) error {
@@ -349,10 +360,9 @@ func (c console) installContainer() error {
 	if len(engines) == 0 {
 		return fmt.Errorf("未安装 Docker 或 Podman，请先安装容器运行时")
 	}
-	c.page("安装 Nginx 容器")
 	engine := engines[0]
 	if len(engines) > 1 {
-		index, err := c.pickEngine(engines)
+		index, err := c.pickEnginePage(engines, func() { c.page("安装 Nginx 容器") })
 		if err != nil {
 			return err
 		}
@@ -490,34 +500,50 @@ func containerMenuGroups() []menuGroup {
 }
 
 func (c console) chooseContainerMenu() (int, bool, error) {
+	return c.chooseContainerMenuWithPage(nil)
+}
+
+func (c console) chooseContainerMenuWithPage(drawPage func()) (int, bool, error) {
 	groups := containerMenuGroups()
 	total := 0
-	for index, group := range groups {
-		if index > 0 {
-			fmt.Println()
-		}
-		if group.title != "" {
-			ui.MenuSection(group.title)
-		}
-		for itemIndex, item := range group.items {
-			total++
-			key := strconv.Itoa(total)
-			hint := ""
-			if itemIndex < len(group.hints) {
-				hint = group.hints[itemIndex]
-			}
-			if hint != "" {
-				ui.MenuOptionHint(key, item, hint)
-			} else {
-				ui.MenuOption(key, item)
-			}
-		}
+	for _, group := range groups {
+		total += len(group.items)
 	}
-	fmt.Println()
-	ui.MenuSection("快捷操作")
-	ui.MenuShortcutHint("u", "更新", "拉取最新镜像并更新当前 Nginx 容器")
-	ui.MenuExit("0/q", "返回")
+	invalid := false
 	for {
+		if drawPage != nil {
+			drawPage()
+		}
+		itemNumber := 0
+		for index, group := range groups {
+			if index > 0 {
+				fmt.Println()
+			}
+			if group.title != "" {
+				ui.MenuSection(group.title)
+			}
+			for itemIndex, item := range group.items {
+				itemNumber++
+				key := strconv.Itoa(itemNumber)
+				hint := ""
+				if itemIndex < len(group.hints) {
+					hint = group.hints[itemIndex]
+				}
+				if hint != "" {
+					ui.MenuOptionHint(key, item, hint)
+				} else {
+					ui.MenuOption(key, item)
+				}
+			}
+		}
+		fmt.Println()
+		ui.MenuSection("快捷操作")
+		ui.MenuShortcutHint("u", "更新", "拉取最新镜像并更新当前 Nginx 容器")
+		ui.MenuExit("0/q", "返回")
+		if invalid {
+			ui.InvalidChoice()
+			invalid = false
+		}
 		raw, err := c.v.AskRequired("请选择：")
 		if err != nil {
 			return 0, false, err
@@ -532,7 +558,7 @@ func (c console) chooseContainerMenu() (int, bool, error) {
 		if number, err := strconv.Atoi(choice); err == nil && number >= 1 && number <= total {
 			return number - 1, false, nil
 		}
-		ui.InvalidChoice()
+		invalid = true
 	}
 }
 
@@ -556,18 +582,20 @@ func (c console) containerAction(index int, container nginxContainer) error {
 
 func (c console) containerServices(container nginxContainer, onSelect func(nginxContainer)) error {
 	for !c.v.InputEnded() {
-		c.page("服务管理")
-		ui.PrintInfoCard("容器服务", containerInfoFields(container)...)
-		fmt.Println()
-		ui.MenuSection("服务控制")
-		ui.MenuOptionHint("1", "查看容器状态", "查看容器运行时状态")
-		ui.MenuOptionHint("2", "查看容器配置", "查看镜像、启动命令、网络、端口、挂载和 Compose 内容")
-		ui.MenuOptionHint("3", "重载容器", "校验配置后重载容器内 Nginx")
-		ui.MenuOptionHint("4", "重启容器", "重启当前 Nginx 容器")
-		ui.MenuOptionHint("5", "切换容器", "选择其他运行中的 Nginx 容器")
-		ui.MenuOptionHint("6", "端口映射管理", "添加、修改或删除 TCP 映射，确认后重建容器")
-		ui.MenuExit("0/q", "返回")
-		choice, err := c.choose(6)
+		draw := func() {
+			c.page("服务管理")
+			ui.PrintInfoCard("容器服务", containerInfoFields(container)...)
+			fmt.Println()
+			ui.MenuSection("服务控制")
+			ui.MenuOptionHint("1", "查看容器状态", "查看容器运行时状态")
+			ui.MenuOptionHint("2", "查看容器配置", "查看镜像、启动命令、网络、端口、挂载和 Compose 内容")
+			ui.MenuOptionHint("3", "重载容器", "校验配置后重载容器内 Nginx")
+			ui.MenuOptionHint("4", "重启容器", "重启当前 Nginx 容器")
+			ui.MenuOptionHint("5", "切换容器", "选择其他运行中的 Nginx 容器")
+			ui.MenuOptionHint("6", "端口映射管理", "添加、修改或删除 TCP 映射，确认后重建容器")
+			ui.MenuExit("0/q", "返回")
+		}
+		choice, err := c.chooseDrawing(6, draw)
 		if err != nil {
 			return err
 		}
@@ -726,32 +754,34 @@ func (c console) updateContainer(container nginxContainer) error {
 
 func (c console) containerGlobal(container nginxContainer) error {
 	for !c.v.InputEnded() {
-		c.page("全局配置")
 		version, _ := containerNginxVersion(container)
-		ui.PrintInfoCard("容器配置",
-			ui.CardField{Label: "容器", Value: container.name, Detail: container.id},
-			ui.CardField{Label: "版本", Value: version},
-			ui.CardField{Label: "主配置", Value: "/etc/nginx/nginx.conf", Detail: "位于容器内，由镜像维护"},
-			ui.CardField{Label: "全局配置文件", Value: containerGlobalSettingPath()},
-			ui.CardField{Label: "配置目录", Value: filepath.Join(containerDataRoot, "conf.d")},
-			ui.CardField{Label: "公共配置目录", Value: sharedDir()},
-		)
-		fmt.Println()
-		ui.MenuSection("基础设置")
-		ui.MenuOptionHint("1", "性能与连接", "需要挂载主配置，当前无法配置 worker 参数")
-		ui.MenuOptionHint("2", "HTTP 设置", "请求体大小、长连接、压缩与传输")
-		ui.MenuOptionHint("3", "安全设置", "版本信息与请求超时")
-		fmt.Println()
-		ui.MenuSection("配置文件")
-		ui.MenuOptionHint("4", "查看主配置", "查看容器内 /etc/nginx/nginx.conf")
-		ui.MenuOptionHint("5", "查看完整配置", "执行 nginx -T 查看容器内完整配置")
-		ui.MenuOptionHint("6", "编辑主配置", "需要挂载主配置，当前无法持久化编辑")
-		fmt.Println()
-		ui.MenuSection("托管管理")
-		ui.MenuOptionHint("7", "托管目录管理", "查看容器配置目录与接入说明")
-		ui.MenuOptionHint("8", "公共配置管理", "查看、编辑、恢复模板或接入已有反代")
-		ui.MenuExit("0/q", "返回")
-		choice, err := c.choose(8)
+		draw := func() {
+			c.page("全局配置")
+			ui.PrintInfoCard("容器配置",
+				ui.CardField{Label: "容器", Value: container.name, Detail: container.id},
+				ui.CardField{Label: "版本", Value: version},
+				ui.CardField{Label: "主配置", Value: "/etc/nginx/nginx.conf", Detail: "位于容器内，由镜像维护"},
+				ui.CardField{Label: "全局配置文件", Value: containerGlobalSettingPath()},
+				ui.CardField{Label: "配置目录", Value: filepath.Join(containerDataRoot, "conf.d")},
+				ui.CardField{Label: "公共配置目录", Value: sharedDir()},
+			)
+			fmt.Println()
+			ui.MenuSection("基础设置")
+			ui.MenuOptionHint("1", "性能与连接", "需要挂载主配置，当前无法配置 worker 参数")
+			ui.MenuOptionHint("2", "HTTP 设置", "请求体大小、长连接、压缩与传输")
+			ui.MenuOptionHint("3", "安全设置", "版本信息与请求超时")
+			fmt.Println()
+			ui.MenuSection("配置文件")
+			ui.MenuOptionHint("4", "查看主配置", "查看容器内 /etc/nginx/nginx.conf")
+			ui.MenuOptionHint("5", "查看完整配置", "执行 nginx -T 查看容器内完整配置")
+			ui.MenuOptionHint("6", "编辑主配置", "需要挂载主配置，当前无法持久化编辑")
+			fmt.Println()
+			ui.MenuSection("托管管理")
+			ui.MenuOptionHint("7", "托管目录管理", "查看容器配置目录与接入说明")
+			ui.MenuOptionHint("8", "公共配置管理", "查看、编辑、恢复模板或接入已有反代")
+			ui.MenuExit("0/q", "返回")
+		}
+		choice, err := c.chooseDrawing(8, draw)
 		if err != nil {
 			return err
 		}
@@ -979,10 +1009,12 @@ func containerRun(v *ui.UI) error {
 			fromSelection = true
 		}
 		for !v.InputEnded() {
-			c.page()
-			ui.PrintInfoCard("容器 Nginx", containerInfoFields(selected)...)
-			fmt.Println()
-			action, update, err := c.chooseContainerMenu()
+			draw := func() {
+				c.page()
+				ui.PrintInfoCard("容器 Nginx", containerInfoFields(selected)...)
+				fmt.Println()
+			}
+			action, update, err := c.chooseContainerMenuWithPage(draw)
 			if err != nil {
 				if fromSelection {
 					break
@@ -1022,11 +1054,15 @@ func (c console) engineChoices() []string {
 }
 
 func (c console) pickEngine(engines []string) (int, error) {
+	return c.pickEnginePage(engines, nil)
+}
+
+func (c console) pickEnginePage(engines []string, drawPage func()) (int, error) {
 	hints := make([]string, len(engines))
 	for i, engine := range engines {
 		hints[i] = "使用 " + engineTitle(engine)
 	}
-	return c.pickGroups([]menuGroup{{title: "选择运行时", items: engines, hints: hints}})
+	return c.pickGroupsPage([]menuGroup{{title: "选择运行时", items: engines, hints: hints}}, drawPage)
 }
 
 func (c console) published() (string, error) {
@@ -1037,8 +1073,7 @@ func (c console) published() (string, error) {
 	for !c.v.InputEnded() {
 		engine := "docker"
 		if len(engines) > 1 {
-			c.child("选择容器").page()
-			index, err := c.pickEngine(engines)
+			index, err := c.pickEnginePage(engines, func() { c.child("选择容器").page() })
 			if err != nil {
 				return "", err
 			}
@@ -1054,13 +1089,13 @@ func (c console) published() (string, error) {
 			return "", fmt.Errorf("没有运行中的容器")
 		}
 		rows := strings.Split(out, "\n")
+		containerStep := c.child("选择容器", engineTitle(engine))
 		for !c.v.InputEnded() {
-			c.child("选择容器", engineTitle(engine)).page()
 			hints := make([]string, len(rows))
 			for i := range hints {
 				hints[i] = "选择此容器"
 			}
-			j, err := c.pickGroups([]menuGroup{{title: "选择容器", items: rows, hints: hints}})
+			j, err := containerStep.pickGroupsPage([]menuGroup{{title: "选择容器", items: rows, hints: hints}}, func() { containerStep.page() })
 			if err != nil {
 				if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
 					if len(engines) > 1 {
@@ -1104,13 +1139,13 @@ func (c console) published() (string, error) {
 				})
 				continue
 			}
+			portHints := make([]string, len(labels))
+			for i := range portHints {
+				portHints[i] = "使用此端口映射"
+			}
+			portStep := c.child("选择容器", engineTitle(engine), parts[0], "选择容器端口")
 			for !c.v.InputEnded() {
-				c.child("选择容器", engineTitle(engine), parts[0], "选择容器端口").page()
-				hints := make([]string, len(labels))
-				for i := range hints {
-					hints[i] = "使用此端口映射"
-				}
-				index, err := c.pickGroups([]menuGroup{{title: "选择容器端口", items: labels, hints: hints}})
+				index, err := portStep.pickGroupsPage([]menuGroup{{title: "选择容器端口", items: labels, hints: portHints}}, func() { portStep.page() })
 				if err != nil {
 					if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
 						break
@@ -1129,8 +1164,7 @@ func (c console) runtime() (string, string, error) {
 	if len(engines) == 0 {
 		return "", "", fmt.Errorf("未安装 Docker 或 Podman")
 	}
-	c.child("选择容器").page()
-	i, e := c.pickEngine(engines)
+	i, e := c.pickEnginePage(engines, func() { c.child("选择容器").page() })
 	if e != nil {
 		return "", "", e
 	}

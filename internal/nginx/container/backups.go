@@ -104,25 +104,33 @@ func (c console) containerBackups(container nginxContainer) error {
 			return err
 		}
 		groups := groupContainerBackups(rows)
-		c.page("备份与恢复")
-		ui.PrintInfoCard("备份状态",
-			ui.CardField{Label: "备份目录", Value: containerBackupDir()},
-			ui.CardField{Label: "历史记录", Value: fmt.Sprintf("%d 个文件 · %d 份备份", len(groups), len(rows))},
-			ui.CardField{Label: "保留策略", Value: fmt.Sprintf("每个来源最多 %d 份", storage.MaxBackupSnapshots)},
-		)
-		fmt.Println()
-		ui.MenuSection("备份文件列表")
-		if len(groups) == 0 {
-			fmt.Println("  暂无历史备份")
+		draw := func() {
+			c.page("备份与恢复")
+			ui.PrintInfoCard("备份状态",
+				ui.CardField{Label: "备份目录", Value: containerBackupDir()},
+				ui.CardField{Label: "历史记录", Value: fmt.Sprintf("%d 个文件 · %d 份备份", len(groups), len(rows))},
+				ui.CardField{Label: "保留策略", Value: fmt.Sprintf("每个来源最多 %d 份", storage.MaxBackupSnapshots)},
+			)
+			fmt.Println()
+			ui.MenuSection("备份文件列表")
+			if len(groups) == 0 {
+				fmt.Println("  暂无历史备份")
+			}
+			for index, group := range groups {
+				ui.MenuOption(strconv.Itoa(index+1), fmt.Sprintf("%s  %d 份  %s", group.name, len(group.rows), group.rows[0].date))
+			}
+			fmt.Println()
+			ui.MenuSection("备份操作")
+			ui.MenuShortcutHint("a", "立即备份", "备份容器内全部配置文件")
+			ui.MenuExit("0/q", "返回")
 		}
-		for index, group := range groups {
-			ui.MenuOption(strconv.Itoa(index+1), fmt.Sprintf("%s  %d 份  %s", group.name, len(group.rows), group.rows[0].date))
-		}
-		fmt.Println()
-		ui.MenuSection("备份操作")
-		ui.MenuShortcutHint("a", "立即备份", "备份容器内全部配置文件")
-		ui.MenuExit("0/q", "返回")
+		invalid := false
 		for {
+			draw()
+			if invalid {
+				ui.InvalidChoice()
+				invalid = false
+			}
 			raw, err := c.v.AskRequired("请选择：")
 			if err != nil {
 				return err
@@ -137,7 +145,7 @@ func (c console) containerBackups(container nginxContainer) error {
 			}
 			index, err := strconv.Atoi(raw)
 			if err != nil || index < 1 || index > len(groups) {
-				ui.InvalidChoice()
+				invalid = true
 				continue
 			}
 			group := groups[index-1]
@@ -188,20 +196,28 @@ func (c console) backupContainerConfigs() error {
 
 func (c console) containerBackupVersions(container nginxContainer, group containerBackupGroup) error {
 	for !c.v.InputEnded() {
-		c.page("备份与恢复", "历史版本")
-		ui.PrintInfoCard("备份信息",
-			ui.CardField{Label: "备份对象", Value: group.name},
-			ui.CardField{Label: "备份来源", Value: group.source},
-			ui.CardField{Label: "历史记录", Value: fmt.Sprintf("%d 份", len(group.rows))},
-			ui.CardField{Label: "保留策略", Value: fmt.Sprintf("每个来源最多 %d 份", storage.MaxBackupSnapshots)},
-		)
-		fmt.Println()
-		ui.MenuSection("历史版本")
-		for index, row := range group.rows {
-			ui.MenuOption(strconv.Itoa(index+1), fmt.Sprintf("%s  %d B", row.date, row.size))
+		draw := func() {
+			c.page("备份与恢复", "历史版本")
+			ui.PrintInfoCard("备份信息",
+				ui.CardField{Label: "备份对象", Value: group.name},
+				ui.CardField{Label: "备份来源", Value: group.source},
+				ui.CardField{Label: "历史记录", Value: fmt.Sprintf("%d 份", len(group.rows))},
+				ui.CardField{Label: "保留策略", Value: fmt.Sprintf("每个来源最多 %d 份", storage.MaxBackupSnapshots)},
+			)
+			fmt.Println()
+			ui.MenuSection("历史版本")
+			for index, row := range group.rows {
+				ui.MenuOption(strconv.Itoa(index+1), fmt.Sprintf("%s  %d B", row.date, row.size))
+			}
+			ui.MenuExit("0/q", "返回")
 		}
-		ui.MenuExit("0/q", "返回")
+		invalid := false
 		for {
+			draw()
+			if invalid {
+				ui.InvalidChoice()
+				invalid = false
+			}
 			raw, err := c.v.AskRequired("请选择：")
 			if err != nil {
 				return err
@@ -211,7 +227,7 @@ func (c console) containerBackupVersions(container nginxContainer, group contain
 			}
 			index, err := strconv.Atoi(strings.TrimSpace(raw))
 			if err != nil || index < 1 || index > len(group.rows) {
-				ui.InvalidChoice()
+				invalid = true
 				continue
 			}
 			row := group.rows[index-1]

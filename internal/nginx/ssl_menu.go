@@ -59,7 +59,6 @@ func ensureCronForRenewal(v *ui.UI) error {
 
 func sslManagement(v *ui.UI) error {
 	for !v.InputEnded() {
-		ui.StartPage("Nginx", "SSL 证书管理")
 		certs, err := ssl.List()
 		if err != nil {
 			return err
@@ -69,21 +68,24 @@ func sslManagement(v *ui.UI) error {
 			return err
 		}
 		cronInstalled := cronAvailable()
-		ui.PrintInfoCard("SSL 证书管理", sslInfoFields(certs, enabled, cronExists, cronInstalled)...)
-		fmt.Println()
-		ui.MenuSection("证书列表")
-		if len(certs) == 0 {
-			fmt.Println("  暂无证书")
+		draw := func() {
+			ui.StartPage("Nginx", "SSL 证书管理")
+			ui.PrintInfoCard("SSL 证书管理", sslInfoFields(certs, enabled, cronExists, cronInstalled)...)
+			fmt.Println()
+			ui.MenuSection("证书列表")
+			if len(certs) == 0 {
+				fmt.Println("  暂无证书")
+			}
+			for index, cert := range certs {
+				ui.MenuOption(strconv.Itoa(index+1), fmt.Sprintf("%s  %s  %s", cert.Domain, certificateSource(cert), common.Expiry(cert.Cert)))
+			}
+			fmt.Println()
+			ui.MenuShortcutHint("a", "申请 acme.sh 证书", "HTTP-01 或 DNS API 验证，泛域名请选 DNS")
+			ui.MenuShortcutHint("i", "导入已有证书", "从已有证书链和私钥导入统一证书库")
+			ui.MenuShortcutHint("m", "更多配置", "自动续签、默认邮箱、acme.sh 与 cron")
+			ui.MenuExit("0/q", "返回")
 		}
-		for index, cert := range certs {
-			ui.MenuOption(strconv.Itoa(index+1), fmt.Sprintf("%s  %s  %s", cert.Domain, certificateSource(cert), common.Expiry(cert.Cert)))
-		}
-		fmt.Println()
-		ui.MenuShortcutHint("a", "申请 acme.sh 证书", "HTTP-01 或 DNS API 验证，泛域名请选 DNS")
-		ui.MenuShortcutHint("i", "导入已有证书", "从已有证书链和私钥导入统一证书库")
-		ui.MenuShortcutHint("m", "更多配置", "自动续签、默认邮箱、acme.sh 与 cron")
-		ui.MenuExit("0/q", "返回")
-		choice, err := sslMenuChoice(v, len(certs))
+		choice, err := sslMenuChoiceWithPage(v, len(certs), draw)
 		if err != nil {
 			return err
 		}
@@ -106,40 +108,42 @@ func sslManagement(v *ui.UI) error {
 
 func sslMoreSettings(v *ui.UI) error {
 	for !v.InputEnded() {
-		ui.StartPage("Nginx", "SSL 证书管理", "更多配置")
 		enabled, cronExists, err := ssl.RenewalStatus()
 		if err != nil {
 			return err
 		}
 		cronInstalled := cronAvailable()
 		defaultEmail, _ := ssl.DefaultEmail()
-		ui.PrintInfoCard("更多配置",
-			sslRenewalField(enabled, cronExists),
-			sslEmailField(defaultEmail),
-			sslAcmeField(),
-			sslCronField(cronInstalled),
-		)
-		fmt.Println()
-		if enabled {
-			ui.MenuOptionHint("1", "关闭全部自动续签", "关闭每日自动续签任务，所有 acme.sh 证书不再自动续签")
-		} else {
-			ui.MenuOptionHint("1", "启用全部自动续签", "开启每日自动续签任务，自动续签所有 acme.sh 证书")
+		draw := func() {
+			ui.StartPage("Nginx", "SSL 证书管理", "更多配置")
+			ui.PrintInfoCard("更多配置",
+				sslRenewalField(enabled, cronExists),
+				sslEmailField(defaultEmail),
+				sslAcmeField(),
+				sslCronField(cronInstalled),
+			)
+			fmt.Println()
+			if enabled {
+				ui.MenuOptionHint("1", "关闭全部自动续签", "关闭每日自动续签任务，所有 acme.sh 证书不再自动续签")
+			} else {
+				ui.MenuOptionHint("1", "启用全部自动续签", "开启每日自动续签任务，自动续签所有 acme.sh 证书")
+			}
+			displayEmail := defaultEmail
+			if displayEmail == "" {
+				displayEmail = "未设置"
+			}
+			ui.MenuOptionHint("2", "默认账户邮箱", displayEmail+" · 申请证书时自动预填")
+			acmeLabel := "安装 acme.sh"
+			if _, err := ssl.AcmeBinary(); err == nil {
+				acmeLabel = "更新 acme.sh"
+			}
+			ui.MenuOptionHint("3", acmeLabel, "优先使用 git，无 git 时可回退源码归档")
+			if !cronInstalled {
+				ui.MenuOptionHint("4", "安装 cron 自动续签依赖", "安装 cron / crond 作为自动续签依赖")
+			}
+			ui.MenuExit("0/q", "返回")
 		}
-		displayEmail := defaultEmail
-		if displayEmail == "" {
-			displayEmail = "未设置"
-		}
-		ui.MenuOptionHint("2", "默认账户邮箱", displayEmail+" · 申请证书时自动预填")
-		acmeLabel := "安装 acme.sh"
-		if _, err := ssl.AcmeBinary(); err == nil {
-			acmeLabel = "更新 acme.sh"
-		}
-		ui.MenuOptionHint("3", acmeLabel, "优先使用 git，无 git 时可回退源码归档")
-		if !cronInstalled {
-			ui.MenuOptionHint("4", "安装 cron 自动续签依赖", "安装 cron / crond 作为自动续签依赖")
-		}
-		ui.MenuExit("0/q", "返回")
-		choice, err := sslMoreChoice(v, cronInstalled)
+		choice, err := sslMoreChoiceWithPage(v, cronInstalled, draw)
 		if err != nil {
 			if errors.Is(err, ui.ErrReturnToMenu) {
 				return ui.ErrReturnToMenu
@@ -161,7 +165,19 @@ func sslMoreSettings(v *ui.UI) error {
 }
 
 func sslMenuChoice(v *ui.UI, certCount int) (string, error) {
+	return sslMenuChoiceWithPage(v, certCount, nil)
+}
+
+func sslMenuChoiceWithPage(v *ui.UI, certCount int, draw func()) (string, error) {
+	invalid := false
 	for {
+		if draw != nil {
+			draw()
+		}
+		if invalid {
+			ui.InvalidChoice()
+			invalid = false
+		}
 		raw, err := v.AskRequired("请选择：")
 		if err != nil {
 			return "", err
@@ -177,12 +193,24 @@ func sslMenuChoice(v *ui.UI, certCount int) (string, error) {
 		if index, convErr := strconv.Atoi(choice); convErr == nil && index >= 1 && index <= certCount {
 			return choice, nil
 		}
-		ui.InvalidChoice()
+		invalid = true
 	}
 }
 
 func sslMoreChoice(v *ui.UI, cronInstalled bool) (string, error) {
+	return sslMoreChoiceWithPage(v, cronInstalled, nil)
+}
+
+func sslMoreChoiceWithPage(v *ui.UI, cronInstalled bool, draw func()) (string, error) {
+	invalid := false
 	for {
+		if draw != nil {
+			draw()
+		}
+		if invalid {
+			ui.InvalidChoice()
+			invalid = false
+		}
 		raw, err := v.AskRequired("请选择：")
 		if err != nil {
 			return "", err
@@ -199,7 +227,7 @@ func sslMoreChoice(v *ui.UI, cronInstalled bool) (string, error) {
 				return choice, nil
 			}
 		}
-		ui.InvalidChoice()
+		invalid = true
 	}
 }
 
@@ -264,12 +292,14 @@ func installAcme(v *ui.UI) error {
 	install := ssl.InstallAcmeFromArchive
 	gitAvailable := ssl.GitAvailable()
 	if gitAvailable {
-		ui.StartPage("Nginx", "SSL 证书管理", action+" acme.sh", "选择方式")
-		index, err := common.PickGroups(v, []common.MenuGroup{{
+		groups := []common.MenuGroup{{
 			Title: "安装方式",
 			Items: []string{"git 仓库", "源码归档"},
 			Hints: []string{"通过 git 克隆或更新 acme.sh 官方仓库 master 分支", "下载 GitHub master.tar.gz 源码归档并解压"},
-		}})
+		}}
+		index, err := common.PickGroupsPage(v, groups, func() {
+			ui.StartPage("Nginx", "SSL 证书管理", action+" acme.sh", "选择方式")
+		})
 		if err != nil {
 			return err
 		}
@@ -354,7 +384,6 @@ func setDefaultEmail(v *ui.UI) error {
 func pickCertificateProvider(v *ui.UI) (ssl.Provider, error) {
 	providers := ssl.Providers()
 	for !v.InputEnded() {
-		ui.StartPage("Nginx", "SSL 证书管理", "申请 acme.sh 证书", "选择证书提供商")
 		items := make([]string, 0, len(providers)+1)
 		hints := make([]string, 0, len(providers)+1)
 		for _, provider := range providers {
@@ -363,11 +392,14 @@ func pickCertificateProvider(v *ui.UI) (ssl.Provider, error) {
 		}
 		items = append(items, "自定义 ACME 服务器")
 		hints = append(hints, "填写符合 RFC 8555 的 ACME directory URL")
-		index, err := common.PickGroups(v, []common.MenuGroup{{
+		groups := []common.MenuGroup{{
 			Title: "证书提供商",
 			Items: items,
 			Hints: hints,
-		}})
+		}}
+		index, err := common.PickGroupsPage(v, groups, func() {
+			ui.StartPage("Nginx", "SSL 证书管理", "申请 acme.sh 证书", "选择证书提供商")
+		})
 		if err != nil {
 			return ssl.Provider{}, err
 		}
@@ -402,22 +434,24 @@ func pickCertificateProvider(v *ui.UI) (ssl.Provider, error) {
 func pickDNSProvider(v *ui.UI) (ssl.DNSProvider, error) {
 	providers := ssl.DNSProviders()
 	for !v.InputEnded() {
-		ui.StartPage("Nginx", "SSL 证书管理", "申请 acme.sh 证书", "选择 DNS 提供商")
-		ui.PrintInfoCard("DNS 提供商文档",
-			ui.CardField{Label: "acme.sh DNS API", Value: ssl.DNSWikiURL, Detail: "查看各 DNS API 的环境变量、权限和配置说明"},
-		)
-		fmt.Println()
 		items := make([]string, 0, len(providers))
 		hints := make([]string, 0, len(providers))
 		for _, provider := range providers {
 			items = append(items, provider.Label)
 			hints = append(hints, provider.Hint)
 		}
-		index, err := common.PickGroups(v, []common.MenuGroup{{
+		groups := []common.MenuGroup{{
 			Title: "DNS 提供商",
 			Items: items,
 			Hints: hints,
-		}})
+		}}
+		index, err := common.PickGroupsPage(v, groups, func() {
+			ui.StartPage("Nginx", "SSL 证书管理", "申请 acme.sh 证书", "选择 DNS 提供商")
+			ui.PrintInfoCard("DNS 提供商文档",
+				ui.CardField{Label: "acme.sh DNS API", Value: ssl.DNSWikiURL, Detail: "查看各 DNS API 的环境变量、权限和配置说明"},
+			)
+			fmt.Println()
+		})
 		if err != nil {
 			return ssl.DNSProvider{}, err
 		}
@@ -429,13 +463,15 @@ func pickDNSProvider(v *ui.UI) (ssl.DNSProvider, error) {
 
 func pickIssueMethod(v *ui.UI, provider ssl.Provider) (int, ssl.DNSProvider, error) {
 	methods := []string{"HTTP-01 验证（公网 80 端口）", "DNS API 验证（支持泛域名）"}
+	groups := []common.MenuGroup{{
+		Title: "验证方式",
+		Items: methods,
+		Hints: []string{"需要公网 80 端口可用", "通过域名的 DNS 提供商 API 自动添加验证记录"},
+	}}
 	for !v.InputEnded() {
-		ui.StartPage("Nginx", "SSL 证书管理", "申请 acme.sh 证书", provider.Label)
-		method, err := common.PickGroups(v, []common.MenuGroup{{
-			Title: "验证方式",
-			Items: methods,
-			Hints: []string{"需要公网 80 端口可用", "通过域名的 DNS 提供商 API 自动添加验证记录"},
-		}})
+		method, err := common.PickGroupsPage(v, groups, func() {
+			ui.StartPage("Nginx", "SSL 证书管理", "申请 acme.sh 证书", provider.Label)
+		})
 		if err != nil {
 			return 0, ssl.DNSProvider{}, err
 		}
@@ -703,6 +739,8 @@ func certificateSource(cert ssl.Certificate) string {
 }
 
 func certificateDetail(v *ui.UI, cert ssl.Certificate) error {
+	invalid := false
+certificateDetailLoop:
 	for !v.InputEnded() {
 		ui.StartPage("Nginx", "SSL 证书管理", cert.Domain)
 		fields := []ui.CardField{
@@ -728,6 +766,10 @@ func certificateDetail(v *ui.UI, cert ssl.Certificate) error {
 		ui.MenuOptionHint("3", "部署路径", "同步到自定义证书链和私钥文件")
 		ui.MenuOptionHint("4", "删除证书", "仍被 Nginx 配置引用时拒绝删除")
 		ui.MenuExit("0/q", "返回")
+		if invalid {
+			ui.InvalidChoice()
+			invalid = false
+		}
 		for {
 			raw, err := v.AskRequired("请选择：")
 			if err != nil {
@@ -771,8 +813,8 @@ func certificateDetail(v *ui.UI, cert ssl.Certificate) error {
 				}
 				break
 			default:
-				ui.InvalidChoice()
-				continue
+				invalid = true
+				continue certificateDetailLoop
 			}
 			break
 		}

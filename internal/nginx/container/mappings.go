@@ -122,8 +122,9 @@ func (c console) manageMappings(t nginxContainer, onSelect func(nginxContainer))
 	if err != nil {
 		return err
 	}
-	fmt.Println(n.describe())
 	if n.mode == "host" {
+		c.page("服务管理", "端口映射管理")
+		fmt.Println(n.describe())
 		fmt.Println("Host 网络无需映射，请在站点设置中修改监听端口。")
 		return nil
 	}
@@ -157,7 +158,11 @@ func (c console) manageMappings(t nginxContainer, onSelect func(nginxContainer))
 	for _, b := range ports {
 		items = append(items, fmt.Sprintf("修改或删除  %d → %d", b.host, b.inner))
 	}
-	index, err := c.pick(items)
+	draw := func() {
+		c.page("服务管理", "端口映射管理")
+		fmt.Println(n.describe())
+	}
+	index, err := c.pickPage(items, draw)
 	if err != nil {
 		return err
 	}

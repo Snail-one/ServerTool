@@ -34,18 +34,21 @@ func prepareHTTP01(v *ui.UI, domain string) (string, error) {
 	}
 	idx := 0
 	if len(targets) > 1 {
-		ui.StartPage("Nginx", "SSL 证书管理", "申请 acme.sh 证书", "选择 HTTP-01 验证实例")
-		ui.PrintInfoCard("HTTP-01 验证",
-			ui.CardField{Label: "域名", Value: domain},
-			ui.CardField{Label: "可用实例", Value: fmt.Sprintf("%d 个", len(targets))},
-		)
-		fmt.Println()
 		var labels []string
 		for _, t := range targets {
 			labels = append(labels, t.Label)
 		}
+		groups := []common.MenuGroup{{Title: "选择提供公网 HTTP-01 验证的实例", Items: labels}}
+		draw := func() {
+			ui.StartPage("Nginx", "SSL 证书管理", "申请 acme.sh 证书", "选择 HTTP-01 验证实例")
+			ui.PrintInfoCard("HTTP-01 验证",
+				ui.CardField{Label: "域名", Value: domain},
+				ui.CardField{Label: "可用实例", Value: fmt.Sprintf("%d 个", len(targets))},
+			)
+			fmt.Println()
+		}
 		var err error
-		idx, err = common.PickGroups(v, []common.MenuGroup{{Title: "选择提供公网 HTTP-01 验证的实例", Items: labels}})
+		idx, err = common.PickGroupsPage(v, groups, draw)
 		if err != nil {
 			return "", err
 		}

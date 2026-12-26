@@ -132,30 +132,32 @@ func (c console) containerSettingsMenu(container nginxContainer, title string, i
 			return err
 		}
 		text := string(data)
-		c.page("全局配置", title)
-		fmt.Println("仅显示容器全局配置文件中直接设置的值，未设置时使用镜像默认值。")
-		fmt.Println()
-		for i, item := range items {
-			value, err := containerSettingValue(text, item.key)
-			status := value
-			switch {
-			case !exists || value == "":
-				if err != nil {
+		draw := func() {
+			c.page("全局配置", title)
+			fmt.Println("仅显示容器全局配置文件中直接设置的值，未设置时使用镜像默认值。")
+			fmt.Println()
+			for i, item := range items {
+				value, err := containerSettingValue(text, item.key)
+				status := value
+				switch {
+				case !exists || value == "":
+					if err != nil {
+						status = "需手动编辑"
+					} else {
+						status = ui.MutedText("未设置")
+					}
+				case err != nil:
 					status = "需手动编辑"
-				} else {
-					status = ui.MutedText("未设置")
+				case value == "on":
+					status = ui.StateText("已开启", true)
+				case value == "off":
+					status = "已关闭"
 				}
-			case err != nil:
-				status = "需手动编辑"
-			case value == "on":
-				status = ui.StateText("已开启", true)
-			case value == "off":
-				status = "已关闭"
+				ui.MenuOptionStatusHint(fmt.Sprint(i+1), item.label, status, item.key)
 			}
-			ui.MenuOptionStatusHint(fmt.Sprint(i+1), item.label, status, item.key)
+			ui.MenuExit("0/q", "返回")
 		}
-		ui.MenuExit("0/q", "返回")
-		choice, err := c.choose(len(items))
+		choice, err := c.chooseDrawing(len(items), draw)
 		if err != nil {
 			return err
 		}

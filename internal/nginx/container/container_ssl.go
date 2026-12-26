@@ -186,7 +186,6 @@ func decodeContainerSite(text string) (containerSite, bool) {
 }
 
 func (c console) pickAddContainerConfig(fallback configChange) (string, error) {
-	c.page("添加配置")
 	items := []string{"反向代理", "静态网站"}
 	hints := []string{"输入域名和代理目标", "填写域名并选择证书，目标留空使用静态首页"}
 	kinds := []string{"proxy", "static"}
@@ -195,7 +194,7 @@ func (c console) pickAddContainerConfig(fallback configChange) (string, error) {
 		hints = append(hints, hint)
 		kinds = append(kinds, "fallback")
 	}
-	index, err := c.pickGroups([]menuGroup{{title: "选择添加类型", items: items, hints: hints}})
+	index, err := c.pickGroupsPage([]menuGroup{{title: "选择添加类型", items: items, hints: hints}}, func() { c.page("添加配置") })
 	if err != nil {
 		return "", err
 	}
@@ -280,6 +279,7 @@ func (c console) batchToggleContainer(container nginxContainer, list containerLi
 }
 
 func (c console) containerSites(container nginxContainer) error {
+	invalid := false
 	for !c.v.InputEnded() {
 		c.page("站点管理")
 		list, err := containerSiteConfigs()
@@ -315,6 +315,10 @@ func (c console) containerSites(container nginxContainer) error {
 		ui.MenuShortcutHint("t", "批量切换启停", "反转启用 / 停用状态")
 		ui.MenuShortcutHint("r", common.RegenerateLabel, "使用最新内置反代模板")
 		ui.MenuExit("0/q", "返回")
+		if invalid {
+			ui.InvalidChoice()
+			invalid = false
+		}
 		choice, err := c.v.AskRequired("请选择：")
 		if err != nil {
 			return err
@@ -352,8 +356,7 @@ func (c console) containerSites(container nginxContainer) error {
 			case "fallback":
 				label, _, ok := fallback.fallbackAction()
 				if !ok {
-					ui.InvalidChoice()
-					c.v.Pause()
+					invalid = true
 					continue
 				}
 				ui.RunAction(c.v, label+"失败", func() error {
@@ -382,8 +385,7 @@ func (c console) containerSites(container nginxContainer) error {
 				return c.regenerate(container, files)
 			})
 		default:
-			ui.InvalidChoice()
-			c.v.Pause()
+			invalid = true
 		}
 	}
 	return ui.ErrReturnToMenu
@@ -401,6 +403,8 @@ func (c console) regenerate(target nginxContainer, files []common.Edit) error {
 }
 
 func (c console) containerSiteDetail(container nginxContainer, confPath string) error {
+	invalid := false
+containerSiteDetailLoop:
 	for !c.v.InputEnded() {
 		data, exists, err := storage.ReadRegularFile(confPath)
 		if err != nil {
@@ -478,6 +482,10 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 			}
 		}
 		ui.MenuExit("0/q", "返回")
+		if invalid {
+			ui.InvalidChoice()
+			invalid = false
+		}
 		var number int
 		var shortcut string
 		for {
@@ -495,8 +503,8 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 			default:
 				n, convErr := strconv.Atoi(choice)
 				if convErr != nil || n < 1 || n > 5 {
-					ui.InvalidChoice()
-					continue
+					invalid = true
+					continue containerSiteDetailLoop
 				}
 				number = n
 			}
@@ -509,8 +517,8 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 			c.v.PauseWithPrompt("按回车返回站点详情…")
 		case number == 2:
 			if !ok {
-				ui.InvalidChoice()
-				continue
+				invalid = true
+				continue containerSiteDetailLoop
 			}
 			if disabled {
 				ui.RunAction(c.v, "修改站点设置失败", func() error {
@@ -579,8 +587,8 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 			}
 		case shortcut == "a":
 			if !ok || site.Target == "" {
-				ui.InvalidChoice()
-				continue
+				invalid = true
+				continue containerSiteDetailLoop
 			}
 			c.page(filepath.Base(confPath), "切换配置方式")
 			ui.RunAction(c.v, "切换配置方式失败", func() error {
@@ -588,8 +596,8 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 			})
 		case shortcut == "r":
 			if !ok || !site.Independent {
-				ui.InvalidChoice()
-				continue
+				invalid = true
+				continue containerSiteDetailLoop
 			}
 			c.page(filepath.Base(confPath), common.RegenerateLabel)
 			ui.RunAction(c.v, common.RegenerateLabel+"失败", func() error {
@@ -614,7 +622,6 @@ func (c console) containerSiteSettings(container nginxContainer, confPath string
 		if !ok {
 			return ui.ErrReturnToMenu
 		}
-		c.page(filepath.Base(confPath), "站点设置")
 		target := "静态首页"
 		if site.Target != "" {
 			target = "代理 " + common.ProxyTarget(site.Target)
@@ -630,9 +637,6 @@ func (c console) containerSiteSettings(container nginxContainer, confPath string
 		}
 		fields = append(fields, container.portFields(site)...)
 		fields = append(fields, ui.CardField{Label: "配置文件", Value: confPath})
-		ui.PrintInfoCard("站点设置", fields...)
-		fmt.Println()
-		ui.MenuSection("站点设置")
 		var modes, labels, hints []string
 		add := func(mode, label, hint string) {
 			modes = append(modes, mode)
@@ -657,11 +661,17 @@ func (c console) containerSiteSettings(container nginxContainer, confPath string
 		if site.Target != "" {
 			add("advanced", "高级参数", "请求体上限、代理超时、响应缓冲")
 		}
-		for i := range modes {
-			ui.MenuOptionHint(strconv.Itoa(i+1), labels[i], hints[i])
+		draw := func() {
+			c.page(filepath.Base(confPath), "站点设置")
+			ui.PrintInfoCard("站点设置", fields...)
+			fmt.Println()
+			ui.MenuSection("站点设置")
+			for i := range modes {
+				ui.MenuOptionHint(strconv.Itoa(i+1), labels[i], hints[i])
+			}
+			ui.MenuExit("0/q", "返回")
 		}
-		ui.MenuExit("0/q", "返回")
-		index, err := c.choose(len(modes))
+		index, err := c.chooseDrawing(len(modes), draw)
 		if err != nil {
 			return err
 		}
@@ -832,12 +842,6 @@ func (c console) pickContainerCertificate(domainName, current string) (string, e
 	if len(certs) == 1 {
 		return certs[0].Domain, nil
 	}
-	c.page("选择证书")
-	ui.PrintInfoCard("选择证书",
-		ui.CardField{Label: "站点域名", Value: domainName},
-		ui.CardField{Label: "可用证书", Value: fmt.Sprintf("%d 张", len(certs))},
-	)
-	fmt.Println()
 	labels := make([]string, len(certs))
 	for index, cert := range certs {
 		label := cert.Domain + "  " + common.Expiry(cert.Cert)
@@ -846,7 +850,15 @@ func (c console) pickContainerCertificate(domainName, current string) (string, e
 		}
 		labels[index] = label
 	}
-	index, err := common.Pick(c.v, labels)
+	draw := func() {
+		c.page("选择证书")
+		ui.PrintInfoCard("选择证书",
+			ui.CardField{Label: "站点域名", Value: domainName},
+			ui.CardField{Label: "可用证书", Value: fmt.Sprintf("%d 张", len(certs))},
+		)
+		fmt.Println()
+	}
+	index, err := common.PickPage(c.v, labels, draw)
 	if err != nil {
 		return "", err
 	}
@@ -965,12 +977,12 @@ func (c console) toggleContainerSiteLayout(container nginxContainer, site contai
 }
 
 func (c console) pickContainerSiteLayout() (bool, error) {
-	c.page("反向代理配置方式")
-	index, err := c.pickGroups([]menuGroup{{
+	groups := []menuGroup{{
 		title: "选择配置方式",
 		items: []string{"公共配置", "独立配置"},
 		hints: []string{"引用公共 ssl.conf / proxy.conf，统一修改所有站点", "配置直接写入站点文件，不引用公共反代配置；留空目标仍为静态首页"},
-	}})
+	}}
+	index, err := c.pickGroupsPage(groups, func() { c.page("反向代理配置方式") })
 	if err != nil {
 		return false, err
 	}

@@ -27,7 +27,6 @@ func showActions(name string, actions []certAction) {
 
 func (c console) actionMenu(sites []file) error {
 	for !c.v.InputEnded() {
-		c.page("证书动作")
 		var names []string
 		certs, err := ssl.List()
 		if err != nil {
@@ -58,10 +57,16 @@ func (c console) actionMenu(sites []file) error {
 		slices.Sort(names)
 		names = slices.Compact(names)
 		if len(names) == 0 {
-			fmt.Println("  暂无可配置证书动作的域名")
-			fmt.Println()
-			ui.MenuExit("0/q", "返回")
+			invalid := false
 			for {
+				c.page("证书动作")
+				fmt.Println("  暂无可配置证书动作的域名")
+				fmt.Println()
+				ui.MenuExit("0/q", "返回")
+				if invalid {
+					ui.InvalidChoice()
+					invalid = false
+				}
 				choice, err := c.v.AskRequired("请选择：")
 				if err != nil {
 					return err
@@ -69,15 +74,18 @@ func (c console) actionMenu(sites []file) error {
 				if ui.IsReturnChoice(choice) {
 					return ui.ErrReturnToMenu
 				}
-				ui.InvalidChoice()
+				invalid = true
 			}
 		}
-		fmt.Println("  请选择签发时的主域名，未部署的站点可预先设置")
 		hints := make([]string, len(names))
 		for i := range hints {
 			hints[i] = "配置该域名的证书动作"
 		}
-		i, err := c.pickGroups([]menuGroup{{title: "证书域名", items: names, hints: hints}})
+		draw := func() {
+			c.page("证书动作")
+			fmt.Println("  请选择签发时的主域名，未部署的站点可预先设置")
+		}
+		i, err := c.pickGroupsPage([]menuGroup{{title: "证书域名", items: names, hints: hints}}, draw)
 		if err != nil {
 			return err
 		}
@@ -98,6 +106,7 @@ func (c console) editActions(name string) error {
 		return err
 	}
 	draft := slices.Clone(initial)
+	invalid := false
 	for {
 		c.page(name)
 		auto, e := c.automaticActions(name)
@@ -118,6 +127,10 @@ func (c console) editActions(name string) error {
 		ui.MenuOptionHint("t", "实际测试当前列表", "立即以 root 执行自定义动作列表")
 		ui.MenuOptionHint("s", "保存", "保存动作并在部署或续签后执行")
 		ui.MenuExit("0/q", "放弃修改并返回")
+		if invalid {
+			ui.InvalidChoice()
+			invalid = false
+		}
 		choice, err := c.v.AskRequired("请选择：")
 		if err != nil {
 			return err
@@ -196,7 +209,7 @@ func (c console) editActions(name string) error {
 			fmt.Println("已保存证书动作", name)
 			return nil
 		default:
-			ui.InvalidChoice()
+			invalid = true
 		}
 	}
 }
@@ -228,8 +241,7 @@ func (c console) actionIndices(count int) ([]int, error) {
 func (c console) addActions() ([]certAction, error) {
 	kinds := []string{"nginx", "docker", "podman", "reload", "restart", "script", "command", "docker-nginx", "podman-nginx"}
 	labels := []string{"检查并重载宿主机 Nginx", "重启 Docker 容器", "重启 Podman 容器", "重载 systemd 服务", "重启 systemd 服务", "执行自定义脚本", "执行自定义命令", "重载 Docker 容器内 Nginx", "重载 Podman 容器内 Nginx"}
-	c.child("添加动作").page()
-	i, e := c.pickGroups([]menuGroup{
+	groups := []menuGroup{
 		{
 			title: "服务与容器",
 			items: labels[:5],
@@ -245,7 +257,9 @@ func (c console) addActions() ([]certAction, error) {
 			items: labels[7:],
 			hints: []string{"在指定 Docker 容器内重载 Nginx", "在指定 Podman 容器内重载 Nginx"},
 		},
-	})
+	}
+	draw := func() { c.child("添加动作").page() }
+	i, e := c.pickGroupsPage(groups, draw)
 	if e != nil {
 		return nil, e
 	}
