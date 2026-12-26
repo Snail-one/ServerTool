@@ -49,7 +49,7 @@ func Run(view *ui.UI) error {
 		ui.MenuOptionHint("3", "调整 Swap 大小", swapPath)
 		ui.MenuExit("0/q", "返回")
 
-		choice, err := view.Ask("请选择：")
+		choice, err := view.AskRequired("请选择：")
 		if err != nil {
 			return err
 		}

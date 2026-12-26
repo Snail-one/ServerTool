@@ -31,7 +31,7 @@ func Run(view *ui.UI) error {
 		ui.MenuOptionHint("6", "移除日志轮转", "恢复默认日志设置，并尝试重启 Docker")
 		ui.MenuExit("0/q", "返回")
 
-		choice, err := view.Ask("请选择：")
+		choice, err := view.AskRequired("请选择：")
 		if err != nil {
 			return err
 		}

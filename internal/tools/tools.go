@@ -50,7 +50,7 @@ func Run(view *ui.UI, report *startup.Report) error {
 		ui.MenuShortcutHint("c", "查看本次启动信息", "")
 		ui.MenuExit("0/q", "返回")
 
-		choice, err := view.Ask("请选择：")
+		choice, err := view.AskRequired("请选择：")
 		if err != nil {
 			return err
 		}

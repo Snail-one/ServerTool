@@ -90,6 +90,10 @@ func (e *lineEditor) apply(key string) {
 }
 
 func (u *UI) editLine(secret bool, columns, prefix int) (value string, err error) {
+	return u.editLineMode(secret, columns, prefix, false)
+}
+
+func (u *UI) editLineMode(secret bool, columns, prefix int, required bool) (value string, err error) {
 	var e lineEditor
 	defer func() {
 		u.screen.Lock()
@@ -129,6 +133,9 @@ func (u *UI) editLine(secret bool, columns, prefix int) (value string, err error
 			return "", io.EOF
 		}
 		if key == "\n" || key == "\r" {
+			if required && strings.TrimSpace(strings.Join(e.text, "")) == "" {
+				continue
+			}
 			if extra, err := u.drainBurst(); err != nil {
 				return "", err
 			} else if extra {

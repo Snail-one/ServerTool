@@ -29,7 +29,7 @@ func Run(view *ui.UI) error {
 		ui.MenuOption("4", "查看生效配置")
 		ui.MenuExit("0/q", "返回")
 
-		choice, err := view.Ask("请选择：")
+		choice, err := view.AskRequired("请选择：")
 		if err != nil {
 			return err
 		}

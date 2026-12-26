@@ -119,7 +119,13 @@ func chooseRuntime(view *ui.UI, installed []Runtime) (string, error) {
 		if defaultName != "" {
 			prompt = "请选择（直接回车选择 " + runtimeDisplayName(defaultName) + "）："
 		}
-		choice, err := view.Ask(prompt)
+		var choice string
+		var err error
+		if defaultName != "" {
+			choice, err = view.Ask(prompt)
+		} else {
+			choice, err = view.AskRequired(prompt)
+		}
 		if err != nil {
 			return "", err
 		}

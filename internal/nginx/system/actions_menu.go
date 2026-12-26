@@ -62,7 +62,7 @@ func (c console) actionMenu(sites []file) error {
 			fmt.Println()
 			ui.MenuExit("0/q", "返回")
 			for {
-				choice, err := c.v.Ask("请选择：")
+				choice, err := c.v.AskRequired("请选择：")
 				if err != nil {
 					return err
 				}
@@ -118,7 +118,7 @@ func (c console) editActions(name string) error {
 		ui.MenuOptionHint("t", "实际测试当前列表", "立即以 root 执行自定义动作列表")
 		ui.MenuOptionHint("s", "保存", "保存动作并在部署或续签后执行")
 		ui.MenuExit("0/q", "放弃修改并返回")
-		choice, err := c.v.Ask("请选择：")
+		choice, err := c.v.AskRequired("请选择：")
 		if err != nil {
 			return err
 		}

@@ -87,7 +87,7 @@ func (c console) global() error {
 		if !main.Exists {
 			ui.MenuExit("0/q", "返回")
 			for {
-				choice, err := c.v.Ask("请选择：")
+				choice, err := c.v.AskRequired("请选择：")
 				if err != nil {
 					return err
 				}

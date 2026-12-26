@@ -315,7 +315,7 @@ func (c console) containerSites(container nginxContainer) error {
 		ui.MenuShortcutHint("t", "批量切换启停", "反转启用 / 停用状态")
 		ui.MenuShortcutHint("r", common.RegenerateLabel, "使用最新内置反代模板")
 		ui.MenuExit("0/q", "返回")
-		choice, err := c.v.Ask("请选择：")
+		choice, err := c.v.AskRequired("请选择：")
 		if err != nil {
 			return err
 		}
@@ -481,7 +481,7 @@ func (c console) containerSiteDetail(container nginxContainer, confPath string) 
 		var number int
 		var shortcut string
 		for {
-			raw, err := c.v.Ask("请选择：")
+			raw, err := c.v.AskRequired("请选择：")
 			if err != nil {
 				return err
 			}

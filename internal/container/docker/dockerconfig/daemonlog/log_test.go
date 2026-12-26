@@ -454,6 +454,10 @@ func (f *fakePromptReader) Ask(string) (string, error) {
 	return answer, nil
 }
 
+func (f *fakePromptReader) AskRequired(prompt string) (string, error) {
+	return f.Ask(prompt)
+}
+
 func (f *fakePromptReader) Confirm(prompt string) (bool, error) {
 	f.confirmPrompts = append(f.confirmPrompts, prompt)
 	if len(f.confirms) == 0 {

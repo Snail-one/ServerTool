@@ -39,7 +39,11 @@ func askChoice(view *UI, prompt, fallback string, choices map[string]string, dra
 				draw()
 				InvalidChoice()
 			}
-			value, err = view.Ask(prompt)
+			if fallback == "" {
+				value, err = view.AskRequired(prompt)
+			} else {
+				value, err = view.Ask(prompt)
+			}
 		}
 		if err != nil {
 			return "", err

@@ -406,7 +406,7 @@ func (c console) backups(filter string) error {
 		ui.MenuShortcutHint("a", "立即备份", "主配置与全部托管文件")
 		ui.MenuExit("0/q", "返回")
 		for {
-			raw, err := c.v.Ask("请选择：")
+			raw, err := c.v.AskRequired("请选择：")
 			if err != nil {
 				return err
 			}

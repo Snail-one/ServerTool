@@ -46,6 +46,7 @@ type podmanUninstaller struct {
 
 type uninstallPrompter interface {
 	Ask(string) (string, error)
+	AskRequired(string) (string, error)
 	Confirm(string) (bool, error)
 }
 
@@ -79,7 +80,7 @@ func selectPodmanUninstallMode(view uninstallPrompter) (bool, bool, error) {
 	ui.MenuOptionHint("2", "完全卸载", "永久删除容器、镜像和卷数据")
 	ui.MenuExit("0/q", "返回")
 	for {
-		choice, err := view.Ask("请选择：")
+		choice, err := view.AskRequired("请选择：")
 		if err != nil {
 			return false, false, err
 		}

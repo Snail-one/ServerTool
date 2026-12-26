@@ -25,7 +25,7 @@ func ChooseInstall(view *ui.UI, checkAvailable func() error) error {
 			ui.InvalidChoice()
 			invalidChoice = false
 		}
-		choice, err := view.Ask("请选择：")
+		choice, err := view.AskRequired("请选择：")
 		if err != nil {
 			return err
 		}

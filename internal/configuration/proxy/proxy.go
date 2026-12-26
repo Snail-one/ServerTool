@@ -348,7 +348,7 @@ func confirmUnmanagedProxyOverride(view *ui.UI, bashrc string) (bool, error) {
 	ui.MenuExit("0/q", "取消")
 
 	for {
-		choice, err := view.Ask("请选择：")
+		choice, err := view.AskRequired("请选择：")
 		if err != nil {
 			return false, err
 		}

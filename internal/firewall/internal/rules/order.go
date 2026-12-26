@@ -111,7 +111,7 @@ func (session Session) ReorderAllowRulesDraft(view *ui.UI, rules []Rule) ([]Rule
 		ui.MenuShortcutHint("r", "还原进入本页时的顺序", "撤销本次排序调整")
 		ui.MenuShortcutHint("s", "采用顺序并返回", "返回"+session.title+"后统一保存")
 		ui.MenuExit("0/q", exit)
-		choice, err := view.Ask("请选择操作或规则：")
+		choice, err := view.AskRequired("请选择操作或规则：")
 		if err != nil {
 			return nil, err
 		}

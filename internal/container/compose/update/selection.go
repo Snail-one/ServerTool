@@ -229,7 +229,7 @@ func (r Runtime) Run(view *ui.UI) error {
 			ui.MenuShortcutHint("a", "更新全部可选项目", fmt.Sprintf("共 %d 个", len(projects)))
 			ui.MenuExit("0/q", "返回 Compose")
 			for {
-				raw, err := view.Ask("请选择项目编号（多选用空格或逗号分隔）：")
+				raw, err := view.AskRequired("请选择项目编号（多选用空格或逗号分隔）：")
 				if err != nil {
 					return err
 				}

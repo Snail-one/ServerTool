@@ -96,6 +96,38 @@ func TestAskRetriesCorruptionWithoutEchoingInput(t *testing.T) {
 	}
 }
 
+func TestAskRequiredIgnoresBlankLinesWithoutRepeatingPrompt(t *testing.T) {
+	view := &UI{reader: bufio.NewReader(strings.NewReader("\n  \n2\nnext\n"))}
+	var value string
+	var err error
+	output := captureStdout(t, func() {
+		value, err = view.AskRequired("请选择：")
+	})
+	if err != nil || value != "2" {
+		t.Fatalf("AskRequired() = %q, %v", value, err)
+	}
+	if strings.Count(output, "请选择") != 1 {
+		t.Fatalf("prompt repeated for blank lines: %q", output)
+	}
+	if strings.Contains(output, "无效选项") {
+		t.Fatalf("blank lines produced invalid message: %q", output)
+	}
+	if next, err := view.ReadLine(); err != nil || next != "next" {
+		t.Fatalf("next input = %q, %v", next, err)
+	}
+}
+
+func TestEditLineRequiredIgnoresBlankEnter(t *testing.T) {
+	view := &UI{reader: bufio.NewReader(strings.NewReader("\n\n2\nnext\n"))}
+	got, err := view.editLineMode(false, 80, 5, true)
+	if err != nil || got != "2" {
+		t.Fatalf("editLineMode() = %q, %v", got, err)
+	}
+	if next, err := view.ReadLine(); err != nil || next != "next" {
+		t.Fatalf("next input = %q, %v", next, err)
+	}
+}
+
 func TestConfirmRetriesUnknownAnswersAndPreservesNavigation(t *testing.T) {
 	for _, answer := range []string{"y", "n", "q"} {
 		view := &UI{reader: bufio.NewReader(strings.NewReader("maybe\n" + answer + "\nnext\n"))}

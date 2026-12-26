@@ -51,6 +51,7 @@ type writeDockerDaemonLogConfigResult struct {
 
 type promptReader interface {
 	Ask(prompt string) (string, error)
+	AskRequired(prompt string) (string, error)
 	Confirm(prompt string) (bool, error)
 }
 
@@ -181,7 +182,7 @@ func logRotationPromptSteps(view promptReader, rotation *logRotationConfig) []ui
 			ui.MenuOptionHint("4", "自定义配置", "max-size / max-file")
 			ui.MenuExit("0/q", "返回 Docker 配置")
 			for {
-				choice, err := view.Ask("请选择：")
+				choice, err := view.AskRequired("请选择：")
 				if err != nil {
 					return err
 				}

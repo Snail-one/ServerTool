@@ -45,7 +45,7 @@ func manageContainers(view *ui.UI) error {
 		printContainers(conts)
 		fmt.Println()
 
-		raw, err := view.Ask("请选择容器编号（0/q 返回）：")
+		raw, err := view.AskRequired("请选择容器编号（0/q 返回）：")
 		if err != nil {
 			return err
 		}
@@ -128,7 +128,7 @@ func manageSingleContainer(view *ui.UI, c containerInfo) error {
 		}
 		ui.MenuExit("0/q", "返回")
 
-		raw, err := view.Ask("请选择：")
+		raw, err := view.AskRequired("请选择：")
 		if err != nil {
 			return err
 		}

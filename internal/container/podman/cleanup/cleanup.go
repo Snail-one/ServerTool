@@ -50,7 +50,7 @@ func Run(view *ui.UI, display string) error {
 		showOptions("数据卷", 10, 10)
 		ui.MenuExit("0/q", "返回")
 
-		choice, err := view.Ask("请选择：")
+		choice, err := view.AskRequired("请选择：")
 		if err != nil {
 			return err
 		}

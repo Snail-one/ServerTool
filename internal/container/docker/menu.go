@@ -42,7 +42,7 @@ func Run(view *ui.UI, current func() (display string, ok bool), backToChooser bo
 		ui.MenuOptionHint("5", uninstallLabel(display), "可选择保留或永久删除数据")
 		ui.MenuExit("0/q", "返回")
 
-		choice, err := view.Ask("请选择：")
+		choice, err := view.AskRequired("请选择：")
 		if err != nil {
 			return err
 		}

@@ -76,7 +76,7 @@ func runMenu(view *ui.UI, account *system.Account, steps []cleanupStep) error {
 		ui.MenuOptionHint(vscodeChoice, "彻底删除 VS Code Server", "当前配置用户的 Remote-SSH 服务端及其数据")
 		ui.MenuExit("0/q", "返回")
 
-		choice, err := view.Ask("请选择：")
+		choice, err := view.AskRequired("请选择：")
 		if err != nil {
 			return err
 		}

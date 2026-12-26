@@ -109,7 +109,7 @@ func (session Session) editSourceRulesDraft(view *ui.UI, original, draft string,
 		if len(rules) > 0 {
 			prompt = "请输入规则序号、完整 ID 或操作："
 		}
-		choice, err := view.Ask(prompt)
+		choice, err := view.AskRequired(prompt)
 		if err != nil {
 			return "", err
 		}

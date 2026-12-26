@@ -190,7 +190,7 @@ func (session Session) EditPolicyDraft(view *ui.UI, original string, generating 
 			fmt.Println(ui.WarningBoldText(warning))
 			fmt.Println()
 		}
-		choice, err := view.Ask("请选择：")
+		choice, err := view.AskRequired("请选择：")
 		if err != nil {
 			return "", err
 		}
@@ -504,7 +504,7 @@ func (session Session) changePolicyLists(view *ui.UI, content string, indices []
 			}
 			ui.MenuExit("0/q", "返回操作选择")
 			for {
-				raw, err := view.Ask("请输入要编辑的条目序号（0/q 返回）：")
+				raw, err := view.AskRequired("请输入要编辑的条目序号（0/q 返回）：")
 				if err != nil {
 					return err
 				}

@@ -72,7 +72,7 @@ func (inventory *Inventory) Run(view *ui.UI) error {
 		ui.MenuOptionHint("r", "刷新安装状态", "重新检测工具是否已安装")
 		ui.MenuExit("0/q", "返回")
 
-		choice, err := view.Ask("请选择：")
+		choice, err := view.AskRequired("请选择：")
 		if err != nil {
 			return err
 		}

@@ -16,7 +16,7 @@ func ChooseRuleID(view *ui.UI, rules []Rule) (string, error) {
 		return "", fmt.Errorf("没有可选择的规则")
 	}
 	for {
-		id, err := view.Ask("请输入列表序号或完整规则 ID（0/q 返回）：")
+		id, err := view.AskRequired("请输入列表序号或完整规则 ID（0/q 返回）：")
 		if err != nil {
 			return "", err
 		}

@@ -81,6 +81,9 @@ func TestChooseIgnoresBlankLinesWithoutInvalidFlood(t *testing.T) {
 	if count := strings.Count(output, "无效选项"); count != 1 {
 		t.Fatalf("invalid message appeared %d times, want 1:\n%s", count, output)
 	}
+	if count := strings.Count(output, "请选择"); count != 2 {
+		t.Fatalf("prompt appeared %d times, want 2 (invalid retry only):\n%s", count, output)
+	}
 }
 
 func TestChooseBlankLinesThenReturn(t *testing.T) {
@@ -94,6 +97,9 @@ func TestChooseBlankLinesThenReturn(t *testing.T) {
 	}
 	if strings.Contains(output, "无效选项") {
 		t.Fatalf("blank lines produced invalid message:\n%s", output)
+	}
+	if count := strings.Count(output, "请选择"); count != 1 {
+		t.Fatalf("blank lines reprinted prompt %d times:\n%s", count, output)
 	}
 }
 

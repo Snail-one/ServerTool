@@ -50,7 +50,7 @@ func (a *App) Run() error {
 			invalidChoice = false
 		}
 
-		choice, err := a.ui.Ask("请选择：")
+		choice, err := a.ui.AskRequired("请选择：")
 		if a.ui.InputEnded() {
 			break
 		}
@@ -131,7 +131,7 @@ func (a *App) runApplicationServices(menuStatus *status.Status) error {
 			ui.InvalidChoice()
 			invalidChoice = false
 		}
-		choice, err := a.ui.Ask("请选择：")
+		choice, err := a.ui.AskRequired("请选择：")
 		if a.ui.InputEnded() {
 			return ui.ErrReturnToMenu
 		}

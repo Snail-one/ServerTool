@@ -123,7 +123,7 @@ func (c console) containerBackups(container nginxContainer) error {
 		ui.MenuShortcutHint("a", "立即备份", "备份容器内全部配置文件")
 		ui.MenuExit("0/q", "返回")
 		for {
-			raw, err := c.v.Ask("请选择：")
+			raw, err := c.v.AskRequired("请选择：")
 			if err != nil {
 				return err
 			}
@@ -202,7 +202,7 @@ func (c console) containerBackupVersions(container nginxContainer, group contain
 		}
 		ui.MenuExit("0/q", "返回")
 		for {
-			raw, err := c.v.Ask("请选择：")
+			raw, err := c.v.AskRequired("请选择：")
 			if err != nil {
 				return err
 			}

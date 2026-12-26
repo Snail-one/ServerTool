@@ -204,16 +204,12 @@ func PickGroups(view *ui.UI, groups []MenuGroup) (int, error) {
 
 func Choose(view *ui.UI, total int) (int, error) {
 	for {
-		s, e := view.Ask("请选择：")
+		s, e := view.AskRequired("请选择：")
 		if e != nil {
 			return 0, e
 		}
 		if ui.IsReturnChoice(s) {
 			return 0, ui.ErrReturnToMenu
-		}
-		if s == "" {
-			// 空回车只重新提示，不重复输出错误，避免连续回车刷屏。
-			continue
 		}
 		n, e := strconv.Atoi(s)
 		if e == nil && n > 0 && n <= total {

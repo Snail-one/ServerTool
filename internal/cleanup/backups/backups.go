@@ -162,7 +162,7 @@ func Run(view *ui.UI) error {
 		ui.MenuOptionHint("5", "清理全部备份", "永久删除全部模块备份")
 		ui.MenuOptionHint("6", "清理旧备份", "列出旧位置文件，确认后删除")
 		ui.MenuExit("0/q", "返回")
-		choice, err := view.Ask("请选择：")
+		choice, err := view.AskRequired("请选择：")
 		if err != nil {
 			return err
 		}

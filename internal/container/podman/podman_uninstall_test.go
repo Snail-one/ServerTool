@@ -23,6 +23,10 @@ func (prompt *fakeDockerUninstallPrompt) Ask(string) (string, error) {
 	return answer, nil
 }
 
+func (prompt *fakeDockerUninstallPrompt) AskRequired(string) (string, error) {
+	return prompt.Ask("")
+}
+
 func (prompt *fakeDockerUninstallPrompt) Confirm(string) (bool, error) {
 	return prompt.confirm, nil
 }

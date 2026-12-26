@@ -44,7 +44,12 @@ func Run(view *ui.UI, name string, load func() (Snapshot, error), quickConfig fu
 		ui.MenuSection("操作")
 		ui.MenuShortcutHint("g", "快速配置", "复制本机配置或粘贴对端配置")
 		ui.MenuExit("0/q", "返回接口菜单")
-		choice, err := view.Ask("请选择对端或操作：")
+		var choice string
+		if len(snapshot.AllowedIPs) == 0 {
+			choice, err = view.Ask("请选择对端或操作：")
+		} else {
+			choice, err = view.AskRequired("请选择对端或操作：")
+		}
 		if err != nil {
 			return err
 		}

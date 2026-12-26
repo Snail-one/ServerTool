@@ -162,7 +162,7 @@ func sslMoreSettings(v *ui.UI) error {
 
 func sslMenuChoice(v *ui.UI, certCount int) (string, error) {
 	for {
-		raw, err := v.Ask("请选择：")
+		raw, err := v.AskRequired("请选择：")
 		if err != nil {
 			return "", err
 		}
@@ -183,7 +183,7 @@ func sslMenuChoice(v *ui.UI, certCount int) (string, error) {
 
 func sslMoreChoice(v *ui.UI, cronInstalled bool) (string, error) {
 	for {
-		raw, err := v.Ask("请选择：")
+		raw, err := v.AskRequired("请选择：")
 		if err != nil {
 			return "", err
 		}
@@ -729,7 +729,7 @@ func certificateDetail(v *ui.UI, cert ssl.Certificate) error {
 		ui.MenuOptionHint("4", "删除证书", "仍被 Nginx 配置引用时拒绝删除")
 		ui.MenuExit("0/q", "返回")
 		for {
-			raw, err := v.Ask("请选择：")
+			raw, err := v.AskRequired("请选择：")
 			if err != nil {
 				return err
 			}

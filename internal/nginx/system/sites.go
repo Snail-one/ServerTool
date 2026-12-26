@@ -596,7 +596,7 @@ func (c console) sites() error {
 		ui.MenuShortcutHint("r", common.RegenerateLabel, "使用最新内置反代模板")
 		ui.MenuShortcutHint("i", "已有配置 / 导入", "导入已有站点配置")
 		ui.MenuExit("0/q", "返回")
-		choice, err := c.v.Ask("请选择：")
+		choice, err := c.v.AskRequired("请选择：")
 		if err != nil {
 			return err
 		}
@@ -848,7 +848,7 @@ func (c console) siteDetail(x file) error {
 		ui.MenuExit("0/q", "返回")
 		var action int
 		for {
-			choice, err := c.v.Ask("请选择：")
+			choice, err := c.v.AskRequired("请选择：")
 			if err != nil {
 				return err
 			}

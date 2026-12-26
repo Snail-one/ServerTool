@@ -129,7 +129,7 @@ func manageRunning(view *ui.UI) error {
 			printComposeProjects(projects)
 			fmt.Println()
 
-			raw, err := view.Ask("请选择项目编号（0/q 返回）：")
+			raw, err := view.AskRequired("请选择项目编号（0/q 返回）：")
 			if err != nil {
 				return err
 			}
@@ -176,7 +176,7 @@ func manageSingleProject(view *ui.UI, compose update.ComposeCommand, dir string)
 		ui.MenuOptionHint("4", "删除 Compose 项目资源", compose.Display+" down")
 		ui.MenuExit("0/q", "返回")
 
-		raw, err := view.Ask("请选择：")
+		raw, err := view.AskRequired("请选择：")
 		if err != nil {
 			return err
 		}

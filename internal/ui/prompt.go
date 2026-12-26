@@ -44,17 +44,24 @@ func (u *UI) finishInput(err error) {
 }
 
 func (u *UI) Ask(prompt string) (string, error) {
-	return u.ask(prompt, false)
+	return u.ask(prompt, false, false)
 }
 
+// AskSecret reads a hidden value.
 func (u *UI) AskSecret(prompt string) (string, error) {
-	return u.ask(prompt, true)
+	return u.ask(prompt, true, false)
 }
 
-func (u *UI) ask(prompt string, secret bool) (string, error) {
+// AskRequired behaves like Ask but keeps waiting when the user submits an
+// empty line. Interactive prompts update in place without reprinting.
+func (u *UI) AskRequired(prompt string) (string, error) {
+	return u.ask(prompt, false, true)
+}
+
+func (u *UI) ask(prompt string, secret, required bool) (string, error) {
 	prompt = normalizePrompt(prompt)
 	for {
-		value, err := u.readInput(prompt, secret)
+		value, err := u.readInput(prompt, secret, required)
 		if !errors.Is(err, input.ErrInvalid) {
 			return value, err
 		}
@@ -64,10 +71,10 @@ func (u *UI) ask(prompt string, secret bool) (string, error) {
 
 // ReadLine consumes one response without printing a prompt.
 func (u *UI) ReadLine() (string, error) {
-	return u.readInput("", false)
+	return u.readInput("", false, false)
 }
 
-func (u *UI) readInput(prompt string, secret bool) (value string, err error) {
+func (u *UI) readInput(prompt string, secret, required bool) (value string, err error) {
 	if u.exitRequested.Load() {
 		return "", ErrInterrupted
 	}
@@ -97,7 +104,7 @@ func (u *UI) readInput(prompt string, secret bool) (value string, err error) {
 		fmt.Print(prefix)
 	}
 	if columns > 0 {
-		return u.editLine(secret, columns, displayWidth(prefix))
+		return u.editLineMode(secret, columns, displayWidth(prefix), required)
 	}
 	if secret && u.terminal.tty {
 		defer fmt.Println()
@@ -130,40 +137,48 @@ func (u *UI) readInput(prompt string, secret bool) (value string, err error) {
 		}
 	}
 	for {
-		part, readErr := readLine()
-		if !tooLong {
-			if len(line)+len(part) > input.MaxLength+2 {
-				tooLong = true
-				line = nil
-			} else {
-				line = append(line, part...)
+		line = nil
+		tooLong = false
+		for {
+			part, readErr := readLine()
+			if !tooLong {
+				if len(line)+len(part) > input.MaxLength+2 {
+					tooLong = true
+					line = nil
+				} else {
+					line = append(line, part...)
+				}
 			}
+			if errors.Is(readErr, bufio.ErrBufferFull) {
+				continue
+			}
+			if readErr != nil {
+				u.finishInput(readErr)
+				return "", readErr
+			}
+			break
 		}
-		if errors.Is(readErr, bufio.ErrBufferFull) {
+		if u.exitRequested.Load() {
+			u.finishInput(ErrInterrupted)
+			return "", ErrInterrupted
+		}
+		if tooLong {
+			return "", fmt.Errorf("%w：单行内容不能超过 64 KiB", input.ErrInvalid)
+		}
+		value = strings.TrimSuffix(strings.TrimSuffix(string(line), "\n"), "\r")
+		if strings.ContainsRune(value, '\x03') {
+			u.finishInput(ErrInterrupted)
+			return "", ErrInterrupted
+		}
+		if err := input.Text(value); err != nil {
+			return "", err
+		}
+		value = strings.TrimSpace(value)
+		if required && value == "" {
 			continue
 		}
-		if readErr != nil {
-			u.finishInput(readErr)
-			return "", readErr
-		}
-		break
+		return value, nil
 	}
-	if u.exitRequested.Load() {
-		u.finishInput(ErrInterrupted)
-		return "", ErrInterrupted
-	}
-	if tooLong {
-		return "", fmt.Errorf("%w：单行内容不能超过 64 KiB", input.ErrInvalid)
-	}
-	value = strings.TrimSuffix(strings.TrimSuffix(string(line), "\n"), "\r")
-	if strings.ContainsRune(value, '\x03') {
-		u.finishInput(ErrInterrupted)
-		return "", ErrInterrupted
-	}
-	if err := input.Text(value); err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(value), nil
 }
 
 func (u *UI) Confirm(prompt string) (bool, error) {

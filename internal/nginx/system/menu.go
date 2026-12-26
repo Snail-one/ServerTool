@@ -166,7 +166,7 @@ func (c console) chooseSystemMenu(installed bool) (int, error) {
 	}
 	ui.MenuExit("0/q", "返回")
 	for {
-		raw, err := c.v.Ask("请选择：")
+		raw, err := c.v.AskRequired("请选择：")
 		if err != nil {
 			return 0, err
 		}

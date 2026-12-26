@@ -231,7 +231,7 @@ func availableEngines() []string {
 
 func waitForReturn(v *ui.UI) error {
 	for {
-		choice, err := v.Ask("请选择：")
+		choice, err := v.AskRequired("请选择：")
 		if err != nil {
 			return err
 		}
@@ -518,7 +518,7 @@ func (c console) chooseContainerMenu() (int, bool, error) {
 	ui.MenuShortcutHint("u", "更新", "拉取最新镜像并更新当前 Nginx 容器")
 	ui.MenuExit("0/q", "返回")
 	for {
-		raw, err := c.v.Ask("请选择：")
+		raw, err := c.v.AskRequired("请选择：")
 		if err != nil {
 			return 0, false, err
 		}

@@ -50,7 +50,7 @@ func (service Service) Run(view *ui.UI) error {
 			ui.InvalidChoice()
 			invalidChoice = false
 		}
-		choice, err := view.Ask(prompt)
+		choice, err := view.AskRequired(prompt)
 		if err != nil {
 			return err
 		}

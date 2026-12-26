@@ -85,7 +85,7 @@ func Run(view *ui.UI, name string, load func() (Snapshot, error)) error {
 			}
 		}
 		ui.MenuExit("0/q", "返回 WireGuard")
-		choice, err := view.Ask("请选择：")
+		choice, err := view.AskRequired("请选择：")
 		if err != nil {
 			return err
 		}

@@ -47,7 +47,7 @@ func Run(view *ui.UI) error {
 		ui.MenuOptionHint("7", "清理 Go 安装残留", "清理未完成的安装文件与残留目录")
 		ui.MenuExit("0/q", "返回")
 
-		choice, err := view.Ask("请选择：")
+		choice, err := view.AskRequired("请选择：")
 		if err != nil {
 			return err
 		}
@@ -190,7 +190,7 @@ func selectRelease(view *ui.UI, releases []release, arch string) (release, error
 			ui.InvalidChoice()
 			invalid = false
 		}
-		raw, err := view.Ask("请选择版本：")
+		raw, err := view.AskRequired("请选择版本：")
 		if err != nil {
 			return release{}, err
 		}
@@ -282,7 +282,7 @@ func selectInstalled(view *ui.UI, versions []string, prompt string) (string, err
 	}
 	ui.MenuExit("0/q", "返回")
 	for {
-		raw, err := view.Ask(prompt)
+		raw, err := view.AskRequired(prompt)
 		if err != nil {
 			return "", err
 		}
@@ -378,7 +378,7 @@ func promptGoUninstall(view *ui.UI, versions []string, official bool, root strin
 			}
 			ui.MenuExit("0/q", "返回")
 			for {
-				raw, err := view.Ask("请选择卸载项：")
+				raw, err := view.AskRequired("请选择卸载项：")
 				if err != nil {
 					return err
 				}
