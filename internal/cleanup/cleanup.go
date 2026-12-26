@@ -3,6 +3,7 @@ package cleanup
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strconv"
 
 	cleanupbackups "snail_tool/internal/cleanup/backups"
@@ -52,7 +53,12 @@ func runMenu(view *ui.UI, account *system.Account, steps []cleanupStep) error {
 	for {
 		ui.ClearScreen()
 		ui.MenuTitle("清理本工具配置")
-		ui.PrintInfoCard("清理目标", ui.CardField{Label: "当前配置用户", Value: account.Name})
+		ui.PrintInfoCard("清理目标",
+			ui.CardField{Label: "当前配置用户", Value: account.Name},
+			ui.CardField{Label: "用户主目录", Value: account.Home},
+			ui.CardField{Label: "备份主目录", Value: filepath.Join(storage.DataDir, "backups")},
+			ui.CardField{Label: "数据目录", Value: storage.DataDir},
+		)
 		fmt.Println()
 		ui.MenuSection("配置清理")
 		for index, step := range steps {
