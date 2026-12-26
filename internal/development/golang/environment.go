@@ -198,19 +198,40 @@ const toolsBody = `case ":$PATH:" in
     *) export PATH="$PATH:$HOME/go/bin" ;;
 esac`
 
-func configureTargetTools() {
+func configureTargetTools(view *ui.UI) error {
 	account, err := system.CurrentTargetUser()
-	if err == nil {
-		err = writeToolsPath(account)
-	}
 	if err != nil {
-		log.Warn("Go 命令已就绪，但未能配置 ~/go/bin，可通过修复命令软链接重试：", err)
-		return
+		return err
 	}
-	log.Info("已配置 ~/go/bin，新 Bash 终端生效")
+	return promptToolsPath(view, account)
 }
 
-func writeToolsPath(account *system.Account) error {
+func promptToolsPath(view *ui.UI, account *system.Account) error {
+	path := filepath.Join(account.Home, ".bashrc")
+	data, _, err := storage.ReadRegularFile(path)
+	if err != nil {
+		return err
+	}
+	enable := !toolsMarker.Present(string(data))
+	question := "在 ~/.bashrc 中将 ~/go/bin 加入 PATH"
+	if !enable {
+		question = "从 ~/.bashrc 移除本工具添加的 ~/go/bin 配置"
+	}
+	ok, err := view.Confirm(fmt.Sprintf("为用户 %s %s？(y/N)：", account.Name, question))
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ui.ErrCancelAction
+	}
+	if err = setToolsPath(account, enable); err != nil {
+		return err
+	}
+	log.Info("Go 工具 PATH 配置已更新，请重新登录后使用")
+	return nil
+}
+
+func setToolsPath(account *system.Account, enable bool) error {
 	path := filepath.Join(account.Home, ".bashrc")
 	data, _, err := storage.ReadRegularFile(path)
 	if err != nil {
@@ -220,16 +241,27 @@ func writeToolsPath(account *system.Account) error {
 	if err != nil {
 		return err
 	}
-	if toolsMarker.Present(content) {
+	present := toolsMarker.Present(content)
+	if present {
 		_, tail, _ := strings.Cut(content, toolsMarker.Begin)
 		body, _, _ := strings.Cut(tail, toolsMarker.End)
 		if strings.TrimSpace(body) != toolsBody {
 			return fmt.Errorf("Go 工具 PATH 区块已自定义，保留 %s", path)
 		}
+	}
+	if present == enable {
 		return nil
 	}
-	block := storage.FormatManagedBlock(toolsMarker.Begin, toolsBody, toolsMarker.End)
-	return storage.AtomicWriteFile(path, []byte(storage.AppendBlock(content, block)), storage.AtomicWriteOptions{Mode: 0644, Owner: &storage.FileOwner{UID: account.UID, GID: account.GID}})
+	if enable {
+		block := storage.FormatManagedBlock(toolsMarker.Begin, toolsBody, toolsMarker.End)
+		content = storage.AppendBlock(content, block)
+	} else {
+		content, err = toolsMarker.Remove(content)
+		if err != nil {
+			return err
+		}
+	}
+	return storage.AtomicWriteFile(path, []byte(content), storage.AtomicWriteOptions{Mode: 0644, Owner: &storage.FileOwner{UID: account.UID, GID: account.GID}})
 }
 
 // Only retire the original, unedited PATH block after system links are ready.

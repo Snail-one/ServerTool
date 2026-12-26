@@ -42,12 +42,13 @@ func Run(view *ui.UI) error {
 		fmt.Println()
 		ui.MenuSection("已安装版本管理")
 		ui.MenuOptionHint("4", "切换当前版本", "同时切换 go 和 gofmt")
-		ui.MenuOptionHint("5", "修复命令软链接", "补齐 go、gofmt 链接并配置 ~/go/bin")
+		ui.MenuOptionHint("5", "修复命令软链接", "补齐 /usr/local/bin 下的 go 和 gofmt")
+		ui.MenuOptionHint("6", "配置 Go 工具 PATH", "可选，添加或移除 ~/go/bin 托管配置")
 		fmt.Println()
 		ui.MenuSection("维护与卸载")
-		ui.MenuOptionHint("6", "清理 Go 安装残留", "清理未完成的安装文件与残留目录")
-		ui.MenuOptionHint("7", "重新安装当前 Go", "重新下载并修复当前版本")
-		ui.MenuOptionHint("8", "卸载 Go 版本", "仅删除选中的版本")
+		ui.MenuOptionHint("7", "清理 Go 安装残留", "清理未完成的安装文件与残留目录")
+		ui.MenuOptionHint("8", "重新安装当前 Go", "重新下载并修复当前版本")
+		ui.MenuOptionHint("9", "卸载 Go 版本", "仅删除选中的版本")
 		ui.MenuExit("0/q", "返回")
 
 		choice, err := view.AskRequired("请选择：")
@@ -69,10 +70,12 @@ func Run(view *ui.UI) error {
 		case "5":
 			ui.RunAction(view, "修复 Go 命令软链接失败", createGoCommandLinks)
 		case "6":
-			ui.RunAction(view, "清理 Go 安装残留失败", func() error { return cleanupInstallArtifacts(view) })
+			ui.RunAction(view, "配置 Go 工具 PATH 失败", func() error { return configureTargetTools(view) })
 		case "7":
-			ui.RunAction(view, "重新安装 Go 失败", func() error { return repairCurrent(view) })
+			ui.RunAction(view, "清理 Go 安装残留失败", func() error { return cleanupInstallArtifacts(view) })
 		case "8":
+			ui.RunAction(view, "重新安装 Go 失败", func() error { return repairCurrent(view) })
+		case "9":
 			ui.RunAction(view, "卸载 Go 版本失败", func() error { return uninstallSelected(view) })
 		default:
 			ui.InvalidChoice()

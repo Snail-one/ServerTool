@@ -69,7 +69,6 @@ func createGoCommandLinks() error {
 		return err
 	}
 	migrateTargetPath()
-	configureTargetTools()
 	ui.PrintSuccessCard("Go 命令软链接已就绪", ui.CardField{Label: "命令目录", Value: commandBinDir})
 	return nil
 }

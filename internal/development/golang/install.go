@@ -54,7 +54,6 @@ func installRelease(item release) error {
 	if err := useVersion(item.Version); err != nil {
 		return err
 	}
-	configureTargetTools()
 	ui.PrintSuccessCard("Go 安装完成",
 		ui.CardField{Label: "当前版本", Value: item.Version},
 		ui.CardField{Label: "安装位置", Value: destination},
@@ -102,7 +101,6 @@ func reinstallRelease(item release) error {
 	if err := useVersion(item.Version); err != nil {
 		return err
 	}
-	configureTargetTools()
 	ui.PrintSuccessCard("Go 版本和命令链接修复完成",
 		ui.CardField{Label: "当前版本", Value: item.Version},
 		ui.CardField{Label: "安装位置", Value: destination},

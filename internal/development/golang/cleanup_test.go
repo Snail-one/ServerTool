@@ -9,6 +9,7 @@ import (
 
 	"snail_tool/internal/storage"
 	"snail_tool/internal/system"
+	"snail_tool/internal/ui"
 )
 
 func TestCleanupEnvironmentPreservesVersionsAndUnrelatedConfiguration(t *testing.T) {
@@ -44,7 +45,7 @@ func TestCleanupEnvironmentPreservesVersionsAndUnrelatedConfiguration(t *testing
 	}
 }
 
-func TestMigrateGoPathAndAutomaticTools(t *testing.T) {
+func TestMigrateGoPathAndOptionalTools(t *testing.T) {
 	account := &system.Account{Home: t.TempDir(), UID: os.Getuid(), GID: os.Getgid()}
 	path := filepath.Join(account.Home, ".bashrc")
 	if changed, err := cleanupManagedPath(path); err != nil || changed {
@@ -59,7 +60,7 @@ func TestMigrateGoPathAndAutomaticTools(t *testing.T) {
 			t.Fatal(err)
 		}
 		for range 2 {
-			if err := writeToolsPath(account); err != nil {
+			if err := setToolsPath(account, true); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -89,7 +90,7 @@ func TestMigrateGoPathAndAutomaticTools(t *testing.T) {
 func TestToolsPathInBash(t *testing.T) {
 	account := &system.Account{Home: t.TempDir(), UID: os.Getuid(), GID: os.Getgid()}
 	for range 2 {
-		if err := writeToolsPath(account); err != nil {
+		if err := setToolsPath(account, true); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -103,7 +104,31 @@ func TestToolsPathInBash(t *testing.T) {
 	if err := os.WriteFile(path, []byte(custom), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeToolsPath(account); err == nil || readFile(t, path) != custom {
+	if err := setToolsPath(account, true); err == nil || readFile(t, path) != custom {
 		t.Fatal("modified custom block")
+	}
+}
+
+func TestToolsPathRequiresOptIn(t *testing.T) {
+	account := &system.Account{Home: t.TempDir(), UID: os.Getuid(), GID: os.Getgid()}
+	path := filepath.Join(account.Home, ".bashrc")
+	if err := promptToolsPath(navigationUI(t, "\n"), account); err != ui.ErrCancelAction {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("default created .bashrc")
+	}
+	const manual = "export KEEP=1\n"
+	if err := os.WriteFile(path, []byte(manual), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, enabled := range []bool{true, false} {
+		if err := promptToolsPath(navigationUI(t, "y\n"), account); err != nil {
+			t.Fatal(err)
+		}
+		got := readFile(t, path)
+		if toolsMarker.Present(got) != enabled || !strings.Contains(got, manual) {
+			t.Fatal(got)
+		}
 	}
 }

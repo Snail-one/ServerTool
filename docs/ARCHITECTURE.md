@@ -375,7 +375,7 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 ### 4.5 开发环境与网络工具清理边界
 
 - **Node.js 环境**：仅对标记与目录版本匹配的托管版本提供卸载。删除当前版本前先启用剩余最高版本，若无剩余版本则移除 `current` 及托管的 `node`、`npm`、`npx` 链接。用户可选的 `~/.bashrc` 配置由清理菜单单独移除，保留 `~/.local/share/nodejs/`。
-- **Go 环境**：安装、更新和修复命令链接时自动为目标用户写入 `GO TOOLS` 区块，将 `~/go/bin` 追加到 Bash PATH。清理配置第 9 项只移除工具写入的 `~/.bashrc` `GO`、`GO TOOLS` 区块和 `/usr/local/bin` 中指向 `/opt/go/current/bin/` 的 `go`、`gofmt` 软链接，保留 `/opt/go/` 下已安装版本；删除版本使用 Go 菜单中的“卸载 Go 版本”，官方位置 `/usr/local/go` 的迁移删除需要单独确认。
+- **Go 环境**：仅在「6 配置 Go 工具 PATH」确认后添加或移除目标用户的 `GO TOOLS` 区块，默认不追加 `~/go/bin`。清理配置第 9 项只移除工具写入的 `~/.bashrc` `GO`、`GO TOOLS` 区块和 `/usr/local/bin` 中指向 `/opt/go/current/bin/` 的 `go`、`gofmt` 软链接，保留 `/opt/go/` 下已安装版本；删除版本使用 Go 菜单中的“卸载 Go 版本”，官方位置 `/usr/local/go` 的迁移删除需要单独确认。
 - **C/C++ 编译工具**：仅通过系统包管理器安装 `build-essential`、`gcc`、`gcc-c++`、`make`、`base-devel` 或 `build-base`，ServerTool 不写入配置文件；清理配置不自动卸载软件包，需要时使用系统包管理器移除。
 - **VS Code Server**：不属于“清理配置”的 1–14 项和数据目录删除范围；只通过「开发环境 → 4 彻底删除 VS Code Server」停止进程并删除 `~/.vscode-server`、`~/.vscode-server-insiders`、`~/.vscode-remote`，`~/.vscode` 等其他目录不受影响。
 - **tcpdump / TShark**：安装的软件包及抓包程序由系统包管理器管理；抓包输出只允许写入 `/var/lib/snailtool/captures/`，由“清理全部本工具配置”“删除软件数据目录”、`snail clean-data --yes` 或卸载时删除数据目录一并清除。清理配置不单独删除抓包文件，也不自动卸载已安装的 `tcpdump`、`tshark` 或 `wireshark-cli`。
