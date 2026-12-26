@@ -158,6 +158,7 @@ func printNetworkOverview(n networkInfo) {
 	fields := []ui.CardField{{Label: "当前模式", Value: n.modeLabel()}}
 	if n.mode == "host" {
 		fields = append(fields,
+			ui.CardField{Label: "网络", Value: "host"},
 			ui.CardField{Label: "端口映射", Value: "不使用"},
 			ui.CardField{Label: "说明", Value: "容器直接使用宿主机网络，直接监听宿主机端口"},
 		)

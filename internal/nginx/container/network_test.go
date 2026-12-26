@@ -84,6 +84,7 @@ func TestPrintNetworkOverview(t *testing.T) {
 		"└─ 60001 → 443",
 		"监听地址：所有接口",
 		"当前模式：Host 网络",
+		"网络：host",
 		"端口映射：不使用",
 		"容器直接使用宿主机网络",
 	} {
