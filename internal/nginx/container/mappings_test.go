@@ -32,7 +32,7 @@ exit 0
 	if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), "docker"), []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	c := console{v: scripted(t, "a\n0\nq\n")}
+	c := console{v: scripted(t, "1\nq\na\n0\nq\n")}
 	var runErr error
 	output := captureContainerTestOutput(t, func() {
 		runErr = c.manageMappings(target, nil)
@@ -46,13 +46,15 @@ exit 0
 		"2   8443 → 443",
 		"快捷操作",
 		"a   添加 TCP 映射",
+		"1   修改映射",
+		"2   删除映射",
 		"0/q 返回",
 	} {
 		if !strings.Contains(output, want) {
 			t.Fatalf("mapping list missing %q in:\n%s", want, output)
 		}
 	}
-	for _, unwanted := range []string{"1   添加 TCP 映射", "修改或删除 8080"} {
+	for _, unwanted := range []string{"1   添加 TCP 映射", "修改或删除 8080", "e   修改映射", "d   删除映射"} {
 		if strings.Contains(output, unwanted) {
 			t.Fatalf("mapping list should not contain %q in:\n%s", unwanted, output)
 		}
@@ -244,7 +246,7 @@ exit 0
 				t.Fatal(err)
 			}
 			t.Setenv("FAIL", fail)
-			c := console{v: scripted(t, "2\nd\ny\n")}
+			c := console{v: scripted(t, "2\n2\ny\n")}
 			var current nginxContainer
 			err := c.manageMappings(target, func(v nginxContainer) { current = v })
 			if (err != nil) != (fail != "") || current.id != "replacement" {

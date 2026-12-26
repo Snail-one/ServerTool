@@ -334,24 +334,24 @@ func (c console) chooseMappingAction(index int, b binding) (string, error) {
 		)
 		fmt.Println()
 		ui.MenuSection("映射操作")
-		ui.MenuShortcutHint("e", "修改映射", "修改宿主机端口和容器端口")
-		ui.MenuShortcutHint("d", "删除映射", "删除此 TCP 端口映射")
+		ui.MenuOptionHint("1", "修改映射", "修改宿主机端口和容器端口")
+		ui.MenuOptionHint("2", "删除映射", "删除此 TCP 端口映射")
 		ui.MenuExit("0/q", "返回映射列表")
 		if invalid {
 			ui.InvalidChoice()
 			invalid = false
 		}
-		raw, err := c.v.AskRequired("请选择操作：")
+		raw, err := c.v.AskRequired("请选择：")
 		if err != nil {
 			return "", err
 		}
 		if ui.IsReturnChoice(raw) {
 			return "back", nil
 		}
-		switch strings.ToLower(strings.TrimSpace(raw)) {
-		case "e":
+		switch strings.TrimSpace(raw) {
+		case "1":
 			return "edit", nil
-		case "d":
+		case "2":
 			return "delete", nil
 		default:
 			invalid = true
