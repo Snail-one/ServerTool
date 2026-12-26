@@ -71,7 +71,7 @@ func configureSSHAuthorizedKeys(view *ui.UI, account *system.Account) error {
 		}
 		content := string(data)
 		entries := authorizedKeyEntries(content)
-		choices := map[string]string{"a": "add", "v": "edit", "x": "clear"}
+		choices := map[string]string{"a": "add", "e": "edit", "c": "clear"}
 		for _, entry := range entries {
 			number := strconv.Itoa(entry.index)
 			choices[number] = number
@@ -93,12 +93,12 @@ func configureSSHAuthorizedKeys(view *ui.UI, account *system.Account) error {
 			fmt.Println()
 			ui.MenuSection("快捷操作")
 			ui.MenuShortcutHint("a", "添加公钥", "每行粘贴一把，回车结束")
-			ui.MenuShortcutHint("v", "编辑文件", "自动选择 vim / vi / nano")
+			ui.MenuShortcutHint("e", "编辑文件", "自动选择 vim / vi / nano")
 			hint := "删除列表中的全部公钥"
 			if len(entries) == 0 {
 				hint = "暂无公钥"
 			}
-			ui.MenuShortcutHint("x", "清空公钥", hint)
+			ui.MenuShortcutHint("c", "清空公钥", hint)
 			ui.MenuExit("0/q", "返回 SSH 管理")
 		}
 

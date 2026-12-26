@@ -46,7 +46,7 @@ func TestEditMenuAutomaticallyValidatesAndLoadsSavedFile(t *testing.T) {
 		}
 		return "", nil
 	}
-	if err := env.Run(testenv.Input(t, "v\n\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
+	if err := env.Run(testenv.Input(t, "e\n\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
 		t.Fatal(err)
 	}
 	want := []string{"edit", "validate", "load"}
@@ -266,14 +266,14 @@ func TestFirewallMenuOpensConfigAndPortPolicy(t *testing.T) {
 		return testenv.PortRules(), nil
 	}
 	output := testenv.CaptureOutput(t, func() {
-		if err := env.Run(testenv.Input(t, "4\n\nc\n\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
+		if err := env.Run(testenv.Input(t, "4\n\nv\n\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
 			t.Fatal(err)
 		}
 	})
 	configStart := strings.Index(output, config)
 	policyStart := strings.Index(output, "公网 IPv4 TCP")
 	if configStart < 0 || policyStart <= configStart || !strings.Contains(output, "DHCPv6 客户端") {
-		t.Fatal("expected 4 to display the configuration and c to display the loaded-port summary")
+		t.Fatal("expected 4 to display the configuration and v to display the loaded-port summary")
 	}
 	for _, heading := range []string{"规则管理", "规则查看", "功能与监控", "配置快捷键"} {
 		if !strings.Contains(output, heading) {

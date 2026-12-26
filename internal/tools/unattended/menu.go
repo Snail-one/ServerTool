@@ -13,7 +13,7 @@ func (service manager) menu(view *ui.UI) error {
 	choices := map[string]string{
 		"1": "scope", "2": "options", "3": "schedule",
 		"6": "simulate", "7": "run", "8": "logs",
-		"a": "toggle", "v": "edit", "c": "effective", "r": "refresh", "x": "reset",
+		"a": "toggle", "e": "edit", "v": "effective", "r": "refresh", "x": "reset",
 	}
 	var releaseNotice ui.CardField
 	for {
@@ -87,14 +87,14 @@ func (service manager) menu(view *ui.UI) error {
 			if canRetry {
 				ui.MenuShortcutHint("t", "重试启动定时器", "启用并启动尚未就绪的定时器")
 			}
-			ui.MenuShortcutHint("c", "查看生效配置", "查看 APT 与自动更新的生效策略")
+			ui.MenuShortcutHint("v", "查看生效配置", "查看 APT 与自动更新的生效策略")
 			ui.MenuShortcutHint("r", "刷新状态", "重新检测自动更新状态")
 			fmt.Println()
 			nativeHint := "软件源、软件包名单与其他参数"
 			if scope.Managed {
 				nativeHint = "更新来源由「更新范围与开关」管理"
 			}
-			ui.MenuShortcutHint("v", "编辑原生 APT 配置", nativeHint)
+			ui.MenuShortcutHint("e", "编辑原生 APT 配置", nativeHint)
 			ui.MenuShortcutHint("x", "恢复基础 APT 策略", "移除本工具写入的基础配置")
 			ui.MenuExit("0/q", "返回系统工具")
 		}

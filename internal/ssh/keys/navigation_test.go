@@ -64,7 +64,7 @@ func TestClearKeyShortcutPreservesNonKeyLines(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	view := newUIWithInput(t, "X\ny\n\nq\n")
+	view := newUIWithInput(t, "C\ny\n\nq\n")
 	if err := configureSSHAuthorizedKeys(view, account); !errors.Is(err, ui.ErrReturnToMenu) {
 		t.Fatalf("unexpected navigation error: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestKeyOperationCancellationStaysInKeyMenu(t *testing.T) {
 			{"replace-key", "1\nr\n" + answer + "\nq\n"},
 			{"replace-confirmation", "1\nr\n" + newKey + "\n" + answer + "\n" + replaceBacks},
 			{"delete-confirmation", "1\nd\n" + answer + "\nq\n"},
-			{"clear-confirmation", "x\n" + answer + "\n"},
+			{"clear-confirmation", "c\n" + answer + "\n"},
 		} {
 			t.Run(operation.name+"/answer="+answer, func(t *testing.T) {
 				account := &system.Account{Home: t.TempDir()}
@@ -129,7 +129,7 @@ func TestInterruptedEditorReturnsToKeyMenu(t *testing.T) {
 	}
 	restoreEditors(t, func(string) bool { return true }, func(string, ...string) error { return interrupted })
 	account := &system.Account{Home: t.TempDir(), UID: os.Getuid(), GID: os.Getgid()}
-	view := newUIWithInput(t, "v\nq\nparent-next\n")
+	view := newUIWithInput(t, "e\nq\nparent-next\n")
 	err := configureSSHAuthorizedKeys(view, account)
 	if !errors.Is(err, ui.ErrReturnToMenu) {
 		t.Fatalf("expected menu return: %v", err)

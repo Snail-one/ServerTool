@@ -199,7 +199,7 @@ func TestWireGuardRuntimeAndBootControls(t *testing.T) {
 	if strings.Contains(stoppedMenu, "3   添加对端") || strings.Contains(stoppedMenu, "g   快速配置") {
 		t.Fatal("quick configuration belongs in the peer management menu")
 	}
-	for _, item := range []string{"1   管理对端", "2   查看配置", "3   编辑配置", "r   启动接口", "a   开启开机自启", "k   更换密钥", "x   删除配置"} {
+	for _, item := range []string{"1   管理对端", "2   查看配置", "3   编辑配置", "s   启动接口", "a   开启开机自启", "k   更换密钥", "d   删除配置"} {
 		position := strings.Index(stoppedMenu, item)
 		if position <= offset {
 			t.Fatalf("menu item missing or out of order: %q", item)
@@ -208,13 +208,13 @@ func TestWireGuardRuntimeAndBootControls(t *testing.T) {
 	}
 
 	// The profile submenu should still be usable after each successful action.
-	input := "r\ny\n\nC\n\nA\ny\n\nd\ny\n\nr\ny\n\na\ny\n\nq\n"
+	input := "s\ny\n\nV\n\nA\ny\n\nr\ny\n\ns\ny\n\na\ny\n\nq\n"
 	var err error
 	output := wireGuardTestOutput(t, func() {
 		err = runWireGuardInterface(newUIWithInput(t, input), "wg0")
 	})
-	if !strings.Contains(output, "c   查看运行状态") || !strings.Contains(output, "监听端口：51820") {
-		t.Fatal("running status should open from shortcut c")
+	if !strings.Contains(output, "v   查看运行状态") || !strings.Contains(output, "监听端口：51820") {
+		t.Fatal("running status should open from shortcut v")
 	}
 	if !strings.Contains(output, "对端数量：已保存 0 个 · 已加载 1 个") {
 		t.Fatal("a running interface should show saved and loaded peer counts separately")
@@ -565,7 +565,7 @@ func TestWireGuardUsesWGQuickWithoutSystemd(t *testing.T) {
 	if !reflect.DeepEqual(operations, []string{"up", "down", "up", "down"}) || active {
 		t.Fatalf("unexpected operations or runtime state: %v, active: %t", operations, active)
 	}
-	if err := runWireGuardInterface(newUIWithInput(t, "x\ny\n\n"), "wg0"); !errors.Is(err, ui.ErrReturnToMenu) {
+	if err := runWireGuardInterface(newUIWithInput(t, "d\ny\n\n"), "wg0"); !errors.Is(err, ui.ErrReturnToMenu) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(wireGuardProfilePath("wg0")); !os.IsNotExist(err) {

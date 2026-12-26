@@ -64,15 +64,15 @@ func (env *Environment) Run(view *ui.UI) error {
 			ui.RunAction(view, "读取已加载规则失败，已返回防火墙管理", func() error { return loadedrules.Show(env.CommandOutput) })
 		case "6":
 			ui.RunAction(view, "读取开放端口失败，已返回防火墙管理", func() error { return listeners.Show(env.CommandOutput) })
-		case "c":
-			ui.RunAction(view, "读取端口策略失败，已返回防火墙管理", (portpolicy.Service{CommandExists: env.CommandExists, CommandOutput: env.CommandOutput}).Show)
 		case "v":
+			ui.RunAction(view, "读取端口策略失败，已返回防火墙管理", (portpolicy.Service{CommandExists: env.CommandExists, CommandOutput: env.CommandOutput}).Show)
+		case "e":
 			ui.RunAction(view, "编辑或加载配置失败，已返回防火墙管理", env.EditConfig)
 		case "r":
 			ui.RunAction(view, "加载防火墙配置失败，已返回防火墙管理", func() error {
 				return env.LoadConfig(view)
 			})
-		case "d":
+		case "g":
 			ui.RunAction(view, "生成防火墙配置失败，已返回防火墙管理", func() error {
 				return env.Generate(view)
 			})
@@ -108,18 +108,18 @@ func (env *Environment) showMenu() {
 	ui.MenuOptionHint("9", "实时查看规则", "每秒刷新，支持切换规则表")
 	fmt.Println()
 	ui.MenuSection("配置快捷键")
-	ui.MenuShortcutHint("c", "查看端口策略", "公网 / 内网 · Docker 发布端口")
-	ui.MenuShortcutHint("v", "编辑配置文件", "保存退出后自动校验并加载")
+	ui.MenuShortcutHint("v", "查看端口策略", "公网 / 内网 · Docker 发布端口")
+	ui.MenuShortcutHint("e", "编辑配置文件", "保存退出后自动校验并加载")
 	version, err := env.Store().Read()
 	switch {
 	case err != nil:
-		ui.MenuShortcutHint("d", "生成基础配置", "配置状态未知，选择查看原因")
+		ui.MenuShortcutHint("g", "生成基础配置", "配置状态未知，选择查看原因")
 	case ownership.HasManagedConfig(string(version.Content)):
-		ui.MenuShortcutHint("d", "重建基础配置", "重新设置端口策略，未转换的旧规则不保留")
+		ui.MenuShortcutHint("g", "重建基础配置", "重新设置端口策略，未转换的旧规则不保留")
 	case version.Exists:
-		ui.MenuShortcutHint("d", "生成默认配置", "备份现有配置后替换，首次配置开启自启")
+		ui.MenuShortcutHint("g", "生成默认配置", "备份现有配置后替换，首次配置开启自启")
 	default:
-		ui.MenuShortcutHint("d", "生成默认配置", "检测 SSH 端口，首次配置开启自启")
+		ui.MenuShortcutHint("g", "生成默认配置", "检测 SSH 端口，首次配置开启自启")
 	}
 	ui.MenuShortcutHint("r", "校验加载配置", "使当前配置文件立即生效")
 	ui.MenuExit("0/q", "返回主菜单")

@@ -48,7 +48,7 @@ func TestRunConfirmsInstallAndWritesThenApplies(t *testing.T) {
 		t.Fatalf("unexpected command: %s %v", name, args)
 		return "", nil
 	}
-	if err := env.Run(testenv.Input(t, "y\nd\n\n\ny\n\n1\n\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
+	if err := env.Run(testenv.Input(t, "y\ng\n\n\ny\n\n1\n\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
 		t.Fatal(err)
 	}
 	if want := []string{"apt-get update", "apt-get install -y nftables"}; !reflect.DeepEqual(commands, want) {
@@ -83,7 +83,7 @@ func TestRunViewsFilesAndLoadedRulesWithoutSSHDetectionOrWrites(t *testing.T) {
 		queries++
 		return "table inet snail {}", nil
 	}
-	if err := env.Run(testenv.Input(t, "C\n\n5\n\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
+	if err := env.Run(testenv.Input(t, "v\n\n5\n\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
 		t.Fatal(err)
 	}
 	if queries != 1 || storage.ReadFileString(env.ConfigPath) != "# existing rules\n" {

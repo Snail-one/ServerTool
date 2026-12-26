@@ -843,7 +843,7 @@ siteDetailLoop:
 		fmt.Println()
 		ui.MenuSection("快捷操作")
 		ui.MenuShortcutHint("d", "删除配置", "删除站点配置，保留网站文件和证书")
-		ui.MenuShortcutHint("c", "查看访问日志", "实时跟踪该站点访问日志")
+		ui.MenuShortcutHint("v", "查看访问日志", "实时跟踪该站点访问日志")
 		if layoutAction >= 0 {
 			ui.MenuShortcutHint("a", layoutLabel, "在公共配置和独立配置之间切换")
 			if s.Independent {
@@ -874,7 +874,7 @@ siteDetailLoop:
 				action = 8
 			case "d":
 				action = 5
-			case "c":
+			case "v":
 				action = 6
 			case "a":
 				if layoutAction < 0 {

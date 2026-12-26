@@ -47,7 +47,7 @@ func Run(view *ui.UI, report *startup.Report) error {
 		ui.MenuOptionStatus("4", "UPS（NUT）", upsBadge)
 		fmt.Println()
 		ui.MenuSection("快捷操作")
-		ui.MenuShortcutHint("c", "查看本次启动信息", "")
+		ui.MenuShortcutHint("v", "查看本次启动信息", "")
 		ui.MenuExit("0/q", "返回")
 
 		choice, err := view.AskRequired("请选择：")
@@ -74,7 +74,7 @@ func Run(view *ui.UI, report *startup.Report) error {
 			ui.RunAction(view, "UPS 配置失败，已返回系统工具菜单", func() error {
 				return ups.Run(view)
 			})
-		case "c":
+		case "v":
 			ui.RunAction(view, "查看启动信息失败，已返回系统工具菜单", func() error {
 				return startupinfo.Show(report)
 			})

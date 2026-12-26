@@ -27,7 +27,7 @@ func TestManagementMenuShowsDistinctPolicyAndTimerStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer file.Close()
-	if _, err := file.WriteString("1\n4\nq\n7\nq\n2\n5\nq\nq\n3\nq\nc\n\nv\n\na\nn\nq\n"); err != nil {
+	if _, err := file.WriteString("1\n4\nq\n7\nq\n2\n5\nq\nq\n3\nq\nv\n\ne\n\na\nn\nq\n"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := file.Seek(0, 0); err != nil {
@@ -95,11 +95,11 @@ Unattended-Upgrade::Origins-Pattern:: "origin=Debian,codename=${distro_codename}
 		"查看最近一次更新结果和软件包",
 		"快捷操作\n\n  a   开启自动更新",
 		"先安装 unattended-upgrades",
-		"c   查看生效配置",
+		"v   查看生效配置",
 		"查看 APT 与自动更新的生效策略",
 		"r   刷新状态",
 		"重新检测自动更新状态",
-		"v   编辑原生 APT 配置",
+		"e   编辑原生 APT 配置",
 		"其他参数\n  x   恢复基础 APT 策略",
 		"软件包自动更新  ›  开启自动更新", "安装 unattended-upgrades，然后按当前频率及软件源策略开启自动更新",
 		"系统安全更新：开启", "系统普通更新：开启", "Linux 内核更新：开启",
@@ -123,7 +123,7 @@ Unattended-Upgrade::Origins-Pattern:: "origin=Debian,codename=${distro_codename}
 		t.Fatal("update scope still shows the duplicate reboot control")
 	}
 	if !editVisited {
-		t.Fatal("v did not open the native APT config action")
+		t.Fatal("e did not open the native APT config action")
 	}
 	if strings.Contains(text, "  1   开启自动更新") || strings.Contains(text, "  2   关闭自动更新") {
 		t.Fatal("obsolete numeric automatic update actions are still visible")

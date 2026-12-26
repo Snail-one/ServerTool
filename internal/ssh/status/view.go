@@ -20,7 +20,7 @@ func Run(view *ui.UI, load func() (Report, error)) error {
 		ui.ClearScreen()
 		choices := map[string]string{"r": "refresh"}
 		if loadErr == nil {
-			choices["d"] = "details"
+			choices["v"] = "details"
 		}
 		draw := func() {
 			ui.MenuTitle("SSH 管理", "查看生效配置")
@@ -34,7 +34,7 @@ func Run(view *ui.UI, load func() (Report, error)) error {
 					label = "返回中文概览"
 				}
 				ui.MenuSection("快捷操作")
-				ui.MenuShortcutHint("d", label, "切换中文概览与原始指令值")
+				ui.MenuShortcutHint("v", label, "切换中文概览与原始指令值")
 			}
 			if loadErr != nil {
 				ui.MenuSection("快捷操作")

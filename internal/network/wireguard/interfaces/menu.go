@@ -47,11 +47,11 @@ func Run(view *ui.UI, name string, load func() (Snapshot, error)) error {
 				label, action = "停止接口", "stop"
 				state = "运行中"
 			}
-			ui.MenuShortcutStatusHint("r", label, ui.SoftwareBadge(state, snapshot.Running), "")
-			actions["r"] = func() error { return snapshot.Runtime(action) }
+			ui.MenuShortcutStatusHint("s", label, ui.SoftwareBadge(state, snapshot.Running), "")
+			actions["s"] = func() error { return snapshot.Runtime(action) }
 			if snapshot.Running {
-				ui.MenuShortcutHint("d", "重启接口", "重启当前 WireGuard 接口")
-				actions["d"] = func() error { return snapshot.Runtime("restart") }
+				ui.MenuShortcutHint("r", "重启接口", "重启当前 WireGuard 接口")
+				actions["r"] = func() error { return snapshot.Runtime("restart") }
 			}
 		}
 
@@ -71,8 +71,8 @@ func Run(view *ui.UI, name string, load func() (Snapshot, error)) error {
 			actions["a"] = snapshot.Autostart
 		}
 		if snapshot.Running {
-			ui.MenuShortcutHint("c", "查看运行状态", "每秒刷新")
-			actions["c"] = snapshot.Monitor
+			ui.MenuShortcutHint("v", "查看运行状态", "每秒刷新")
+			actions["v"] = snapshot.Monitor
 		}
 		if snapshot.Saved {
 			if snapshot.CanRotate {
@@ -80,8 +80,8 @@ func Run(view *ui.UI, name string, load func() (Snapshot, error)) error {
 				actions["k"] = snapshot.Rotate
 			}
 			if snapshot.CanDelete {
-				ui.MenuShortcutHint("x", "删除配置", "删除接口配置及 systemd 自启")
-				actions["x"] = snapshot.Delete
+				ui.MenuShortcutHint("d", "删除配置", "删除接口配置及 systemd 自启")
+				actions["d"] = snapshot.Delete
 			}
 		}
 		ui.MenuExit("0/q", "返回 WireGuard")

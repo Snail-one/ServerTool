@@ -48,7 +48,7 @@ func TestToggleReusesReportAndRefreshReloads(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer input.Close()
-	if _, e = input.WriteString("r\nd\nr\nd\nq\nnext\n"); e != nil {
+	if _, e = input.WriteString("r\nv\nr\nv\nq\nnext\n"); e != nil {
 		t.Fatal(e)
 	}
 	if _, e = input.Seek(0, 0); e != nil {
