@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"snail_tool/internal/nginx/config"
 	nginxcontainer "snail_tool/internal/nginx/container"
@@ -62,15 +63,75 @@ func RenewCertificates() error {
 		if err != nil {
 			return err
 		}
+		now := time.Now()
+		dueBefore := map[string]bool{}
+		for _, cert := range certs {
+			if cert.Source != "acme" {
+				continue
+			}
+			if next, ok, err := ssl.NextRenewalTime(cert.Domain); err == nil && ok && !next.After(now) {
+				dueBefore[cert.Domain] = true
+			}
+		}
 		// A failed authorization for one domain must not block other renewals.
 		cronErr := ssl.RunAcme(nil, "--cron")
-		return errors.Join(cronErr, m.deployRound(certs))
+		deployFailures, deployErr := m.deployRoundErrors(certs)
+		trackingErr := m.recordRenewalOutcome(certs, dueBefore, cronErr, deployFailures)
+		return errors.Join(cronErr, deployErr, trackingErr)
 	})
+}
+
+func (m manager) recordRenewalOutcome(certs []ssl.Certificate, dueBefore map[string]bool, cronErr error, deployFailures map[string]error) error {
+	var trackingErr error
+	now := time.Now()
+	for _, cert := range certs {
+		if cert.Source != "acme" {
+			continue
+		}
+		failure := deployFailures[cert.Domain]
+		fromDeploy := failure != nil
+		if failure == nil && dueBefore[cert.Domain] {
+			next, ok, err := ssl.NextRenewalTime(cert.Domain)
+			switch {
+			case err != nil:
+				failure = fmt.Errorf("读取续签时间失败：%w", err)
+			case !ok || !next.After(now):
+				if cronErr != nil {
+					failure = cronErr
+				} else {
+					failure = fmt.Errorf("acme.sh 未更新下次续签时间")
+				}
+			}
+		}
+		if failure != nil && !fromDeploy {
+			trackingErr = errors.Join(trackingErr, fmt.Errorf("%s 续签失败：%w", cert.Domain, failure))
+		}
+		if err := ssl.SetRenewFailed(cert.Domain, failure != nil); err != nil {
+			trackingErr = errors.Join(trackingErr, fmt.Errorf("记录 %s 续签状态失败：%w", cert.Domain, err))
+		}
+	}
+	return trackingErr
 }
 
 func pendingPath(name string) string { return filepath.Join(ssl.Dir(name), "pending.json") }
 
 func (m manager) deployRound(certs []ssl.Certificate) error {
+	_, err := m.deployRoundErrors(certs)
+	return err
+}
+
+func (m manager) deployRoundErrors(certs []ssl.Certificate) (map[string]error, error) {
+	failures := map[string]error{}
+	addFailure := func(name string, err error) {
+		if err == nil {
+			return
+		}
+		if failures[name] == nil {
+			failures[name] = err
+		} else {
+			failures[name] = errors.Join(failures[name], err)
+		}
+	}
 	var result error
 	var pending []string
 	for _, c := range certs {
@@ -94,16 +155,24 @@ func (m manager) deployRound(certs []ssl.Certificate) error {
 			}
 		}
 		if err != nil {
-			result = errors.Join(result, fmt.Errorf("%s：%w", name, err))
+			wrapped := fmt.Errorf("%s：%w", name, err)
+			result = errors.Join(result, wrapped)
+			addFailure(name, wrapped)
 			continue
 		}
 		if _, err = os.Lstat(pendingPath(name)); err == nil {
 			pending = append(pending, name)
 		} else if !os.IsNotExist(err) {
-			result = errors.Join(result, err)
+			wrapped := fmt.Errorf("%s：%w", name, err)
+			result = errors.Join(result, wrapped)
+			addFailure(name, wrapped)
 		}
 	}
-	return errors.Join(result, m.applyPending(pending))
+	pendingFailures, pendingErr := m.applyPendingErrors(pending)
+	for name, err := range pendingFailures {
+		addFailure(name, err)
+	}
+	return failures, errors.Join(result, pendingErr)
 }
 
 func (m manager) usesCertificate(name string) (bool, error) {
@@ -189,12 +258,28 @@ func (a certAction) serviceID() string {
 	return ""
 }
 
-// Explicit restart takes precedence over a graceful reload of the same service.
 func (m manager) applyPending(names []string) error {
+	_, err := m.applyPendingErrors(names)
+	return err
+}
+
+// Explicit restart takes precedence over a graceful reload of the same service.
+func (m manager) applyPendingErrors(names []string) (map[string]error, error) {
 	type plan struct {
 		name    string
 		actions []certAction
 		done    []string
+	}
+	failures := map[string]error{}
+	addFailure := func(name string, err error) {
+		if err == nil {
+			return
+		}
+		if failures[name] == nil {
+			failures[name] = err
+		} else {
+			failures[name] = errors.Join(failures[name], err)
+		}
 	}
 	var plans []plan
 	preferred := map[string]certAction{}
@@ -204,6 +289,7 @@ func (m manager) applyPending(names []string) error {
 		data, exists, err := storage.ReadRegularFile(pendingPath(name))
 		if err != nil {
 			result = errors.Join(result, err)
+			addFailure(name, err)
 			continue
 		}
 		if !exists {
@@ -211,16 +297,20 @@ func (m manager) applyPending(names []string) error {
 		}
 		if err = json.Unmarshal(data, &p.done); err != nil {
 			result = errors.Join(result, err)
+			addFailure(name, err)
 			continue
 		}
 		auto, err := m.automaticActions(name)
 		if err != nil {
-			result = errors.Join(result, fmt.Errorf("%s 自动关联失败：%w", name, err))
+			wrapped := fmt.Errorf("%s 自动关联失败：%w", name, err)
+			result = errors.Join(result, wrapped)
+			addFailure(name, wrapped)
 			continue
 		}
 		manual, _, err := m.readActions(name)
 		if err != nil {
 			result = errors.Join(result, err)
+			addFailure(name, err)
 			continue
 		}
 		p.actions = append(manual, auto...)
@@ -254,7 +344,9 @@ func (m manager) applyPending(names []string) error {
 			}
 			if err != nil {
 				complete = false
-				result = errors.Join(result, fmt.Errorf("%s %s 失败，下一轮重试：%w", p.name, a.logLabel(), err))
+				wrapped := fmt.Errorf("%s %s 失败，下一轮重试：%w", p.name, a.logLabel(), err)
+				result = errors.Join(result, wrapped)
+				addFailure(p.name, wrapped)
 				continue
 			}
 			p.done = append(p.done, fingerprint)
@@ -262,12 +354,15 @@ func (m manager) applyPending(names []string) error {
 			if err = storage.AtomicWriteFile(pendingPath(p.name), data, storage.AtomicWriteOptions{Mode: 0600, ForceMode: true}); err != nil {
 				complete = false
 				result = errors.Join(result, err)
+				addFailure(p.name, err)
 				break
 			}
 		}
 		if complete {
-			result = errors.Join(result, storage.RemoveRegularFile(pendingPath(p.name)))
+			err := storage.RemoveRegularFile(pendingPath(p.name))
+			result = errors.Join(result, err)
+			addFailure(p.name, err)
 		}
 	}
-	return result
+	return failures, result
 }

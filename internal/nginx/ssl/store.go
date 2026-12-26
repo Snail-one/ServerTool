@@ -1,7 +1,12 @@
 package ssl
 
 import (
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,11 +25,12 @@ var (
 )
 
 type Certificate struct {
-	Domain   string `json:"domain"`
-	Source   string `json:"source"`
-	Provider string `json:"provider,omitempty"`
-	Cert     string `json:"-"`
-	Key      string `json:"-"`
+	Domain      string `json:"domain"`
+	Source      string `json:"source"`
+	Provider    string `json:"provider,omitempty"`
+	RenewFailed bool   `json:"renew_failed,omitempty"`
+	Cert        string `json:"-"`
+	Key         string `json:"-"`
 }
 
 func SafeName(domainName string) string {
@@ -91,7 +97,54 @@ func readMeta(domainName string) (Certificate, error) {
 	if meta.Provider != "" {
 		c.Provider = meta.Provider
 	}
+	c.RenewFailed = meta.RenewFailed
 	return c, nil
+}
+
+// SetRenewFailed records or clears the last automatic renewal failure state.
+// Imported certificates are never enrolled in automatic renewal.
+func SetRenewFailed(domainName string, failed bool) error {
+	if !Has(domainName) {
+		return nil
+	}
+	cert, err := readMeta(domainName)
+	if err != nil {
+		return err
+	}
+	if cert.Source == "imported" || cert.RenewFailed == failed {
+		return nil
+	}
+	cert.RenewFailed = failed
+	return WriteMeta(cert)
+}
+
+// KeyType reports the public key algorithm and strength from the certificate.
+func KeyType(cert Certificate) string {
+	data, exists, err := storage.ReadRegularFile(cert.Cert)
+	if err != nil || !exists {
+		return "未知"
+	}
+	block, _ := pem.Decode(data)
+	if block == nil {
+		return "未知"
+	}
+	parsed, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return "未知"
+	}
+	switch key := parsed.PublicKey.(type) {
+	case *rsa.PublicKey:
+		return fmt.Sprintf("RSA %d", key.N.BitLen())
+	case *ecdsa.PublicKey:
+		if key.Curve != nil && key.Curve.Params() != nil {
+			return "ECC " + key.Curve.Params().Name
+		}
+		return "ECC"
+	case ed25519.PublicKey:
+		return "Ed25519"
+	default:
+		return "未知"
+	}
 }
 
 func List() ([]Certificate, error) {

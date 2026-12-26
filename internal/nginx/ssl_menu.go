@@ -77,7 +77,16 @@ func sslManagement(v *ui.UI) error {
 				fmt.Println("  暂无证书")
 			}
 			for index, cert := range certs {
-				ui.MenuOption(strconv.Itoa(index+1), fmt.Sprintf("%s  %s  %s", cert.Domain, certificateSource(cert), common.Expiry(cert.Cert)))
+				renewal, renewalDetail := certificateRenewalInfo(cert, enabled)
+				if renewalDetail != "" {
+					renewal += " · " + renewalDetail
+				}
+				parts := []string{cert.Domain, certificateSource(cert), certificateProviderLabel(cert), ssl.KeyType(cert)}
+				if renewal != "" {
+					parts = append(parts, renewal)
+				}
+				parts = append(parts, common.Expiry(cert.Cert))
+				ui.MenuOption(strconv.Itoa(index+1), strings.Join(parts, "  "))
 			}
 			fmt.Println()
 			ui.MenuShortcutHint("a", "申请 acme.sh 证书", "HTTP-01 或 DNS API 验证，泛域名请选 DNS")
@@ -768,6 +777,42 @@ func certificateSource(cert ssl.Certificate) string {
 	return "acme.sh"
 }
 
+func certificateProviderLabel(cert ssl.Certificate) string {
+	if strings.TrimSpace(cert.Provider) == "" {
+		return "未设置"
+	}
+	return ssl.ProviderLabel(cert.Provider)
+}
+
+func certificateRenewalLabel(cert ssl.Certificate, renewalEnabled bool) string {
+	status, _ := certificateRenewalInfo(cert, renewalEnabled)
+	return status
+}
+
+func certificateRenewalInfo(cert ssl.Certificate, renewalEnabled bool) (status, detail string) {
+	if cert.Source == "imported" {
+		return "", ""
+	}
+	if cert.RenewFailed {
+		return "续签失败", ""
+	}
+	if !renewalEnabled {
+		return "", ""
+	}
+	hasRecord, err := ssl.HasRenewalRecord(cert.Domain)
+	if err != nil {
+		return "续签记录异常", ""
+	}
+	if !hasRecord {
+		return "缺少续签记录", ""
+	}
+	next, ok, err := ssl.NextRenewalTime(cert.Domain)
+	if err == nil && ok {
+		return "自动续签", next.Local().Format("2006-01-02 15:04")
+	}
+	return "自动续签", "每天 03:23 检查"
+}
+
 func certificateDetail(v *ui.UI, cert ssl.Certificate) error {
 	invalid := false
 certificateDetailLoop:
@@ -776,9 +821,21 @@ certificateDetailLoop:
 		fields := []ui.CardField{
 			{Label: "域名", Value: cert.Domain},
 			{Label: "来源", Value: certificateSource(cert)},
+			{Label: "证书提供商", Value: certificateProviderLabel(cert)},
+			{Label: "密钥类型", Value: ssl.KeyType(cert)},
 		}
-		if cert.Provider != "" {
-			fields = append(fields, ui.CardField{Label: "证书提供商", Value: ssl.ProviderLabel(cert.Provider)})
+		renewalEnabled, _, renewalStatusErr := ssl.RenewalStatus()
+		if renewalStatusErr != nil {
+			return renewalStatusErr
+		}
+		renewal, renewalDetail := certificateRenewalInfo(cert, renewalEnabled)
+		if renewal == "" {
+			fields = append(fields, ui.CardField{Label: "自动续签", Value: "未开启"})
+		} else {
+			fields = append(fields, ui.CardField{Label: "自动续签", Value: renewal})
+			if renewalDetail != "" {
+				fields = append(fields, ui.CardField{Label: "续签时间", Value: renewalDetail})
+			}
 		}
 		fields = append(fields,
 			ui.CardField{Label: "有效期", Value: common.Expiry(cert.Cert)},

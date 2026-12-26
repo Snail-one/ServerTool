@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	"snail_tool/internal/storage"
 )
@@ -109,6 +111,87 @@ func SetDefaultEmail(email string) error {
 		content += "\n"
 	}
 	return storage.AtomicWriteFile(path, []byte(content), storage.AtomicWriteOptions{Mode: 0600, ForceMode: true, Owner: owner})
+}
+
+func parseAcmeRenewTime(unixText, text string) (time.Time, bool) {
+	if value, err := strconv.ParseInt(strings.TrimSpace(unixText), 10, 64); err == nil && value > 0 {
+		return time.Unix(value, 0), true
+	}
+	for _, raw := range []string{text, unixText} {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		for _, layout := range []string{time.RFC3339, "2006-01-02 15:04:05", "2006-01-02T15:04:05Z"} {
+			if parsed, err := time.ParseInLocation(layout, raw, time.Local); err == nil {
+				return parsed, true
+			}
+		}
+	}
+	return time.Time{}, false
+}
+
+// NextRenewalTime reads acme.sh's recorded next renewal time without executing
+// the shell configuration. Records covering the domain through Le_Alt match too.
+func NextRenewalTime(domain string) (time.Time, bool, error) {
+	dirs, err := os.ReadDir(StateDir())
+	if os.IsNotExist(err) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	var next time.Time
+	for _, dir := range dirs {
+		if dir.Type()&os.ModeSymlink != 0 {
+			return time.Time{}, false, fmt.Errorf("无法核对软链接续签目录")
+		}
+		if !dir.IsDir() {
+			continue
+		}
+		base := strings.TrimSuffix(dir.Name(), "_ecc")
+		data, exists, err := storage.ReadRegularFile(filepath.Join(StateDir(), dir.Name(), base+".conf"))
+		if err != nil {
+			return time.Time{}, false, err
+		}
+		if !exists {
+			continue
+		}
+		matched := strings.EqualFold(domain, base)
+		var unixText, text string
+		for _, line := range strings.Split(string(data), "\n") {
+			key, value, ok := accountKeyLine(line)
+			if !ok {
+				continue
+			}
+			switch key {
+			case "Le_Domain", "Le_Alt":
+				if matched {
+					continue
+				}
+				for _, name := range strings.Split(shellValue(value), ",") {
+					if strings.EqualFold(strings.TrimSpace(name), domain) {
+						matched = true
+						break
+					}
+				}
+			case "Le_NextRenewTime":
+				unixText = shellValue(value)
+			case "Le_NextRenewTimeStr":
+				text = shellValue(value)
+			}
+		}
+		if !matched {
+			continue
+		}
+		if parsed, ok := parseAcmeRenewTime(unixText, text); ok && (next.IsZero() || parsed.After(next)) {
+			next = parsed
+		}
+	}
+	if next.IsZero() {
+		return time.Time{}, false, nil
+	}
+	return next, true, nil
 }
 
 // HasRenewalRecord reads acme.sh's local domain records without executing

@@ -6,6 +6,8 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
+	"fmt"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -112,6 +114,49 @@ func TestPublishAndRejectInvalidWorkerOutput(t *testing.T) {
 		if err != nil || string(b) != string(cert) {
 			t.Fatal("damaged original pair", err)
 		}
+	}
+}
+
+func TestRecordRenewalOutcomeUpdatesFailureState(t *testing.T) {
+	m := fixture(t)
+	certPEM, keyPEM := stagedTestPair(t, "example.org")
+	cert, err := ssl.Save("example.org", certPEM, keyPEM, "acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(ssl.StateDir(), "example.org_ecc")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	record := filepath.Join(dir, "example.org.conf")
+	past := time.Now().Add(-time.Hour).Unix()
+	if err := os.WriteFile(record, []byte(fmt.Sprintf("Le_Domain='example.org'\nLe_NextRenewTime='%d'\n", past)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.recordRenewalOutcome([]ssl.Certificate{cert}, map[string]bool{"example.org": true}, errors.New("acme.sh failed"), nil); err == nil {
+		t.Fatal("expected recorded renewal failure error")
+	}
+	certs, err := ssl.List()
+	if err != nil || len(certs) != 1 || !certs[0].RenewFailed {
+		t.Fatalf("failed renewal state = %+v, %v", certs, err)
+	}
+	future := time.Now().Add(24 * time.Hour).Unix()
+	if err := os.WriteFile(record, []byte(fmt.Sprintf("Le_Domain='example.org'\nLe_NextRenewTime='%d'\n", future)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.recordRenewalOutcome(certs, map[string]bool{"example.org": true}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	certs, err = ssl.List()
+	if err != nil || len(certs) != 1 || certs[0].RenewFailed {
+		t.Fatalf("cleared renewal state = %+v, %v", certs, err)
+	}
+	if err := m.recordRenewalOutcome(certs, nil, nil, map[string]error{"example.org": errors.New("reload failed")}); err != nil {
+		t.Fatal(err)
+	}
+	certs, err = ssl.List()
+	if err != nil || len(certs) != 1 || !certs[0].RenewFailed {
+		t.Fatalf("deploy failure state = %+v, %v", certs, err)
 	}
 }
 

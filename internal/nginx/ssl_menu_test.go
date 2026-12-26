@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"snail_tool/internal/nginx/ssl"
 	"snail_tool/internal/ui"
@@ -44,6 +45,52 @@ func TestSSLInfoFieldsShowAcmeAndRenewalStatus(t *testing.T) {
 	}
 	if fields[3].Value != "已安装" {
 		t.Fatalf("unexpected installed cron field: %+v", fields[3])
+	}
+}
+
+func TestCertificateRenewalLabel(t *testing.T) {
+	previousHome := ssl.AcmeHome
+	ssl.AcmeHome = t.TempDir()
+	t.Cleanup(func() { ssl.AcmeHome = previousHome })
+	imported := ssl.Certificate{Domain: "imported.example.org", Source: "imported"}
+	if got := certificateRenewalLabel(imported, true); got != "" {
+		t.Fatalf("imported renewal label = %q, want blank", got)
+	}
+	if got := certificateProviderLabel(imported); got != "未设置" {
+		t.Fatalf("imported provider label = %q", got)
+	}
+	acmeCert := ssl.Certificate{Domain: "example.org", Source: "acme", Provider: "letsencrypt"}
+	if got := certificateProviderLabel(acmeCert); got != "Let's Encrypt" {
+		t.Fatalf("acme provider label = %q", got)
+	}
+	if got := certificateRenewalLabel(acmeCert, false); got != "" {
+		t.Fatalf("disabled renewal label = %q, want blank", got)
+	}
+	if got := certificateRenewalLabel(acmeCert, true); got != "缺少续签记录" {
+		t.Fatalf("missing record renewal label = %q", got)
+	}
+	failed := acmeCert
+	failed.RenewFailed = true
+	if got := certificateRenewalLabel(failed, true); got != "续签失败" {
+		t.Fatalf("failed renewal label = %q", got)
+	}
+	dir := filepath.Join(ssl.StateDir(), "example.org_ecc")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "example.org.conf"), []byte("Le_Domain='example.org'\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := certificateRenewalLabel(acmeCert, true); got != "自动续签" {
+		t.Fatalf("enabled renewal label = %q", got)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "example.org.conf"), []byte("Le_Domain='example.org'\nLe_NextRenewTime='1800000000'\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	status, detail := certificateRenewalInfo(acmeCert, true)
+	wantTime := time.Unix(1800000000, 0).Local().Format("2006-01-02 15:04")
+	if status != "自动续签" || detail != wantTime {
+		t.Fatalf("renewal info = %q, %q; want 自动续签, %q", status, detail, wantTime)
 	}
 }
 

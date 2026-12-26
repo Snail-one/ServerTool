@@ -63,12 +63,18 @@ func TestImportListAndDeleteCertificate(t *testing.T) {
 	if cert.Domain != "app.example.org" || cert.Source != "imported" || !Has("app.example.org") {
 		t.Fatalf("unexpected imported certificate: %+v", cert)
 	}
+	if got := KeyType(cert); got != "ECC P-256" {
+		t.Fatalf("KeyType() = %q, want ECC P-256", got)
+	}
+	if err := SetRenewFailed("app.example.org", true); err != nil {
+		t.Fatal(err)
+	}
 	info, err := os.Stat(KeyPath("app.example.org"))
 	if err != nil || info.Mode().Perm() != 0600 {
 		t.Fatalf("private key permissions = %v, %v", info, err)
 	}
 	certs, err := List()
-	if err != nil || len(certs) != 1 || certs[0].Domain != "app.example.org" {
+	if err != nil || len(certs) != 1 || certs[0].Domain != "app.example.org" || certs[0].RenewFailed {
 		t.Fatalf("list = %+v, %v", certs, err)
 	}
 	if err := Delete("app.example.org"); err != nil {
