@@ -77,7 +77,7 @@ snail --version
 | SSH 管理 | 查看、添加和删除公钥，配置随机端口、禁用密码登录，单独管理 Root SSH 登录策略，查看生效配置 |
 | 配置管理 | 管理 Bash、Bash 自动补全、Vim、tmux 状态栏和用户 HTTP/HTTPS 代理，按 `m` 预览并批量升级旧配置标记 |
 | 系统工具 | 单独或批量安装常用命令行工具，管理软件包自动更新、Swap 和 UPS（NUT），查看本次启动信息 |
-| 开发环境 | 主菜单第 7 项，安装、更新、切换、修复和卸载 Go 官方稳定版本并管理用户 PATH |
+| 开发环境 | 主菜单第 7 项，安装、更新、切换、修复和卸载 Go 官方稳定版本并管理用户 PATH，支持安装 C/C++ 编译工具（gcc / g++ / make） |
 | 网络管理 | 安装 WireGuard 工具，新建和编辑配置，管理对端、接口启停和开机自启，查看握手和流量 |
 | 容器管理 | 主菜单第 3 项“应用服务”中的容器管理，管理 Docker/Podman 容器和 Compose 项目，配置或单独移除 Docker 服务代理、构建与容器代理及日志轮转，清理资源 |
 | Nginx 管理 | 主菜单第 3 项“应用服务”中的 Nginx，分为系统 Nginx 和容器内 Nginx 两种管理方式；管理站点、反向代理、静态网站、acme.sh 证书签发、自动续签及按证书重载服务和容器、TCP/UDP 转发、全局配置和日志，支持系统与容器共用统一 SSL 证书库、acme.sh 证书申请（可选择 Let's Encrypt、ZeroSSL、Google Trust Services、Buypass、SSL.com 或自定义 ACME 目录；DNS 验证支持 Cloudflare、NameSilo、阿里云、腾讯云 DNSPod、AWS Route 53，并提供 acme.sh DNS API 文档链接）、证书导入与证书管理、容器端口选择、容器安装及 Compose 管理、容器配置检查与重载、批量编辑、配置检查及失败回滚 |

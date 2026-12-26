@@ -5,10 +5,10 @@ import (
 	commonproxy "snail_tool/internal/configuration/proxy"
 	commonvim "snail_tool/internal/configuration/vim"
 	"snail_tool/internal/container"
+	"snail_tool/internal/development/golang"
 	"snail_tool/internal/ssh/keys"
 	"snail_tool/internal/ssh/security"
 	"snail_tool/internal/system"
-	"snail_tool/internal/tools/golang"
 	"snail_tool/internal/tools/ups"
 )
 

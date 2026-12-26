@@ -31,11 +31,11 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 | `internal/firewall` | 防火墙菜单和配置；`internal/manager/` 组装环境，`configuration/` 管理 `/etc/nftables.conf`、生成、校验、同步、编辑和首次快照恢复，`access/`、`forward/`、`portmapping/` 管理规则，`settings/` 管理自启、Ping、计数器、内核转发、SSH 访问，`portpolicy/`、`listeners/`、`loadedrules/`、`traffic/` 负责状态和查看 |
 | `internal/ssh` | `keys/` 管理 `authorized_keys`，`security/` 管理 `sshd_config.d/99-custom.conf` 并同步防火墙，`rootlogin/` 管理 Root 登录策略，`status/` 展示 `sshd -T` |
 | `internal/configuration` | `bash/`、`completion/`、`vim/`、`tmux/`、`proxy/` 配置目标用户环境；`markerupgrade/` 批量升级旧配置标记 |
-| `internal/tools` | `commands/` 常用命令行工具；`unattended/` APT 自动更新；`swap/`、`ups/`、`golang/` 分别管理 Swap、NUT 和 Go；`startupinfo/` 展示启动信息 |
+| `internal/tools` | `commands/` 常用命令行工具；`unattended/` APT 自动更新；`swap/`、`ups/` 分别管理 Swap、NUT；`startupinfo/` 展示启动信息 |
 | `internal/container` | 运行时检测；`docker/`、`podman/` 包含安装、卸载、容器列表、Compose 和资源清理；`compose/update/` 为两者共用的 Compose 命令封装；`docker/dockerconfig/` 管理服务代理、客户端代理和日志轮转 |
 | `internal/nginx` | `system/` 管理系统 Nginx、站点、证书部署和事务回滚；`container/` 管理容器 Nginx 和 Compose；`ssl/` 管理统一证书库、acme.sh 和续签；`config/` 提供原生 Nginx 词法/语法解析、语法树查询和指令级局部修改；`common/` 提供共用站点识别、配置来源判断、编辑操作、表单和公共配置管理；`templates/` 嵌入反代站点模板与默认参数 |
 | `internal/network` | `wireguard/` 管理 WireGuard 工具、接口配置、对端、运行状态和快速配置 |
-| `internal/development` | 开发环境菜单（Go） |
+| `internal/development` | 开发环境菜单；`golang/` 管理 Go，`buildtools/` 管理 C/C++ 编译工具 |
 | `internal/cleanup` | 清理菜单；`backups/` 清理备份和旧备份，`softwaredata/` 删除数据目录，`temps/` 清理中断残留，`vscodeserver/` 卸载 VS Code Server |
 | `internal/version` | 构建版本、提交、日期和平台信息 |
 
@@ -280,7 +280,7 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 | 防火墙 | `nft`、`unshare`、`systemctl`、`sysctl`、`/usr/sbin/sshd`、`ss`、`iptables`、`ip6tables`、`docker`、`dockerd`、`vim`/`vi`/`nano` | 校验/加载/查询/删除规则，隔离比较配置，自启和内核转发，识别 SSH 端口和监听端口，Docker 放行标记同步，编辑配置 |
 | SSH | `/usr/sbin/sshd`、`ssh-keygen`、`systemctl`、`nft`、`ss`、`vim`/`vi`/`nano` | 读取/校验生效配置，验证公钥，重载 ssh/sshd，切换端口时更新防火墙，查看和编辑 `authorized_keys` |
 | 配置管理 | `vim`/`vi`/`nano`、`bash`、包管理器 | 编辑公钥文件，校验 `~/.bashrc` 中的代理环境变量，安装 bash-completion 和 vim |
-| 常用工具 | 系统包管理器 | 安装 curl、wget、tmux、btop、unzip、jq、ripgrep、tree、build-essential 等 |
+| 常用工具 | 系统包管理器 | 安装 curl、wget、tmux、btop、unzip、jq、ripgrep、tree 等；开发环境另可安装 gcc / g++ / make 编译工具 |
 | APT 自动更新 | `apt-config`、`apt-get`、`unattended-upgrade`、`systemctl`、`timedatectl`、`systemd-analyze`、`python3` | 读取/校验 APT 策略、安装自动更新包、启动定时器、读取时区和校验日历表达式及包名正则 |
 | Swap | `fallocate`、`mkswap`、`swapon`、`swapoff`、`blkid`、`chattr` | 分配、格式化、启用/停用、识别 Swap；btrfs 上设置 `+C` |
 | UPS（NUT） | 包管理器、`dpkg-query`、`rpm`、`pacman`、`systemctl`、`lsusb`、`upsc` | 安装 NUT、管理 `nut-driver@ups`/`nut-server`/`nut-monitor`、列出 USB 设备、验证 UPS 通信 |

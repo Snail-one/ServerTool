@@ -14,6 +14,7 @@ import (
 	commontmux "snail_tool/internal/configuration/tmux"
 	"snail_tool/internal/configuration/vim"
 	"snail_tool/internal/container/docker/dockerconfig"
+	goenvironment "snail_tool/internal/development/golang"
 	"snail_tool/internal/firewall"
 	"snail_tool/internal/input"
 	"snail_tool/internal/log"
@@ -22,7 +23,6 @@ import (
 	"snail_tool/internal/ssh/security"
 	"snail_tool/internal/storage"
 	"snail_tool/internal/system"
-	goenvironment "snail_tool/internal/tools/golang"
 	"snail_tool/internal/tools/ups"
 	"snail_tool/internal/ui"
 )

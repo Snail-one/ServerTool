@@ -18,7 +18,7 @@ func TestInventorySharesSnapshotAndRefreshes(t *testing.T) {
 	inventory := NewInventory()
 	for i := 0; i < 3; i++ {
 		count, total, err := inventory.InstalledCount()
-		if count != 1 || total != 10 || err != nil {
+		if count != 1 || total != 9 || err != nil {
 			t.Fatalf("count=%d/%d err=%v", count, total, err)
 		}
 		for _, tool := range commonTools {
@@ -35,22 +35,6 @@ func TestInventorySharesSnapshotAndRefreshes(t *testing.T) {
 	count, _, err := inventory.InstalledCount()
 	if err != nil || count != 2 || queries != 2 {
 		t.Fatalf("refresh did not update shared state: count=%d queries=%d err=%v", count, queries, err)
-	}
-}
-
-func TestInventoryRequiresAllMappedPackages(t *testing.T) {
-	restoreDependencies(t)
-	commandExists = func(name string) bool { return name == "dnf" }
-	output := "gcc\nmake\n"
-	commandOutput = func(string, ...string) (string, error) { return output, nil }
-	inventory := NewInventory()
-	tool := toolByName(t, "build-essential")
-	if inventory.toolInstalled(tool) {
-		t.Fatal("partial compiler packages were marked installed")
-	}
-	output += "gcc-c++\n"
-	if err := inventory.Refresh(); err != nil || !inventory.toolInstalled(tool) {
-		t.Fatalf("full compiler packages not detected: %v", err)
 	}
 }
 

@@ -10,10 +10,10 @@ import (
 	"sort"
 	"strings"
 
+	"snail_tool/internal/development/golang"
 	"snail_tool/internal/log"
 	"snail_tool/internal/storage"
 	"snail_tool/internal/tempguard"
-	"snail_tool/internal/tools/golang"
 	"snail_tool/internal/ui"
 )
 

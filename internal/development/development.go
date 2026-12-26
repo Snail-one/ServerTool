@@ -3,16 +3,19 @@ package development
 import (
 	"strings"
 
-	"snail_tool/internal/tools/golang"
+	"snail_tool/internal/development/buildtools"
+	"snail_tool/internal/development/golang"
 	"snail_tool/internal/ui"
 )
 
 func Run(view *ui.UI) error {
+	buildTools := buildtools.NewInventory()
 	invalidChoice := false
 	for !view.InputEnded() {
 		ui.StartPage("开发环境")
 		ui.MenuSection("开发工具")
 		ui.MenuOptionStatusHint("1", "Go 语言环境", golang.Badge(), "安装、切换、修复和卸载 Go")
+		ui.MenuOptionStatusHint("2", "C/C++ 编译工具", buildTools.Badge(), "gcc / g++ / make · C/C++ 编译工具")
 		ui.MenuExit("0/q", "返回主菜单")
 		if invalidChoice {
 			ui.InvalidChoice()
@@ -29,6 +32,10 @@ func Run(view *ui.UI) error {
 		case "1":
 			ui.RunAction(view, "Go 语言环境管理失败，已返回开发环境", func() error {
 				return golang.Run(view)
+			})
+		case "2":
+			ui.RunAction(view, "C/C++ 编译工具管理失败，已返回开发环境", func() error {
+				return buildTools.Run(view)
 			})
 		default:
 			invalidChoice = true

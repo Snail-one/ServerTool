@@ -30,7 +30,7 @@ func TestInstallPackagesRefreshesAptAndInstallsAll(t *testing.T) {
 }
 
 func TestInstallSelectedSkipsInstalledPackageWithoutCommand(t *testing.T) {
-	for _, name := range []string{"ripgrep", "build-essential", "bash-completion"} {
+	for _, name := range []string{"ripgrep", "bash-completion"} {
 		t.Run(name, func(t *testing.T) {
 			restoreDependencies(t)
 			commandExists = func(name string) bool { return name == "apt-get" }
@@ -83,38 +83,13 @@ func TestInstallMissingWithAptUsesSnapshotAndRefreshes(t *testing.T) {
 	if err != nil || count != total || queries != 2 {
 		t.Fatalf("count=%d/%d queries=%d err=%v", count, total, queries, err)
 	}
-	if !installed["build-essential"] || !installed["bash-completion"] {
+	if !installed["ripgrep"] || !installed["bash-completion"] {
 		t.Fatal("batch install omitted the additional tools")
 	}
 }
 
-func TestBuildEssentialPackagesForManagers(t *testing.T) {
-	tool := toolByName(t, "build-essential")
-	for manager, expected := range map[string][]string{
-		"apt-get": {"build-essential"}, "apt": {"build-essential"},
-		"dnf": {"gcc", "gcc-c++", "make"}, "yum": {"gcc", "gcc-c++", "make"},
-		"pacman": {"base-devel"}, "zypper": {"gcc", "gcc-c++", "make"}, "apk": {"build-base"},
-	} {
-		t.Run(manager, func(t *testing.T) {
-			restoreDependencies(t)
-			var calls [][]string
-			commandRun = func(name string, args ...string) error {
-				calls = append(calls, append([]string{name}, args...))
-				return nil
-			}
-			if err := installPackages(packagemanager.Manager{Name: manager, InstallArgs: []string{"install"}}, []commandLineTool{tool, tool}); err != nil {
-				t.Fatal(err)
-			}
-			want := [][]string{append([]string{manager, "install"}, expected...)}
-			if !reflect.DeepEqual(calls, want) {
-				t.Fatalf("calls=%v, want %v", calls, want)
-			}
-		})
-	}
-}
-
 func TestInstallSelectedQueriesPackageAfterInstall(t *testing.T) {
-	for _, name := range []string{"curl", "build-essential", "bash-completion"} {
+	for _, name := range []string{"curl", "bash-completion"} {
 		t.Run(name, func(t *testing.T) {
 			restoreDependencies(t)
 			commandExists = func(string) bool { return true }

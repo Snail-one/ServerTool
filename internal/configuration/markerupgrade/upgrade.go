@@ -15,13 +15,13 @@ import (
 
 	"snail_tool/internal/configuration/bash"
 	"snail_tool/internal/configuration/proxy"
+	"snail_tool/internal/development/golang"
 	firewall "snail_tool/internal/firewall/configuration"
 	"snail_tool/internal/firewall/settings/ipforwarding"
 	"snail_tool/internal/ssh/keys"
 	"snail_tool/internal/ssh/security"
 	"snail_tool/internal/storage"
 	"snail_tool/internal/system"
-	"snail_tool/internal/tools/golang"
 	"snail_tool/internal/ui"
 )
 

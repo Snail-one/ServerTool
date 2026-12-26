@@ -30,17 +30,6 @@ var commonTools = []commandLineTool{
 	{name: "jq", command: "jq", packageName: "jq", description: "JSON 处理"},
 	{name: "ripgrep", command: "rg", packageName: "ripgrep", description: "快速文本搜索"},
 	{name: "tree", command: "tree", packageName: "tree", description: "目录树查看"},
-	{
-		name: "build-essential", command: "gcc", packageName: "build-essential",
-		description: "C/C++ 编译工具", extraCommands: []string{"g++", "make"},
-		packagesByManager: map[string][]string{
-			"dnf":    {"gcc", "gcc-c++", "make"},
-			"yum":    {"gcc", "gcc-c++", "make"},
-			"pacman": {"base-devel"},
-			"zypper": {"gcc", "gcc-c++", "make"},
-			"apk":    {"build-base"},
-		},
-	},
 }
 
 var (
