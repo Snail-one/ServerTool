@@ -526,11 +526,17 @@ func (c console) service() error {
 		if e != nil {
 			return e
 		}
+		if i == 0 {
+			if err := c.serviceStatus(); err != nil {
+				ui.RunAction(c.v, "查看服务状态失败，已返回服务管理", func() error { return err })
+				continue
+			}
+			c.v.PauseWithPrompt("按回车返回服务管理…")
+			continue
+		}
 		ui.RunAction(c.v, "服务操作失败，已返回服务管理", func() error {
-			if i > 0 {
-				if e := c.confirm("执行 systemctl " + verbs[i] + " nginx？"); e != nil {
-					return e
-				}
+			if e := c.confirm("执行 systemctl " + verbs[i] + " nginx？"); e != nil {
+				return e
 			}
 			if i == 1 || i == 3 || i == 4 {
 				if e := c.check(); e != nil {
@@ -544,6 +550,25 @@ func (c console) service() error {
 		})
 	}
 	return ui.ErrReturnToMenu
+}
+
+func (c console) serviceStatus() error {
+	c.page("服务管理", "查看状态")
+	ui.PrintInfoCard("服务状态",
+		ui.CardField{Label: "运行状态", Value: stateText()},
+		ui.CardField{Label: "开机自启", Value: autostartText()},
+		ui.CardField{Label: "版本", Value: versionText()},
+		ui.CardField{Label: "服务单元", Value: "nginx.service"},
+		ui.CardField{Label: "主配置", Value: c.main},
+	)
+	fmt.Println()
+	ui.MenuSection("systemctl status nginx")
+	err := platform.Run("systemctl", "--no-pager", "status", "nginx")
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 3 {
+		return nil
+	}
+	return err
 }
 
 func (c console) checkConfig(m manager) error {

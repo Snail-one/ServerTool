@@ -694,9 +694,21 @@ func (c console) containerServices(container nginxContainer, onSelect func(nginx
 		}
 		switch choice {
 		case 0:
-			ui.RunAction(c.v, "查看容器状态失败", func() error { return c.containerStatus(container) })
+			ui.RunAction(c.v, "查看容器状态失败", func() error {
+				if err := c.containerStatus(container); err != nil {
+					return err
+				}
+				c.v.PauseWithPrompt("按回车返回服务管理…")
+				return ui.ErrReturnToMenu
+			})
 		case 1:
-			ui.RunAction(c.v, "查看容器配置失败", func() error { return c.containerConfig(container) })
+			ui.RunAction(c.v, "查看容器配置失败", func() error {
+				if err := c.containerConfig(container); err != nil {
+					return err
+				}
+				c.v.PauseWithPrompt("按回车返回服务管理…")
+				return ui.ErrReturnToMenu
+			})
 		case 2:
 			ui.RunAction(c.v, "重载容器失败", func() error {
 				if err := system.Run(container.engine, "exec", container.id, "nginx", "-t"); err != nil {
@@ -779,6 +791,7 @@ func (c console) containerStatus(container nginxContainer) error {
 	c.page("服务管理", "查看容器状态")
 	ui.PrintInfoCard("容器状态", containerInfoFields(container)...)
 	fmt.Println()
+	ui.MenuSection("运行时状态")
 	return system.Run(container.engine, "ps", "--filter", "id="+container.id)
 }
 
@@ -926,9 +939,21 @@ func (c console) containerGlobal(container nginxContainer) error {
 				return c.containerSettingsMenu(container, "基础设置 · 安全设置", containerSecuritySettings)
 			})
 		case 3:
-			ui.RunAction(c.v, "查看主配置失败", func() error { return c.containerMainConfig(container) })
+			ui.RunAction(c.v, "查看主配置失败", func() error {
+				if err := c.containerMainConfig(container); err != nil {
+					return err
+				}
+				c.v.PauseWithPrompt("按回车返回全局配置…")
+				return ui.ErrReturnToMenu
+			})
 		case 4:
-			ui.RunAction(c.v, "查看完整配置失败", func() error { return c.containerFullConfig(container) })
+			ui.RunAction(c.v, "查看完整配置失败", func() error {
+				if err := c.containerFullConfig(container); err != nil {
+					return err
+				}
+				c.v.PauseWithPrompt("按回车返回全局配置…")
+				return ui.ErrReturnToMenu
+			})
 		case 5:
 			ui.RunAction(c.v, "编辑主配置不可用", func() error {
 				return c.containerGlobalLimited("编辑主配置",
@@ -974,6 +999,12 @@ func (c console) containerManagedDirectories(container nginxContainer) error {
 
 func (c console) containerMainConfig(container nginxContainer) error {
 	c.page("全局配置", "查看主配置")
+	ui.PrintInfoCard("主配置",
+		ui.CardField{Label: "容器", Value: container.name, Detail: container.id},
+		ui.CardField{Label: "容器内文件", Value: "/etc/nginx/nginx.conf"},
+	)
+	fmt.Println()
+	ui.MenuSection("配置内容")
 	out, err := output(container.engine, "exec", container.id, "cat", "/etc/nginx/nginx.conf")
 	if err != nil {
 		return err
@@ -984,6 +1015,12 @@ func (c console) containerMainConfig(container nginxContainer) error {
 
 func (c console) containerFullConfig(container nginxContainer) error {
 	c.page("全局配置", "查看完整配置")
+	ui.PrintInfoCard("完整配置",
+		ui.CardField{Label: "容器", Value: container.name, Detail: container.id},
+		ui.CardField{Label: "命令", Value: "nginx -T"},
+	)
+	fmt.Println()
+	ui.MenuSection("nginx -T 输出")
 	return system.Run(container.engine, "exec", container.id, "nginx", "-T")
 }
 
@@ -1008,9 +1045,15 @@ func (c console) containerLogs(container nginxContainer) error {
 	ui.PrintInfoCard("容器日志",
 		ui.CardField{Label: "容器", Value: container.name, Detail: container.id},
 		ui.CardField{Label: "读取行数", Value: "最近 100 行"},
+		ui.CardField{Label: "命令", Value: container.engine + " logs --tail 100"},
 	)
 	fmt.Println()
-	return system.Run(container.engine, "logs", "--tail", "100", container.id)
+	ui.MenuSection("日志内容")
+	if err := system.Run(container.engine, "logs", "--tail", "100", container.id); err != nil {
+		return err
+	}
+	c.v.PauseWithPrompt("按回车返回容器 Nginx…")
+	return ui.ErrReturnToMenu
 }
 
 func (c console) uninstallContainer(container nginxContainer) error {

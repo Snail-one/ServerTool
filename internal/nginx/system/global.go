@@ -116,13 +116,31 @@ func (c console) global() error {
 				group := settings[i]
 				return page.child(group.title).settingsMenu(group)
 			case 3:
-				page.child("查看主配置").page()
+				page.page("查看主配置")
+				ui.PrintInfoCard("主配置",
+					ui.CardField{Label: "文件", Value: c.main},
+					ui.CardField{Label: "内容", Value: "nginx.conf 原文"},
+				)
+				fmt.Println()
+				ui.MenuSection("配置内容")
 				fmt.Print(main.Text)
+				c.v.PauseWithPrompt("按回车返回全局配置…")
+				return ui.ErrReturnToMenu
 			case 4:
-				page.child("查看完整配置").page()
-				return platform.Run("nginx", "-T", "-c", c.main)
+				page.page("查看完整配置")
+				ui.PrintInfoCard("完整配置",
+					ui.CardField{Label: "主配置", Value: c.main},
+					ui.CardField{Label: "命令", Value: "nginx -T", Detail: "展开所有 include 文件"},
+				)
+				fmt.Println()
+				ui.MenuSection("nginx -T 输出")
+				if err := platform.Run("nginx", "-T", "-c", c.main); err != nil {
+					return err
+				}
+				c.v.PauseWithPrompt("按回车返回全局配置…")
+				return ui.ErrReturnToMenu
 			case 5:
-				page.child("编辑主配置").page()
+				page.page("编辑主配置")
 				return c.edit([]file{main})
 			case 6:
 				return page.child("托管目录管理").reattach()
@@ -207,24 +225,56 @@ func (c console) logs() error {
 		}
 		ui.RunAction(c.v, "查看日志失败，已返回日志菜单", func() error {
 			if i == len(paths) {
-				return platform.Run("journalctl", "-u", "nginx", "-n", "100", "--no-pager")
+				if err := c.viewServiceLog(); err != nil {
+					return err
+				}
+				c.v.PauseWithPrompt("按回车返回日志菜单…")
+				return ui.ErrReturnToMenu
 			}
 			var path string
+			var askErr error
 			if i < len(paths) {
 				path = paths[i]
 			} else {
-				path, e = c.v.Ask("日志绝对路径：")
-				if e != nil {
-					return e
+				path, askErr = c.v.Ask("日志绝对路径：")
+				if askErr != nil {
+					return askErr
 				}
 				if ui.IsReturnChoice(path) {
 					return ui.ErrCancelAction
 				}
 			}
-			return tail(path)
+			if err := c.viewLogFile(path); err != nil {
+				return err
+			}
+			c.v.PauseWithPrompt("按回车返回日志菜单…")
+			return ui.ErrReturnToMenu
 		})
 	}
 	return ui.ErrReturnToMenu
+}
+
+func (c console) viewServiceLog() error {
+	c.page("查看日志", "nginx.service 日志")
+	ui.PrintInfoCard("服务日志",
+		ui.CardField{Label: "服务单元", Value: "nginx.service"},
+		ui.CardField{Label: "来源", Value: "systemd journal"},
+		ui.CardField{Label: "读取行数", Value: "最近 100 行"},
+	)
+	fmt.Println()
+	ui.MenuSection("日志内容")
+	return platform.Run("journalctl", "-u", "nginx", "-n", "100", "--no-pager")
+}
+
+func (c console) viewLogFile(path string) error {
+	c.page("查看日志", "日志文件")
+	ui.PrintInfoCard("日志文件",
+		ui.CardField{Label: "文件", Value: path},
+		ui.CardField{Label: "读取行数", Value: "最近 100 行"},
+	)
+	fmt.Println()
+	ui.MenuSection("日志内容")
+	return tail(path)
 }
 
 func tail(path string) error {

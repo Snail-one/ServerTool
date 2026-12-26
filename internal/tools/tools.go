@@ -76,7 +76,11 @@ func Run(view *ui.UI, report *startup.Report) error {
 			})
 		case "v":
 			ui.RunAction(view, "查看启动信息失败，已返回系统工具菜单", func() error {
-				return startupinfo.Show(report)
+				if err := startupinfo.Show(report); err != nil {
+					return err
+				}
+				view.PauseWithPrompt("按回车返回系统工具…")
+				return ui.ErrReturnToMenu
 			})
 		default:
 			ui.InvalidChoice()

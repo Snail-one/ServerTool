@@ -97,7 +97,13 @@ func Run(view *ui.UI) error {
 		switch strings.ToLower(strings.TrimSpace(choice)) {
 		case "1":
 			if status.Installed {
-				ui.RunAction(view, "查看 vnStat 流量失败", func() error { return showTraffic() })
+				ui.RunAction(view, "查看 vnStat 流量失败", func() error {
+					if err := showTraffic(status); err != nil {
+						return err
+					}
+					view.PauseWithPrompt("按回车返回 vnStat…")
+					return ui.ErrReturnToMenu
+				})
 			} else {
 				ui.RunAction(view, "安装 vnStat 失败，已返回 vnStat", func() error { return install(view) })
 			}
@@ -207,10 +213,22 @@ func install(view *ui.UI) error {
 	return nil
 }
 
-func showTraffic() error {
+func showTraffic(status Status) error {
 	if !commandExists("vnstat") {
 		return fmt.Errorf("未安装 vnstat")
 	}
+	ui.StartPage("网络管理", "vnStat", "查看流量")
+	version := status.Version
+	if strings.TrimSpace(version) == "" {
+		version = "未知"
+	}
+	ui.PrintInfoCard("流量概览",
+		ui.CardField{Label: "程序", Value: status.Path},
+		ui.CardField{Label: "版本", Value: version},
+		ui.CardField{Label: "命令", Value: "vnstat"},
+	)
+	fmt.Println()
+	ui.MenuSection("流量统计")
 	if err := programRun("vnstat"); err != nil {
 		if system.IsInterrupted(err) {
 			return nil

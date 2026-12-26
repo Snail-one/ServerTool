@@ -513,6 +513,12 @@ containerSiteDetailLoop:
 		switch {
 		case number == 1:
 			c.page(filepath.Base(confPath), "查看完整配置")
+			ui.PrintInfoCard("配置详情",
+				ui.CardField{Label: "文件", Value: confPath},
+				ui.CardField{Label: "内容", Value: "配置文件原文"},
+			)
+			fmt.Println()
+			ui.MenuSection("配置内容")
 			fmt.Print(text)
 			c.v.PauseWithPrompt("按回车返回站点详情…")
 		case number == 2:

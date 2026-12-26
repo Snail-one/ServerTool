@@ -916,6 +916,12 @@ siteDetailLoop:
 		switch action {
 		case 0:
 			c.page(filepath.Base(x.Path), "查看完整配置")
+			ui.PrintInfoCard("配置详情",
+				ui.CardField{Label: "文件", Value: x.Path},
+				ui.CardField{Label: "内容", Value: "配置文件原文"},
+			)
+			fmt.Println()
+			ui.MenuSection("配置内容")
 			fmt.Print(x.Text)
 			c.v.PauseWithPrompt("按回车返回站点详情…")
 		case 1:
@@ -979,7 +985,13 @@ siteDetailLoop:
 				})
 				continue
 			}
-			ui.RunAction(c.v, "查看日志失败", func() error { return siteLog(s.Name) })
+			ui.RunAction(c.v, "查看日志失败", func() error {
+				if err := siteLog(s.Name); err != nil {
+					return err
+				}
+				c.v.PauseWithPrompt("按回车返回站点详情…")
+				return ui.ErrReturnToMenu
+			})
 		}
 	}
 	return ui.ErrReturnToMenu

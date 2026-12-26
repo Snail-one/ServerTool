@@ -156,16 +156,17 @@ func manageSingleContainer(view *ui.UI, c containerInfo) error {
 		case "unpause":
 			runContainerLifecycle(c, "unpause", "恢复失败: ", "已恢复: ")
 		case "inspect":
-			runContainerInspect(c)
-			view.PauseWithPrompt("按回车返回容器操作...")
+			showContainerInspect(view, c)
+			view.PauseWithPrompt("按回车返回容器操作…")
 			continue
 		case "logs":
-			runContainerLogs(c, false)
-			view.PauseWithPrompt("按回车返回容器操作...")
+			showContainerLogs(view, c, false)
+			view.PauseWithPrompt("按回车返回容器操作…")
 			continue
 		case "logs-follow":
+			showContainerLogs(view, c, true)
 			if !runContainerLogs(c, true) {
-				view.PauseWithPrompt("按回车返回容器操作...")
+				view.PauseWithPrompt("按回车返回容器操作…")
 			}
 			continue
 		case "exec":
@@ -309,6 +310,38 @@ func runContainerLifecycle(c containerInfo, action, failureMessage, successMessa
 		return
 	}
 	log.Info(successMessage, ref)
+}
+
+func showContainerInspect(view *ui.UI, c containerInfo) {
+	ui.ClearScreen()
+	ui.MenuTitle("容器管理", "容器列表与操作", listing.DefaultText(c.Name), "查看容器信息")
+	ui.PrintInfoCard("容器信息",
+		ui.CardField{Label: "容器", Value: listing.DefaultText(c.Name), Detail: c.ID},
+		ui.CardField{Label: "状态", Value: containerDetailStatus(c)},
+		ui.CardField{Label: "端口", Value: listing.DefaultText(c.Ports)},
+		ui.CardField{Label: "命令", Value: runtimeName + " inspect " + containerRef(c)},
+	)
+	fmt.Println()
+	ui.MenuSection("inspect 输出")
+	runContainerInspect(c)
+}
+
+func showContainerLogs(view *ui.UI, c containerInfo, follow bool) {
+	ui.ClearScreen()
+	title := "查看最近日志"
+	lines := "最近 200 行"
+	if follow {
+		title = "实时跟随日志"
+		lines = "实时跟随，Ctrl+C 退出"
+	}
+	ui.MenuTitle("容器管理", "容器列表与操作", listing.DefaultText(c.Name), title)
+	ui.PrintInfoCard("日志信息",
+		ui.CardField{Label: "容器", Value: listing.DefaultText(c.Name), Detail: c.ID},
+		ui.CardField{Label: "读取方式", Value: lines},
+		ui.CardField{Label: "命令", Value: runtimeName + " " + strings.Join(containerLogsArgs(containerRef(c), follow), " ")},
+	)
+	fmt.Println()
+	ui.MenuSection("日志内容")
 }
 
 func runContainerLogs(c containerInfo, follow bool) bool {
