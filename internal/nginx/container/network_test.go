@@ -15,6 +15,9 @@ func TestNetworkModeLabelsAndMappingDisplay(t *testing.T) {
 	if got := n.modeLabel(); got != "端口映射" {
 		t.Fatalf("modeLabel() = %q", got)
 	}
+	if got := n.modeDisplay(); got != "端口映射（nginx_default）" {
+		t.Fatalf("modeDisplay() = %q", got)
+	}
 	wantItems := []string{"60000 → 80", "60001 → 443"}
 	if got := n.mappingItems(); !reflect.DeepEqual(got, wantItems) {
 		t.Fatalf("mappingItems() = %q, want %q", got, wantItems)
@@ -30,8 +33,8 @@ func TestNetworkModeLabelsAndMappingDisplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if host.modeLabel() != "Host 网络" || host.describe() != "Host 网络（直接监听宿主机）" || len(host.mappingItems()) != 0 {
-		t.Fatalf("unexpected host display: mode=%q describe=%q items=%q", host.modeLabel(), host.describe(), host.mappingItems())
+	if host.modeLabel() != "Host 网络" || host.modeDisplay() != "Host 网络" || host.describe() != "Host 网络（直接监听宿主机）" || len(host.mappingItems()) != 0 {
+		t.Fatalf("unexpected host display: mode=%q display=%q describe=%q items=%q", host.modeLabel(), host.modeDisplay(), host.describe(), host.mappingItems())
 	}
 
 	scoped, err := parseNetwork(`bridge {"80/tcp":[{"HostIp":"127.0.0.1","HostPort":"8080"}]}`)

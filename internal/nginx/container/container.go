@@ -258,6 +258,11 @@ func containerInfoFields(c nginxContainer) []ui.CardField {
 		{Label: "版本", Value: version, Detail: versionDetail},
 		{Label: "状态", Value: "运行中"},
 	}
+	if n, err := c.network(); err == nil {
+		fields = append(fields, ui.CardField{Label: "网络模式", Value: n.modeDisplay()})
+	} else {
+		fields = append(fields, ui.CardField{Label: "网络模式", Value: "检测失败", Detail: err.Error()})
+	}
 	ports, err := output(c.engine, "port", c.id)
 	if err != nil {
 		fields = append(fields, ui.CardField{Label: "端口映射", Value: "检测失败", Detail: err.Error()})

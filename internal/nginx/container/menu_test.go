@@ -39,7 +39,12 @@ port)
     '443/tcp -> 0.0.0.0:60001' \
     '443/tcp -> [::]:60001'
   ;;
-inspect) printf '%s\n' "$*" >> "$TRACE" ;;
+	inspect)
+  case "$*" in
+  *"NetworkMode"*) printf '%s\n' 'bridge {"80/tcp":[{"HostIp":"0.0.0.0","HostPort":"60000"}],"443/tcp":[{"HostIp":"0.0.0.0","HostPort":"60001"}]}' ;;
+  *) printf '%s\n' "$*" >> "$TRACE" ;;
+  esac
+  ;;
 esac
 `
 	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0700); err != nil {
@@ -98,6 +103,15 @@ esac
 	}
 	if scope != "所有接口" {
 		t.Fatalf("监听地址 = %q, want 所有接口", scope)
+	}
+	mode := ""
+	for _, field := range fields {
+		if field.Label == "网络模式" {
+			mode = field.Value
+		}
+	}
+	if mode != "端口映射（bridge）" {
+		t.Fatalf("网络模式 = %q, want 端口映射（bridge）", mode)
 	}
 }
 
@@ -248,7 +262,11 @@ func TestContainerServicesMenuLayout(t *testing.T) {
 case "$1" in
 exec) echo "nginx version: nginx/1.27.0" ;;
 port) echo "80/tcp -> 0.0.0.0:80" ;;
-inspect) echo "/var/lib/snailtool/certs -> /etc/nginx/certs" ;;
+inspect)
+  case "$*" in
+  *"NetworkMode"*) printf '%s\n' 'bridge {"80/tcp":[{"HostIp":"0.0.0.0","HostPort":"80"}]}' ;;
+  esac
+  ;;
 esac
 `
 	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0700); err != nil {
@@ -274,6 +292,7 @@ esac
 	}
 	text := string(data)
 	for _, want := range []string{
+		"网络模式：端口映射（bridge）",
 		"查看信息\n\n  1   查看容器状态",
 		"查看容器运行时状态",
 		"2   查看容器配置",

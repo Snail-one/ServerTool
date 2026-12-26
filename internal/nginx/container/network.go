@@ -101,6 +101,16 @@ func (n networkInfo) modeLabel() string {
 	return "端口映射"
 }
 
+func (n networkInfo) modeDisplay() string {
+	if n.mode == "host" {
+		return "Host 网络"
+	}
+	if n.mode == "" {
+		return "端口映射"
+	}
+	return "端口映射（" + n.mode + "）"
+}
+
 func (n networkInfo) mappingItems() []string {
 	if n.mode == "host" {
 		return nil

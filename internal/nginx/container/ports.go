@@ -13,7 +13,7 @@ import (
 func (t nginxContainer) portFields(s containerSite) []ui.CardField {
 	mode := "检测失败"
 	if n, err := t.network(); err == nil {
-		mode = n.modeLabel()
+		mode = n.modeDisplay()
 	}
 	fields := []ui.CardField{{Label: "网络模式", Value: mode}, {Label: "监听端口", Value: s.PortSummary}}
 	if !s.NoHTTPS {
