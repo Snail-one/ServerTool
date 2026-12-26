@@ -69,6 +69,45 @@ func TestAutoUpdateCronToggle(t *testing.T) {
 	}
 }
 
+func TestAcmeUpdateProxyHandling(t *testing.T) {
+	t.Setenv("SUDO_USER", "")
+	t.Setenv("HTTP_PROXY", "")
+	t.Setenv("http_proxy", "")
+	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:7890")
+	t.Setenv("https_proxy", "")
+	env := acmeUpdateEnv([]string{"KEEP=1", "http_proxy=http://old:1", "HTTPS_PROXY=http://old:2"})
+	values := map[string]string{}
+	for _, item := range env {
+		name, value, ok := strings.Cut(item, "=")
+		if ok {
+			values[name] = value
+		}
+	}
+	if values["KEEP"] != "1" || values["http_proxy"] != "http://127.0.0.1:7890" || values["https_proxy"] != "http://127.0.0.1:7890" ||
+		values["HTTP_PROXY"] != "http://127.0.0.1:7890" || values["HTTPS_PROXY"] != "http://127.0.0.1:7890" {
+		t.Fatalf("proxy environment = %v", values)
+	}
+	previous := acmeHTTPClient
+	acmeHTTPClient = defaultAcmeHTTPClient
+	t.Cleanup(func() { acmeHTTPClient = previous })
+	client, err := acmeUpdateHTTPClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequest(http.MethodGet, "https://github.com/acmesh-official/acme.sh", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("HTTP client transport = %T", client.Transport)
+	}
+	proxyURL, err := transport.Proxy(req)
+	if err != nil || proxyURL.String() != "http://127.0.0.1:7890" {
+		t.Fatalf("HTTP client proxy = %v, %v", proxyURL, err)
+	}
+}
+
 func TestAutoUpdateStateRoundTrip(t *testing.T) {
 	previous := AcmeUpdateStatePath
 	AcmeUpdateStatePath = filepath.Join(t.TempDir(), "state", "acme-update.json")

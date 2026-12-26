@@ -33,11 +33,12 @@ const (
 )
 
 var (
-	acmeRepoURL    = "https://github.com/acmesh-official/acme.sh.git"
-	acmeRepoBranch = "master"
-	acmeGitTimeout = 5 * time.Minute
-	acmeArchiveURL = "https://github.com/acmesh-official/acme.sh/archive/refs/heads/master.tar.gz"
-	acmeHTTPClient = &http.Client{Timeout: 2 * time.Minute}
+	acmeRepoURL           = "https://github.com/acmesh-official/acme.sh.git"
+	acmeRepoBranch        = "master"
+	acmeGitTimeout        = 5 * time.Minute
+	acmeArchiveURL        = "https://github.com/acmesh-official/acme.sh/archive/refs/heads/master.tar.gz"
+	defaultAcmeHTTPClient = &http.Client{Timeout: 2 * time.Minute}
+	acmeHTTPClient        = defaultAcmeHTTPClient
 )
 
 // DefaultProvider is the ACME CA used when no explicit provider is chosen.
@@ -181,7 +182,7 @@ func InstallAcme() error {
 func runAcmeGit(ctx context.Context, git, dir string, args ...string) error {
 	full := append([]string{"-C", dir, "-c", "core.hooksPath=/dev/null"}, args...)
 	cmd := exec.CommandContext(ctx, git, full...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = acmeUpdateEnv(append(os.Environ(), "GIT_TERMINAL_PROMPT=0"))
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		return nil
@@ -201,7 +202,11 @@ func downloadAcmeArchive(staging string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	resp, err := acmeHTTPClient.Do(req)
+	client, err := acmeUpdateHTTPClient()
+	if err != nil {
+		return "", err
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("下载 acme.sh 失败: %w", err)
 	}

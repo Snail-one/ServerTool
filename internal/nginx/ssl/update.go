@@ -5,12 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 
+	configproxy "snail_tool/internal/configuration/proxy"
 	"snail_tool/internal/storage"
+	"snail_tool/internal/system"
 	"snail_tool/internal/tempguard"
 )
 
@@ -23,6 +27,57 @@ var (
 	autoUpdateCronDisabled = autoUpdateCronMarker + "# disabled\n"
 	autoUpdateBinary       = func() (string, error) { return serverBinaryForCron("自动更新") }
 )
+
+func updateProxyURL() string {
+	account, err := system.CurrentTargetUser()
+	if err == nil {
+		if proxyURL, ok := configproxy.CurrentProxyURL(account); ok {
+			return proxyURL
+		}
+	}
+	for _, name := range []string{"http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY"} {
+		if value := strings.TrimSpace(os.Getenv(name)); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func acmeUpdateEnv(base []string) []string {
+	proxyURL := updateProxyURL()
+	if proxyURL == "" {
+		return base
+	}
+	env := make([]string, 0, len(base)+4)
+	for _, item := range base {
+		name, _, _ := strings.Cut(item, "=")
+		switch strings.ToLower(name) {
+		case "http_proxy", "https_proxy":
+			continue
+		}
+		env = append(env, item)
+	}
+	return append(env,
+		"http_proxy="+proxyURL,
+		"https_proxy="+proxyURL,
+		"HTTP_PROXY="+proxyURL,
+		"HTTPS_PROXY="+proxyURL,
+	)
+}
+
+func acmeUpdateHTTPClient() (*http.Client, error) {
+	proxyURL := updateProxyURL()
+	if proxyURL == "" || acmeHTTPClient != defaultAcmeHTTPClient {
+		return acmeHTTPClient, nil
+	}
+	parsed, err := url.Parse(proxyURL)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return nil, fmt.Errorf("配置的更新代理地址无效")
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = http.ProxyURL(parsed)
+	return &http.Client{Timeout: acmeHTTPClient.Timeout, Transport: transport}, nil
+}
 
 // AutoUpdateStatus reports whether the weekly acme.sh program update task is enabled.
 func AutoUpdateStatus() (enabled, exists bool, err error) {

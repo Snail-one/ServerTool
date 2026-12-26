@@ -390,7 +390,7 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 
 - 在 SSL 证书管理中安装 acme.sh 时，ServerTool 使用 `useradd` 创建禁止登录的系统账户 `snail-acme`。签发和续签子进程清空附加组，不需要 sudo 或 Docker 权限。程序目录与账户状态目录分别通过 `--home` 和 `--config-home` 指定。
 - `sudo snail renew-certificates` 运行一次正常续签检查。定时任务使用启用时的 ServerTool 绝对路径，移动程序后需重新启用。服务器需运行 cron 或 crond。手动调用外部 acme.sh 不会触发 ServerTool 的部署流程。
-- `sudo snail update-acme` 在证书管理锁内执行一次受控程序更新：有 `.git` 且系统有 git 时使用 git 仓库，否则下载官方源码归档；先写入临时目录并校验，再替换 `/var/lib/snailtool-acme/` 中的程序文件，失败时恢复旧版本。结果写入 `/var/lib/snailtool/acme-update.json`。自动更新由 `/etc/cron.d/snailtool-acme-update` 在每周日 04:17 调用，不使用 `AUTO_UPGRADE` 或 acme.sh 自带升级；关闭自动更新可在“更多配置”操作，或手动删除该 cron 文件。清理全部配置不会自动删除 `/etc/cron.d/snailtool-acme-update`，但会随数据目录删除 `acme-update.json`。
+- `sudo snail update-acme` 在证书管理锁内执行一次受控程序更新：有 `.git` 且系统有 git 时使用 git 仓库，否则下载官方源码归档；先写入临时目录并校验，再替换 `/var/lib/snailtool-acme/` 中的程序文件，失败时恢复旧版本。更新过程检测 ServerTool 代理配置以及调用者/进程代理环境变量，并将其用于 git 和源码归档下载。结果写入 `/var/lib/snailtool/acme-update.json`。自动更新由 `/etc/cron.d/snailtool-acme-update` 在每周日 04:17 调用，不使用 `AUTO_UPGRADE` 或 acme.sh 自带升级；关闭自动更新可在“更多配置”操作，或手动删除该 cron 文件。清理全部配置不会自动删除 `/etc/cron.d/snailtool-acme-update`，但会随数据目录删除 `acme-update.json`。
 - root 只从工作目录读取已登记域名的暂存证书和私钥。先校验域名和密钥，再更新统一证书库和一组可选的宿主机部署路径。证书详情按 `p` 配置路径，切换路径会保留旧文件。导入证书仅在手动更新时部署。
 - 每轮部署完成后，按启用的配置中直接引用的证书路径识别系统 Nginx 和挂载托管配置及证书库的运行中容器。默认先检查配置，再平滑重载。外部服务可在证书续签后动作菜单中添加。自定义脚本和命令以 root 执行，只应填写管理员控制的内容。
 - 以服务名或容器引擎和名称去重，显式重启优先。自定义脚本与命令按各证书分别执行。发生写入错误时尝试回滚该证书的文件。动作失败时保留已部署证书和 `pending.json`，下一轮跳过已经成功的动作。无变化且无待处理动作时跳过重载。
