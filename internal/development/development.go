@@ -1,6 +1,7 @@
 package development
 
 import (
+	"fmt"
 	"strings"
 
 	"snail_tool/internal/development/buildtools"
@@ -15,10 +16,12 @@ func Run(view *ui.UI) error {
 	invalidChoice := false
 	for !view.InputEnded() {
 		ui.StartPage("开发环境")
-		ui.MenuSection("开发工具")
+		ui.MenuSection("语言环境")
 		ui.MenuOptionStatusHint("1", "Go 语言环境", golang.Badge(), "安装、切换、修复和卸载 Go")
 		ui.MenuOptionStatusHint("2", "C/C++ 编译工具", buildTools.Badge(), "gcc / g++ / make · C/C++ 编译工具")
-		ui.MenuOptionHint("3", "彻底删除 VS Code Server", "当前配置用户的 Remote-SSH 服务端及其数据")
+		fmt.Println()
+		ui.MenuSection("远程开发")
+		ui.MenuOptionHint("3", "彻底删除 VS Code Server", "删除当前配置用户的 Remote-SSH 服务端及其数据")
 		ui.MenuExit("0/q", "返回主菜单")
 		if invalidChoice {
 			ui.InvalidChoice()
