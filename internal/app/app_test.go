@@ -23,6 +23,7 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 		showMenu(status.Status{
 			Runtime:     "未安装",
 			GoVersion:   "go1.25.1",
+			NodeVersion: "v22.14.0",
 			Configured:  2,
 			ConfigTotal: 3,
 			UPS:         true,
@@ -43,7 +44,7 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 		"4   配置管理",
 		"5   系统工具",
 		"6   网络管理",
-		"[已安装 go1.25.1]",
+		"[已安装 go1.25.1]", "[Node.js v22.14.0]",
 		"7   开发环境",
 		"c   清理配置",
 		"0/q 退出",

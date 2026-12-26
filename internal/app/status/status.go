@@ -6,6 +6,7 @@ import (
 	commonvim "snail_tool/internal/configuration/vim"
 	"snail_tool/internal/container"
 	"snail_tool/internal/development/golang"
+	"snail_tool/internal/development/nodejs"
 	"snail_tool/internal/ssh/keys"
 	"snail_tool/internal/ssh/security"
 	"snail_tool/internal/system"
@@ -22,6 +23,7 @@ type Status struct {
 	UPS         bool
 	Runtime     string
 	GoVersion   string
+	NodeVersion string
 	Configured  int
 	ConfigTotal int
 }
@@ -36,6 +38,7 @@ func DetectStatusWithProgress(account *system.Account, step func(string, func())
 	step("SSH 安全配置", func() { result.SSHSecurity = security.IsConfigured() })
 	step("UPS 配置", func() { result.UPS = ups.IsUPSConfigured() })
 	result.Runtime = container.RuntimeSummary(container.DetectAllWithProgress(step))
+	step("Node.js 托管版本", func() { result.NodeVersion = nodejs.CurrentVersion() })
 	step("Go 当前版本", func() { result.GoVersion = golang.CurrentVersion() })
 	if account != nil {
 		step("SSH 公钥", func() { result.SSHKeys = keys.IsConfigured(account) })

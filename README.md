@@ -1,6 +1,6 @@
 # ServerTool
 
-ServerTool 是一个面向 Linux 服务器的交互式管理工具，提供 SSH 配置、容器管理、Go 多版本管理和常用系统工具安装。使用 Go 编写，由原 `snail_tool.sh` 重写而来，保留中文交互菜单，并按功能模块组织代码。
+ServerTool 是一个面向 Linux 服务器的交互式管理工具，提供 SSH 配置、容器管理、Go 和 Node.js 多版本管理和常用系统工具安装。使用 Go 编写，由原 `snail_tool.sh` 重写而来，保留中文交互菜单，并按功能模块组织代码。
 
 支持 Linux **amd64 / arm64**。安装后的命令为 `snail`，通过 `sudo snail` 进入菜单。
 
@@ -78,11 +78,11 @@ snail --version
 | SSH 管理 | 查看、添加和删除公钥，配置随机端口、禁用密码登录，单独管理 Root SSH 登录策略，查看生效配置 |
 | 配置管理 | 管理 Bash、Bash 自动补全、Vim、tmux 状态栏和用户 HTTP/HTTPS 代理，按 `m` 预览并批量升级旧配置标记 |
 | 系统工具 | 单独或批量安装常用命令行工具，管理软件包自动更新、Swap 和 UPS（NUT），查看本次启动信息 |
-| 开发环境 | 主菜单第 7 项，安装、更新、切换、修复和卸载 Go 官方稳定版本并管理用户 PATH，支持安装 C/C++ 编译工具（gcc / g++ / make），以及彻底删除 VS Code Server |
+| 开发环境 | 主菜单第 7 项，管理 Go 和 Node.js 官方版本，支持安装、更新、切换、环境修复和卸载，支持安装 C/C++ 编译工具（gcc / g++ / make），以及彻底删除 VS Code Server |
 | 网络管理 | 安装和管理 WireGuard，通过系统软件源安装 tcpdump、TShark、vnStat，支持基础抓包、保存抓包文件和查看 vnStat 网络流量 |
 | 容器管理 | 主菜单第 3 项“应用服务”中的容器管理，管理 Docker/Podman 容器和 Compose 项目，配置或单独移除 Docker 服务代理、构建与容器代理及日志轮转，清理资源 |
 | Nginx 管理 | 主菜单第 3 项“应用服务”中的 Nginx，分为系统 Nginx 和容器内 Nginx 两种管理方式；管理站点、反向代理、静态网站、acme.sh 证书签发、自动续签及按证书重载服务和容器、TCP/UDP 转发、全局配置和日志，支持系统与容器共用统一 SSL 证书库、acme.sh 证书申请（可选择 Let's Encrypt、ZeroSSL、Google Trust Services、Buypass、SSL.com 或自定义 ACME 目录；DNS 验证支持 Cloudflare、NameSilo、阿里云、腾讯云 DNSPod、AWS Route 53，并提供 acme.sh DNS API 文档链接）、证书导入与证书管理、容器端口选择、容器安装及 Compose 管理、容器配置检查与重载、批量编辑、配置检查及失败回滚 |
-| 清理配置 | 按项或全部清理 SSH、Vim、Bash、代理、tmux、防火墙、UPS、Docker、Nginx、Go 环境配置，支持备份清理 |
+| 清理配置 | 按项或全部清理 SSH、Vim、Bash、代理、tmux、防火墙、UPS、Docker、Nginx、Go 和 Node.js 环境配置，支持备份清理 |
 
 项目架构、读写目录、调用的外部程序及清理范围见 [架构与清理说明](docs/ARCHITECTURE.md)。
 
@@ -184,7 +184,7 @@ sudo snail uninstall
 
 **卸载时询问是否删除整个 `/var/lib/snailtool` 数据目录，默认保留，然后删除程序文件。** 选择删除会一并移除全部备份、首次快照、锁文件、隐藏文件及子目录；目录删除失败时停止卸载并保留程序。选择保留或未收到回答时，数据及备份均不删除；输入 `0/q` 取消整个卸载。实际生效的 SSH、容器服务、用户环境和 UPS 配置保持原状。需要清理本工具写入的配置时，可先使用菜单中的“清理配置”；“清理全部本工具配置”成功后也会删除整个软件数据目录。
 
-“清理全部本工具配置”涵盖 SSH、Vim、Bash、代理、tmux、防火墙、UPS、Docker、Nginx 和 Go 环境配置。确认页面展示服务与网络影响；配置清理全部成功后才删除整个 `/var/lib/snailtool`，包括备份、首次快照、锁文件、隐藏文件和子目录；配置清理失败时保留软件数据。软件、Go 安装版本和容器数据使用各自独立的卸载或清理入口；旧位置备份需查看清单并单独确认。tcpdump / TShark 抓包文件位于 `/var/lib/snailtool/captures/`，随数据目录一起删除；vnStat 服务可在 vnStat 菜单中停止并禁用，数据库 `/var/lib/vnstat/` 和已安装软件包不会被清理配置自动删除；C/C++ 编译工具、tcpdump、TShark、vnStat 等系统软件包需要时用包管理器卸载；“彻底删除 VS Code Server”单独位于开发环境菜单，不属于清理配置。详细边界见 [架构与清理说明的 4.5 节](docs/ARCHITECTURE.md#45-开发环境与网络工具清理边界)。
+“清理全部本工具配置”涵盖 SSH、Vim、Bash、代理、tmux、防火墙、UPS、Docker、Nginx、Go 和 Node.js 环境配置。确认页面展示服务与网络影响；配置清理全部成功后才删除整个 `/var/lib/snailtool`，包括备份、首次快照、锁文件、隐藏文件和子目录；配置清理失败时保留软件数据。软件、Go 与 Node.js 安装版本、容器数据使用各自独立的卸载或清理入口；旧位置备份需查看清单并单独确认。tcpdump / TShark 抓包文件位于 `/var/lib/snailtool/captures/`，随数据目录一起删除；vnStat 服务可在 vnStat 菜单中停止并禁用，数据库 `/var/lib/vnstat/` 和已安装软件包不会被清理配置自动删除；C/C++ 编译工具、tcpdump、TShark、vnStat 等系统软件包需要时用包管理器卸载；“彻底删除 VS Code Server”单独位于开发环境菜单，不属于清理配置。详细边界见 [架构与清理说明的 4.5 节](docs/ARCHITECTURE.md#45-开发环境与网络工具清理边界)。
 
 “清理配置 → 13 删除软件数据目录”可在确认后直接删除整个 `/var/lib/snailtool`，包含备份、首次快照、锁文件、隐藏文件和子目录。现有系统配置、主程序和其他软件保持原状；需要恢复配置时应先执行配置清理。
 
@@ -193,6 +193,10 @@ sudo snail uninstall
 ## 使用说明
 
 - **容器运行时**：在容器管理页选择 Docker 或 Podman 后进入对应菜单。已安装任一运行时时，工具会提示先卸载当前运行时再安装另一种。资源清理逐次确认，数据卷需单独选择清理并确认永久删除卷内数据；完全卸载运行时并删除数据需要强确认。Docker 完全卸载会删除 docker 用户组及成员关系，保留用户账号、containerd 软件包及 `/var/lib/containerd`。仅卸载 Docker 运行时时也会保留 docker 用户组。
+- **Node.js 环境**：选择「7 开发环境 → 2 Node.js 环境 → 1 安装最新 LTS」。也可以安装最新正式版，或输入 `22`、`22.14`、`22.14.0`、`v22.14.0`、`lts`、`latest`。更新当前大版本会保留旧版。安装包来自 [Node.js 官方发布目录](https://nodejs.org/dist/)，通过 SHA-256 校验，并在切换前试运行 `node`、`npm` 和 `npx`。需要系统兼容相应的 Linux x64 或 arm64 官方二进制包。
+  - 各版本保存在 `/opt/nodejs/vX.Y.Z`，系统命令通过 `/usr/local/bin` 下的软链接使用 `/opt/nodejs/current`。切换影响所有使用这些链接的用户，已运行的服务需重启。已有同名外部命令不会被覆盖。若使用 nvm 或 fnm，请通过 `command -v node` 和 `node -v` 检查实际生效的版本。
+  - 可选的「配置 npm 全局包目录」在目标用户的 `~/.bashrc` 写入托管区块。新 Bash 终端使用托管 Node.js 时，npm 全局包按大版本存放在 `~/.local/share/nodejs/v<大版本>`。切换大版本后请重新打开终端。已有全局包不会自动迁移。
+  - 「清理配置 → j」移除托管命令链接和目标用户的 npm 配置，保留版本及用户全局包。可通过「修复命令软链接」恢复命令。卸载当前版本会切换到剩余最高版本，卸载最后一个托管版本会移除托管链接。
 - **Go 环境**：各版本保存在 `/opt/go/goX.Y.Z`，由 `/opt/go/current` 指向当前版本，旧版本会保留。安装或切换后需重新登录或执行 `source ~/.bashrc`；命令软链接可在 Go 菜单中手动创建。
 - **状态检测**：启动检测仅执行一次，首页的 SSH 和容器状态使用启动时结果，WireGuard 安装状态在网络管理菜单中刷新。“系统工具 → 查看本次启动信息”可查看检测结果与耗时；工具安装页面提供独立的安装状态刷新。
 
@@ -285,6 +289,7 @@ internal/
     startupinfo/          查看本次启动信息
   development/            开发环境菜单
     golang/               Go 环境管理
+    nodejs/               Node.js 环境管理
     buildtools/           C/C++ 编译工具
     vscodeserver/         彻底删除 VS Code Server
   network/                网络管理菜单

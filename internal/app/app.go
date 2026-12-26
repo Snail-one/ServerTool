@@ -13,6 +13,7 @@ import (
 	"snail_tool/internal/container"
 	"snail_tool/internal/development"
 	"snail_tool/internal/development/golang"
+	"snail_tool/internal/development/nodejs"
 	"snail_tool/internal/firewall"
 	"snail_tool/internal/network"
 	"snail_tool/internal/nginx"
@@ -108,6 +109,7 @@ func (a *App) Run() error {
 			}
 			if choice == "7" {
 				menuStatus.GoVersion = golang.CurrentVersion()
+				menuStatus.NodeVersion = nodejs.CurrentVersion()
 			}
 		}
 	}
@@ -194,11 +196,15 @@ func showMenu(status status.Status) {
 	ui.MenuSection("开发工具")
 	goVersion := strings.TrimSpace(status.GoVersion)
 	goInstalled := goVersion != ""
-	goStatus := "未安装"
+	goStatus := "Go 未安装"
 	if goInstalled {
 		goStatus = "已安装 " + goVersion
 	}
-	ui.MenuOptionStatus("7", "开发环境", ui.SoftwareBadge(goStatus, goInstalled))
+	badges := ui.SoftwareBadge(goStatus, goInstalled)
+	if status.NodeVersion != "" {
+		badges += " " + ui.SoftwareBadge("Node.js "+status.NodeVersion, true)
+	}
+	ui.MenuOptionStatus("7", "开发环境", badges)
 	fmt.Println()
 	ui.MenuShortcutHint("c", "清理配置", "")
 	ui.MenuExit("0/q", "退出（Ctrl+C）")

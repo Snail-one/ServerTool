@@ -22,7 +22,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 
 | 目录 | 职责 |
 | --- | --- |
-| `internal/app` | 主菜单、启动检测；`startup/` 保存本次启动耗时和结果，`status/` 探测用户环境、SSH、UPS、容器和 Go 状态 |
+| `internal/app` | 主菜单、启动检测；`startup/` 保存本次启动耗时和结果，`status/` 探测用户环境、SSH、UPS、容器、Go 和 Node.js 状态 |
 | `internal/ui`、`internal/input`、`internal/log` | 终端界面、颜色与进度、输入校验、日志输出 |
 | `internal/system` | root 检查、`SUDO_USER` 目标用户解析、命令封装；`packagemanager/` 识别并查询 apt/dnf/yum/pacman/zypper/apk |
 | `internal/storage` | `/var/lib/snailtool` 路径、原子文件写入、符号链接和挂载点检查、备份与保留策略、托管文件哈希、配置区块标记 |
@@ -36,7 +36,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 | `internal/nginx` | `system/` 管理系统 Nginx、站点、证书部署和事务回滚；`container/` 管理容器 Nginx 和 Compose；`ssl/` 管理统一证书库、acme.sh 和续签；`config/` 提供原生 Nginx 词法/语法解析、语法树查询和指令级局部修改；`common/` 提供共用站点识别、配置来源判断、编辑操作、表单和公共配置管理；`templates/` 嵌入反代站点模板与默认参数 |
 | `internal/network` | 网络管理菜单；`wireguard/` 管理 WireGuard 工具、接口配置、对端、运行状态和快速配置；`tcpdump/`、`tshark/` 管理抓包工具，`vnstat/` 管理 vnStat，`nettool/` 提供共用的安装、状态与抓包界面 |
 | `internal/cleanup` | 清理菜单；`backups/` 清理备份和旧备份，`softwaredata/` 删除数据目录，`temps/` 清理中断残留 |
-| `internal/development` | 开发环境菜单；`golang/` 管理 Go，`buildtools/` 管理 C/C++ 编译工具，`vscodeserver/` 彻底删除 VS Code Server |
+| `internal/development` | 开发环境菜单；`golang/` 管理 Go，`nodejs/` 管理 Node.js，`buildtools/` 管理 C/C++ 编译工具，`vscodeserver/` 彻底删除 VS Code Server |
 | `internal/version` | 构建版本、提交、日期和平台信息 |
 
 ### 1.3 一致性与安全机制
@@ -104,6 +104,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 ├── root/
 │   └── .config/containers/                  Podman rootful 配置
 ├── opt/
+│   ├── nodejs/                              Node.js 版本目录与 current 软链接
 │   └── go/                                  Go 版本管理根目录
 │       ├── goX.Y.Z/
 │       │   ├── bin/                         go、gofmt
@@ -111,7 +112,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 │       └── current -> goX.Y.Z               当前版本软链接
 ├── usr/
 │   ├── local/
-│   │   ├── bin/                             go、gofmt 命令软链接
+│   │   ├── bin/                             go、gofmt、node、npm、npx 命令软链接
 │   │   ├── go/                              官方 Go 安装目录（检测/确认后迁移删除）
 │   │   └── sbin/                            默认安装 snail、ups-onbatt-actions.sh、暂存文件
 │   ├── sbin/                                sshd、upsd（检测或执行）
@@ -243,6 +244,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 | `/usr/local/sbin/` | 默认程序安装目录；安装包暂存 `.snail.new.<PID>`；保存 UPS 断电脚本 `ups-onbatt-actions.sh`；清理中断临时文件扫描该目录 |
 | `/usr/local/bin/` | 可选的 `go`、`gofmt` 命令软链接目录；卸载/清理 Go 时只删除指向 `/opt/go/current/bin/` 的链接 |
 | `/usr/local/go/`、`/usr/local/go/bin/` | 官方 Go 安装位置；检测到后在安装/更新或迁移时经确认删除并清理 `~/.bashrc` 中相关环境变量 |
+| `/opt/nodejs/` | 按 `vX.Y.Z` 存放 Linux 官方版本。目录锁串行化安装、切换和卸载。安装时先在临时目录验证 SHA-256 和命令可用性，写入 `.servertool-managed` 版本标记后移入版本目录，原子替换 `current` 软链接 |
 | `/opt/go/` | Go 版本管理根目录；保存 `goX.Y.Z/`、`current` 软链接、`.servertool-managed` 标记及下载/安装/修复临时项；临时文件清理扫描该目录 |
 | `/opt/go/goX.Y.Z/`、`/opt/go/goX.Y.Z/bin/` | 单个工具管理的 Go 版本目录及其 `go`/`gofmt` 可执行文件 |
 | `/usr/sbin/`、`/sbin/` | 执行 `/usr/sbin/sshd`；检测 `upsd`（`/usr/sbin/upsd`、`/sbin/upsd`） |
@@ -317,13 +319,14 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 | 8 Docker 配置 | 核对 `.managed.sha256` 后，移除 `/etc/docker/daemon.json` 的 `log-driver`/`log-opts`、`http-proxy.conf` 中的 `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY`（文件仅剩空壳时删除），以及目标用户 `config.json` 中工具写入的 `httpProxy`/`httpsProxy`/`noProxy`；保留其他设置和凭据。服务配置有变化时执行 `systemctl daemon-reload`，存在 Docker 服务时 `try-restart docker.service` |
 | 9 Go 环境 | 移除目标用户 `.bashrc` 的 `GO` 托管区块，以及仍指向 `/opt/go/current/bin/` 的 `/usr/local/bin/go`、`gofmt` 软链接；保留已安装 Go 版本 |
 | 10 防火墙 | 删除内核中的 `inet snail` 表；有首次快照时恢复接入前 `/etc/nftables.conf`、权限、属主和 `nftables.service` 自启状态；无快照时只移除以 `SNAIL` 标记识别的区块并仅在无其他配置时关闭自启；不执行全局 `flush ruleset`，保留其他表。单独执行此入口时会先另存当前配置备份 |
+| `j` Node.js 环境 | 移除目标用户 Bash 的 `NODEJS` 配置区块和仍指向 `/opt/nodejs/current/bin/` 对应命令的系统链接，保留已安装版本和用户全局包 |
 | `n` Nginx | 移除系统 Nginx 主配置中工具管理的 `http`/`stream` 加载入口并重载；保留托管站点、证书、网站内容、全局配置和备份 |
 | 11 清理备份 | 按模块清理或清理全部备份；支持防火墙、SSH、Docker、UPS、WireGuard、Nginx，另外提供清理旧位置备份 |
-| 12 清理全部本工具配置 | 依次执行 1–10 和 Nginx 清理；全部成功后才删除整个 `/var/lib/snailtool/`（含全部备份、快照、锁文件、隐藏文件、子目录及 `/var/lib/snailtool/captures/` 抓包文件）；任一步失败即停止并保留数据目录。不卸载已安装的软件包，也不清理用户主目录中的 VS Code Server 目录 |
+| 12 清理全部本工具配置 | 依次执行 1–10、Nginx 和 Node.js 清理；全部成功后才删除整个 `/var/lib/snailtool/`（含全部备份、快照、锁文件、隐藏文件、子目录及 `/var/lib/snailtool/captures/` 抓包文件）；任一步失败即停止并保留数据目录。不卸载已安装的软件包，也不清理用户主目录中的 VS Code Server 目录 |
 | 13 删除软件数据目录 | 单独删除整个 `/var/lib/snailtool/`（含 `captures/` 抓包文件）；不修改现有系统配置、用户配置和已安装程序 |
 | 14 清理中断临时文件 | 只清理下方 4.4 列出的可识别残留 |
 
-> “彻底删除 VS Code Server”已移至「开发环境 → 3 彻底删除 VS Code Server」：停止当前配置用户的 VS Code Server 进程，并删除 `~/.vscode-server`、`~/.vscode-server-insiders`、`~/.vscode-remote`；当前终端若由 VS Code Server 启动会拒绝操作。该操作不属于清理配置的 1–14 项，也不包含在“清理全部本工具配置”中。
+> “彻底删除 VS Code Server”已移至「开发环境 → 4 彻底删除 VS Code Server」：停止当前配置用户的 VS Code Server 进程，并删除 `~/.vscode-server`、`~/.vscode-server-insiders`、`~/.vscode-remote`；当前终端若由 VS Code Server 启动会拒绝操作。该操作不属于清理配置的 1–14 项，也不包含在“清理全部本工具配置”中。
 
 ### 4.2 备份清理与旧备份
 
@@ -371,9 +374,10 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 
 ### 4.5 开发环境与网络工具清理边界
 
+- **Node.js 环境**：仅对标记与目录版本匹配的托管版本提供卸载。删除当前版本前先启用剩余最高版本，若无剩余版本则移除 `current` 及托管的 `node`、`npm`、`npx` 链接。用户可选的 `~/.bashrc` 配置由清理菜单单独移除，保留 `~/.local/share/nodejs/`。
 - **Go 环境**：第 9 项只移除工具写入的 `~/.bashrc` `GO` 区块和 `/usr/local/bin` 中指向 `/opt/go/current/bin/` 的 `go`、`gofmt` 软链接，保留 `/opt/go/` 下已安装版本；删除版本使用 Go 菜单中的“卸载 Go 版本”，官方位置 `/usr/local/go` 的迁移删除需要单独确认。
 - **C/C++ 编译工具**：仅通过系统包管理器安装 `build-essential`、`gcc`、`gcc-c++`、`make`、`base-devel` 或 `build-base`，ServerTool 不写入配置文件；清理配置不自动卸载软件包，需要时使用系统包管理器移除。
-- **VS Code Server**：不属于“清理配置”的 1–14 项和数据目录删除范围；只通过「开发环境 → 3 彻底删除 VS Code Server」停止进程并删除 `~/.vscode-server`、`~/.vscode-server-insiders`、`~/.vscode-remote`，`~/.vscode` 等其他目录不受影响。
+- **VS Code Server**：不属于“清理配置”的 1–14 项和数据目录删除范围；只通过「开发环境 → 4 彻底删除 VS Code Server」停止进程并删除 `~/.vscode-server`、`~/.vscode-server-insiders`、`~/.vscode-remote`，`~/.vscode` 等其他目录不受影响。
 - **tcpdump / TShark**：安装的软件包及抓包程序由系统包管理器管理；抓包输出只允许写入 `/var/lib/snailtool/captures/`，由“清理全部本工具配置”“删除软件数据目录”、`snail clean-data --yes` 或卸载时删除数据目录一并清除。清理配置不单独删除抓包文件，也不自动卸载已安装的 `tcpdump`、`tshark` 或 `wireshark-cli`。
 - **vnStat**：安装软件包后由用户确认执行 `systemctl enable --now vnstat`，或在工具页按 `x` 执行 `systemctl disable --now vnstat` 停止并禁用服务；两种操作都不修改 `/etc/vnstat.conf`，也不会创建或删除 `/var/lib/vnstat/vnstat.db`。`x` 只解除 ServerTool 启用的服务和开机自启，保留流量数据库；清理全部本工具配置不会自动停止 vnStat 服务。如需彻底移除，先执行 `sudo systemctl disable --now vnstat`，再用系统包管理器卸载 `vnstat`，确认后再删除 `/var/lib/vnstat/`。
 
