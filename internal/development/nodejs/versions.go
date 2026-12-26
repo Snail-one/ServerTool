@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"snail_tool/internal/development/internal/versionmanager"
 	"snail_tool/internal/storage"
 )
 
@@ -68,21 +70,7 @@ func (m manager) managed(v string) bool {
 }
 
 func (m manager) versions() ([]string, error) {
-	entries, err := os.ReadDir(m.root)
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var versions []string
-	for _, e := range entries {
-		if e.IsDir() && m.managed(e.Name()) {
-			versions = append(versions, e.Name())
-		}
-	}
-	slices.SortFunc(versions, func(a, b string) int { return compareVersion(b, a) })
-	return versions, nil
+	return versionmanager.Installed(m.root, m.managed, compareVersion)
 }
 
 func (m manager) active() (string, error) {
@@ -170,81 +158,29 @@ func (m manager) activate(v string) error {
 	return m.switchLinks(v)
 }
 
-func (m manager) checkLinks() error {
-	for _, cmd := range commands {
-		path := filepath.Join(m.bin, cmd)
-		link, err := os.Readlink(path)
-		if !os.IsNotExist(err) && link != m.target(cmd) {
-			return fmt.Errorf("%s 已被占用，未切换，请先处理命令冲突", path)
-		}
-	}
-	return nil
+func (m manager) links() versionmanager.Links {
+	return versionmanager.Links{Bin: m.bin, Current: m.current(), Commands: commands}
 }
 
-func (m manager) switchLinks(v string) (err error) {
-	if _, err = m.active(); err != nil {
+func (m manager) switchLinks(v string) error {
+	if _, err := m.active(); err != nil {
 		return err
 	}
-	if err = os.MkdirAll(m.bin, 0755); err != nil {
-		return err
-	}
-	if err = m.checkLinks(); err != nil {
-		return err
-	}
-	var created []string
-	defer func() {
+	return m.links().Apply(func() error {
+		tmp, err := os.MkdirTemp(m.root, ".switch-*")
 		if err != nil {
-			for _, cmd := range created {
-				_ = m.unlink(cmd)
-			}
-		}
-	}()
-	for _, cmd := range commands {
-		path := filepath.Join(m.bin, cmd)
-		link, _ := os.Readlink(path)
-		if link == m.target(cmd) {
-			continue
-		}
-		if err = os.Symlink(m.target(cmd), path); err != nil {
 			return err
 		}
-		created = append(created, cmd)
-	}
-	tmp, err := os.MkdirTemp(m.root, ".switch-*")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(tmp)
-	link := filepath.Join(tmp, "current")
-	if err = os.Symlink(filepath.Join(m.root, v), link); err != nil {
-		return err
-	}
-	return os.Rename(link, m.current())
-}
-
-func (m manager) unlink(cmd string) error {
-	path := filepath.Join(m.bin, cmd)
-	link, err := os.Readlink(path)
-	if os.IsNotExist(err) || errors.Is(err, unix.EINVAL) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if link == m.target(cmd) {
-		return os.Remove(path)
-	}
-	return nil
-}
-
-func (m manager) clearLinks() error {
-	for _, cmd := range commands {
-		if err := m.unlink(cmd); err != nil {
+		defer os.RemoveAll(tmp)
+		link := filepath.Join(tmp, "current")
+		if err = os.Symlink(filepath.Join(m.root, v), link); err != nil {
 			return err
 		}
-	}
-	return nil
+		return os.Rename(link, m.current())
+	})
 }
+
+func (m manager) clearLinks() error { return m.links().Cleanup() }
 
 func (m manager) remove(v string, expected os.FileInfo) error {
 	path := filepath.Join(m.root, v)

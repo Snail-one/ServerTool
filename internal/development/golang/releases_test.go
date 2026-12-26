@@ -56,3 +56,13 @@ func archive(version, arch string) releaseFile {
 		Kind:     "archive",
 	}
 }
+
+func TestPatchStaysWithinMinor(t *testing.T) {
+	items := []release{{Version: "go1.27.0"}, {Version: "go1.26.9"}, {Version: "go1.26.12"}, {Version: "go1.26.3"}}
+	if got, ok := latestPatch(items, "go1.26.2"); !ok || got.Version != "go1.26.12" {
+		t.Fatal(got, ok)
+	}
+	if _, ok := latestPatch(items, "go1.2"); ok {
+		t.Fatal("matched wrong minor")
+	}
+}

@@ -136,3 +136,18 @@ func compareVersions(left, right string) int {
 	}
 	return 0
 }
+
+func latestPatch(available []release, current string) (release, bool) {
+	line, ok := versionParts(current)
+	if !ok {
+		return release{}, false
+	}
+	var best release
+	for _, item := range available {
+		parts, ok := versionParts(item.Version)
+		if ok && parts[0] == line[0] && parts[1] == line[1] && (best.Version == "" || compareVersions(item.Version, best.Version) > 0) {
+			best = item
+		}
+	}
+	return best, best.Version != ""
+}

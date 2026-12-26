@@ -35,16 +35,19 @@ func Run(view *ui.UI) error {
 		ui.MenuTitle("开发环境", "Go 语言环境")
 		ui.PrintInfoCard("Go 环境状态", goStatusFields(active, len(installed), officialMigrationDetected())...)
 		fmt.Println()
-		ui.MenuSection("版本管理")
-		ui.MenuOptionHint("1", "安装 Go", "从官方稳定版本列表选择安装")
-		ui.MenuOptionHint("2", "更新到最新稳定版", "安装当前架构最新稳定版本")
-		ui.MenuOptionHint("3", "切换当前版本", "切换 current 软链接到已安装版本")
+		ui.MenuSection("安装与更新")
+		ui.MenuOptionHint("1", "安装最新稳定版", "启用当前架构的最新 Go")
+		ui.MenuOptionHint("2", "安装指定版本", "从官方稳定版本列表选择")
+		ui.MenuOptionHint("3", "更新当前次版本", "仅更新补丁版本，保留旧版本")
 		fmt.Println()
-		ui.MenuSection("环境与维护")
-		ui.MenuOptionHint("4", "创建 Go 命令软链接", "/usr/local/bin")
-		ui.MenuOptionHint("5", "卸载 Go 版本", "删除已安装版本并可清理 PATH")
-		ui.MenuOptionHint("6", "修复当前 Go", "重新安装并修复 PATH")
-		ui.MenuOptionHint("7", "清理 Go 安装残留", "清理未完成的安装文件与残留目录")
+		ui.MenuSection("已安装版本管理")
+		ui.MenuOptionHint("4", "切换当前版本", "同时切换 go 和 gofmt")
+		ui.MenuOptionHint("5", "修复命令软链接", "补齐 go、gofmt 链接并配置 ~/go/bin")
+		fmt.Println()
+		ui.MenuSection("维护与卸载")
+		ui.MenuOptionHint("6", "清理 Go 安装残留", "清理未完成的安装文件与残留目录")
+		ui.MenuOptionHint("7", "重新安装当前 Go", "重新下载并修复当前版本")
+		ui.MenuOptionHint("8", "卸载 Go 版本", "仅删除选中的版本")
 		ui.MenuExit("0/q", "返回")
 
 		choice, err := view.AskRequired("请选择：")
@@ -57,32 +60,20 @@ func Run(view *ui.UI) error {
 			return ui.ErrReturnToMenu
 		}
 		switch strings.ToLower(strings.TrimSpace(choice)) {
-		case "1":
-			ui.RunAction(view, "安装 Go 失败，已返回 Go 语言菜单", func() error {
-				return installSelected(view)
-			})
+		case "1", "3":
+			ui.RunAction(view, "安装或更新 Go 失败", func() error { return updateLatest(view, choice == "3") })
 		case "2":
-			ui.RunAction(view, "更新 Go 失败，已返回 Go 语言菜单", func() error {
-				return updateLatest(view)
-			})
-		case "3":
-			ui.RunAction(view, "切换 Go 版本失败，已返回 Go 语言菜单", func() error {
-				return switchSelected(view)
-			})
+			ui.RunAction(view, "安装 Go 失败", func() error { return installSelected(view) })
 		case "4":
-			ui.RunAction(view, "创建 Go 命令软链接失败，已返回 Go 语言菜单", createGoCommandLinks)
+			ui.RunAction(view, "切换 Go 版本失败", func() error { return switchSelected(view) })
 		case "5":
-			ui.RunAction(view, "卸载 Go 版本失败，已返回 Go 语言菜单", func() error {
-				return uninstallSelected(view)
-			})
+			ui.RunAction(view, "修复 Go 命令软链接失败", createGoCommandLinks)
 		case "6":
-			ui.RunAction(view, "修复当前 Go 失败，已返回 Go 语言菜单", func() error {
-				return repairCurrent(view)
-			})
+			ui.RunAction(view, "清理 Go 安装残留失败", func() error { return cleanupInstallArtifacts(view) })
 		case "7":
-			ui.RunAction(view, "清理 Go 安装残留失败，已返回 Go 语言菜单", func() error {
-				return cleanupInstallArtifacts(view)
-			})
+			ui.RunAction(view, "重新安装 Go 失败", func() error { return repairCurrent(view) })
+		case "8":
+			ui.RunAction(view, "卸载 Go 版本失败", func() error { return uninstallSelected(view) })
 		default:
 			ui.InvalidChoice()
 			view.Pause()
@@ -220,8 +211,16 @@ func selectRelease(view *ui.UI, releases []release, arch string) (release, error
 	}
 }
 
-func updateLatest(view *ui.UI) error {
-	ui.StartPage("开发环境", "Go 语言环境", "更新到最新稳定版")
+func updateLatest(view *ui.UI, patchOnly bool) error {
+	current := CurrentVersion()
+	title := "安装最新稳定版"
+	if patchOnly {
+		if current == "" {
+			return errors.New("请先安装或切换到托管的 Go 版本")
+		}
+		title = "更新当前次版本"
+	}
+	ui.StartPage("开发环境", "Go 语言环境", title)
 	removeOfficial, err := confirmOfficialInstallRemoval(view)
 	if err != nil {
 		return err
@@ -241,9 +240,20 @@ func updateLatest(view *ui.UI) error {
 		return fmt.Errorf("Go 官方 API 未返回适用于 linux/%s 的稳定版本", runtime.GOARCH)
 	}
 	latest := available[0]
-	log.Info("官方最新稳定版：", latest.Version)
-	if activeVersion(currentLink) == latest.Version {
-		log.Info("当前已是最新稳定版：", latest.Version)
+	if patchOnly {
+		var found bool
+		latest, found = latestPatch(available, current)
+		if !found {
+			return fmt.Errorf("未找到 %s 所属次版本的正式归档", current)
+		}
+	}
+
+	log.Info("目标版本：", latest.Version)
+	if current == latest.Version || (patchOnly && compareVersions(current, latest.Version) > 0) {
+		if err := createGoCommandLinks(); err != nil {
+			return err
+		}
+		log.Info("当前版本无需更新：", current)
 		return finishOfficialInstallRemoval(removeOfficial)
 	}
 	if err := installRelease(latest); err != nil {
@@ -261,12 +271,10 @@ func switchSelected(view *ui.UI) error {
 	if err != nil {
 		return err
 	}
-	if err := activateVersion(installRoot, currentLink, selected); err != nil {
+	if err := useVersion(selected); err != nil {
 		return err
 	}
-	if err := configureTargetUserPath(); err != nil {
-		return err
-	}
+
 	log.Info("Go 当前版本已切换为：", selected)
 	return nil
 }
@@ -321,40 +329,30 @@ func uninstallSelected(view *ui.UI) error {
 	}
 
 	wasActive := activeVersion(currentLink) == selected
+	if wasActive {
+		for _, v := range versions {
+			if v != selected {
+				if err := useVersion(v); err != nil {
+					return fmt.Errorf("回退版本不可用，已保留 %s: %w", selected, err)
+				}
+				log.Info("已自动切换到：", v)
+				break
+			}
+		}
+	}
 	if err := removeManagedVersion(installRoot, selected, selectedInfo); err != nil {
 		return fmt.Errorf("删除 %s 失败: %w", selected, err)
 	}
-	fields := []ui.CardField{{Label: "卸载版本", Value: selected}}
-	if !wasActive {
-		ui.PrintSuccessCard("Go 版本卸载完成", fields...)
-		return nil
-	}
-
-	remaining, err := installedVersions(installRoot)
-	if err != nil {
-		return err
-	}
-	if len(remaining) > 0 {
-		if err := activateVersion(installRoot, currentLink, remaining[0]); err != nil {
+	if wasActive && len(versions) == 1 {
+		if err := removeCurrentLink(currentLink); err != nil {
 			return err
 		}
-		log.Info("已自动切换到：", remaining[0])
-		fields = append(fields, ui.CardField{Label: "当前版本", Value: remaining[0]})
-		ui.PrintSuccessCard("Go 版本卸载完成", fields...)
-		return nil
+		if err := cleanupGoCommandLinks(commandBinDir, currentLink); err != nil {
+			return err
+		}
+		migrateTargetPath()
 	}
-	if err := removeCurrentLink(currentLink); err != nil {
-		return err
-	}
-	if err := cleanupGoCommandLinks(commandBinDir, currentLink); err != nil {
-		return err
-	}
-	if err := cleanupTargetUserPath(); err != nil {
-		return err
-	}
-	log.Info("已清理 Go PATH 配置")
-	fields = append(fields, ui.CardField{Label: "当前版本", Value: ui.ConfiguredBadge(false)})
-	ui.PrintSuccessCard("Go 版本卸载完成", fields...)
+	ui.PrintSuccessCard("Go 版本卸载完成", ui.CardField{Label: "卸载版本", Value: selected})
 	return nil
 }
 
@@ -436,7 +434,7 @@ func uninstallOfficialGo(view *ui.UI) error {
 }
 
 func repairCurrent(view *ui.UI) error {
-	ui.StartPage("开发环境", "Go 语言环境", "修复当前 Go")
+	ui.StartPage("开发环境", "Go 语言环境", "重新安装当前 Go")
 	current := activeVersion(currentLink)
 	if current == "" {
 		return errors.New("当前没有可修复的工具管理 Go 版本，请先安装 Go")
@@ -448,7 +446,7 @@ func repairCurrent(view *ui.UI) error {
 	removeOfficial := false
 	err = ui.RunPromptSteps(
 		ui.PromptStep{Run: func() error {
-			confirmed, err := view.Confirm(fmt.Sprintf("将重新下载并替换当前版本 %s，同时修复 PATH，是否继续？(y/N)：", current))
+			confirmed, err := view.Confirm(fmt.Sprintf("将重新下载并替换当前版本 %s，同时修复命令软链接，是否继续？(y/N)：", current))
 			if err != nil {
 				return err
 			}

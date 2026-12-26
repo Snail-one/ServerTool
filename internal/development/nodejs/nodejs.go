@@ -141,7 +141,7 @@ func (m manager) promptInstall(view *ui.UI, mode, active string) error {
 				ui.PrintSuccessCard("已是当前大版本的最新版本", ui.CardField{Label: "当前版本", Value: active})
 				return nil
 			}
-			if err := m.checkLinks(); err != nil {
+			if err := m.links().Check(); err != nil {
 				return err
 			}
 			if path, err := exec.LookPath("node"); err == nil && path != filepath.Join(m.bin, "node") {

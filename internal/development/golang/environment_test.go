@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"snail_tool/internal/storage"
 )
 
 func TestOfficialInstallDetectionAndRemoval(t *testing.T) {
@@ -112,4 +114,21 @@ func TestLegacyGoEnvironmentMarkers(t *testing.T) {
 	if err != nil || strings.Count(string(data), pathBody) != 1 || !strings.Contains(string(data), "BEGIN SNAIL GO CONFIG") || strings.Contains(string(data), "GO ENVIRONMENT") {
 		t.Fatalf("migration %s %v", data, err)
 	}
+}
+
+// Reproduce the shell block written by older installations.
+func writeManagedPath(bashrc string) error {
+	data, err := os.ReadFile(bashrc)
+	if err != nil {
+		return err
+	}
+	content, err := pathMarkers.Remove(string(data))
+	if err != nil {
+		return err
+	}
+	block := storage.FormatManagedBlock(pathBegin, pathBody, pathEnd)
+	if err := storage.AtomicWriteFile(bashrc, []byte(storage.AppendBlock(content, block)), storage.AtomicWriteOptions{Mode: 0644}); err != nil {
+		return err
+	}
+	return nil
 }

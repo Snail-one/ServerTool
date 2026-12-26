@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"snail_tool/internal/development/internal/versionmanager"
 	"snail_tool/internal/storage"
 	"snail_tool/internal/system"
 	"snail_tool/internal/tempguard"
@@ -34,21 +35,9 @@ func versionInstallPath(version string) string {
 }
 
 func installedVersions(root string) ([]string, error) {
-	entries, err := os.ReadDir(root)
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("读取 Go 安装目录失败: %w", err)
-	}
-	versions := make([]string, 0)
-	for _, entry := range entries {
-		if entry.IsDir() && validVersion(entry.Name()) && isManagedVersion(filepath.Join(root, entry.Name())) {
-			versions = append(versions, entry.Name())
-		}
-	}
-	sort.Slice(versions, func(i, j int) bool { return compareVersions(versions[i], versions[j]) > 0 })
-	return versions, nil
+	return versionmanager.Installed(root, func(name string) bool {
+		return validVersion(name) && isManagedVersion(filepath.Join(root, name))
+	}, compareVersions)
 }
 
 func activeVersion(link string) string {

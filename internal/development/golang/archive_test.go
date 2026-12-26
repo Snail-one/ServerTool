@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"snail_tool/internal/development/internal/versionmanager"
 )
 
 func TestExtractGoArchiveRejectsTraversal(t *testing.T) {
@@ -56,4 +58,13 @@ func writeTarGz(t *testing.T, path string, files map[string]string) {
 	if err := file.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func extractGoArchive(path, dir string) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	return versionmanager.Extract(file, dir, "go")
 }

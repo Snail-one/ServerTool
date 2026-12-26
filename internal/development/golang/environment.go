@@ -191,54 +191,84 @@ func removeOfficialInstall(root string) error {
 	return nil
 }
 
-func configureTargetUserPath() error {
+var toolsMarker = storage.ConfigMarker("GO TOOLS", "")
+
+const toolsBody = `case ":$PATH:" in
+    *":$HOME/go/bin:"*) ;;
+    *) export PATH="$PATH:$HOME/go/bin" ;;
+esac`
+
+func configureTargetTools() {
 	account, err := system.CurrentTargetUser()
+	if err == nil {
+		err = writeToolsPath(account)
+	}
 	if err != nil {
-		return err
+		log.Warn("Go 命令已就绪，但未能配置 ~/go/bin，可通过修复命令软链接重试：", err)
+		return
 	}
-	bashrc := filepath.Join(account.Home, ".bashrc")
-	if err := storage.EnsureFileWithOptions(bashrc, storage.AtomicWriteOptions{
-		Mode: 0644, Owner: &storage.FileOwner{UID: account.UID, GID: account.GID},
-	}); err != nil {
-		return err
-	}
-	if err := writeManagedPath(bashrc); err != nil {
-		return err
-	}
-	return system.ChownPath(bashrc, account, false)
+	log.Info("已配置 ~/go/bin，新 Bash 终端生效")
 }
 
-func writeManagedPath(bashrc string) error {
-	data, err := os.ReadFile(bashrc)
+func writeToolsPath(account *system.Account) error {
+	path := filepath.Join(account.Home, ".bashrc")
+	data, _, err := storage.ReadRegularFile(path)
 	if err != nil {
 		return err
 	}
-	content, err := pathMarkers.Remove(string(data))
+	content, err := toolsMarker.Normalize(string(data))
 	if err != nil {
 		return err
 	}
-	block := storage.FormatManagedBlock(pathBegin, pathBody, pathEnd)
-	if err := storage.AtomicWriteFile(bashrc, []byte(storage.AppendBlock(content, block)), storage.AtomicWriteOptions{Mode: 0644}); err != nil {
-		return err
+	if toolsMarker.Present(content) {
+		_, tail, _ := strings.Cut(content, toolsMarker.Begin)
+		body, _, _ := strings.Cut(tail, toolsMarker.End)
+		if strings.TrimSpace(body) != toolsBody {
+			return fmt.Errorf("Go 工具 PATH 区块已自定义，保留 %s", path)
+		}
+		return nil
 	}
-	return nil
+	block := storage.FormatManagedBlock(toolsMarker.Begin, toolsBody, toolsMarker.End)
+	return storage.AtomicWriteFile(path, []byte(storage.AppendBlock(content, block)), storage.AtomicWriteOptions{Mode: 0644, Owner: &storage.FileOwner{UID: account.UID, GID: account.GID}})
 }
 
-func cleanupTargetUserPath() error {
+// Only retire the original, unedited PATH block after system links are ready.
+func cleanupManagedPath(path string) (bool, error) {
+	data, exists, err := storage.ReadRegularFile(path)
+	if err != nil || !exists {
+		return false, err
+	}
+	content, err := pathMarkers.Normalize(string(data))
+	if err != nil {
+		return false, err
+	}
+	_, tail, found := strings.Cut(content, pathBegin)
+	if !found {
+		return false, nil
+	}
+	body, _, _ := strings.Cut(tail, pathEnd)
+	if strings.TrimSpace(body) != pathBody {
+		return false, fmt.Errorf("Go PATH 区块已自定义，保留 %s", path)
+	}
+	clean, err := pathMarkers.Remove(content)
+	if err != nil {
+		return false, err
+	}
+	return true, storage.AtomicWriteFile(path, []byte(clean), storage.AtomicWriteOptions{Mode: 0644})
+}
+
+func migrateTargetPath() {
 	account, err := system.CurrentTargetUser()
+	if err == nil {
+		var changed bool
+		changed, err = cleanupManagedPath(filepath.Join(account.Home, ".bashrc"))
+		if changed && err == nil {
+			log.Info("已移除旧版 Go PATH 区块，新终端将使用 /usr/local/bin")
+		}
+	}
 	if err != nil {
-		return err
+		log.Warn("未清理旧版 Go PATH：", err)
 	}
-	bashrc := filepath.Join(account.Home, ".bashrc")
-	changed, err := cleanupManagedPath(bashrc)
-	if err != nil || !changed {
-		return err
-	}
-	return system.ChownPath(bashrc, account, false)
-}
-
-func cleanupManagedPath(bashrc string) (bool, error) {
-	return storage.CleanupManagedBlocks(bashrc, pathMarkers)
 }
 
 // CleanupEnvironment keeps installed Go versions and removes only the managed
@@ -249,12 +279,8 @@ func CleanupEnvironment(account *system.Account) error {
 
 func cleanupEnvironment(account *system.Account, binDir, current string) error {
 	path := filepath.Join(account.Home, ".bashrc")
-	if _, exists, err := storage.ReadRegularFile(path); err != nil {
+	if _, err := storage.CleanupManagedBlocks(path, pathMarkers, toolsMarker); err != nil {
 		return err
-	} else if exists {
-		if _, err := cleanupManagedPath(path); err != nil {
-			return err
-		}
 	}
 	return cleanupGoCommandLinks(binDir, current)
 }

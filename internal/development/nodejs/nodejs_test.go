@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"snail_tool/internal/development/internal/versionmanager"
 	"snail_tool/internal/storage"
 	"snail_tool/internal/system"
 )
@@ -73,11 +74,11 @@ func archive(t *testing.T, dir, v, link string) []byte {
 
 func TestRejectUnsafeArchive(t *testing.T) {
 	for _, link := range []string{"../../outside", "/bin/sh", "../missing"} {
-		if err := extract(bytes.NewReader(archive(t, "node", "v1.0.0", link)), t.TempDir(), "node"); err == nil {
+		if err := versionmanager.Extract(bytes.NewReader(archive(t, "node", "v1.0.0", link)), t.TempDir(), "node"); err == nil {
 			t.Fatal(link)
 		}
 	}
-	if err := extract(bytes.NewReader(archive(t, "node/..", "v1.0.0", "../lib/npm")), t.TempDir(), "node"); err == nil {
+	if err := versionmanager.Extract(bytes.NewReader(archive(t, "node/..", "v1.0.0", "../lib/npm")), t.TempDir(), "node"); err == nil {
 		t.Fatal("traversal")
 	}
 }

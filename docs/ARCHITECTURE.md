@@ -36,7 +36,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 | `internal/nginx` | `system/` 管理系统 Nginx、站点、证书部署和事务回滚；`container/` 管理容器 Nginx 和 Compose；`ssl/` 管理统一证书库、acme.sh 和续签；`config/` 提供原生 Nginx 词法/语法解析、语法树查询和指令级局部修改；`common/` 提供共用站点识别、配置来源判断、编辑操作、表单和公共配置管理；`templates/` 嵌入反代站点模板与默认参数 |
 | `internal/network` | 网络管理菜单；`wireguard/` 管理 WireGuard 工具、接口配置、对端、运行状态和快速配置；`tcpdump/`、`tshark/` 管理抓包工具，`vnstat/` 管理 vnStat，`nettool/` 提供共用的安装、状态与抓包界面 |
 | `internal/cleanup` | 清理菜单；`backups/` 清理备份和旧备份，`softwaredata/` 删除数据目录，`temps/` 清理中断残留 |
-| `internal/development` | 开发环境菜单；`golang/` 管理 Go，`nodejs/` 管理 Node.js，`buildtools/` 管理 C/C++ 编译工具，`vscodeserver/` 彻底删除 VS Code Server |
+| `internal/development` | 开发环境菜单；`golang/` 管理 Go，`nodejs/` 管理 Node.js，`internal/versionmanager/` 共用版本列表、命令链接、归档校验及解压逻辑，`buildtools/` 管理 C/C++ 编译工具，`vscodeserver/` 彻底删除 VS Code Server |
 | `internal/version` | 构建版本、提交、日期和平台信息 |
 
 ### 1.3 一致性与安全机制
@@ -242,7 +242,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 | 目录 | 说明 |
 | --- | --- |
 | `/usr/local/sbin/` | 默认程序安装目录；安装包暂存 `.snail.new.<PID>`；保存 UPS 断电脚本 `ups-onbatt-actions.sh`；清理中断临时文件扫描该目录 |
-| `/usr/local/bin/` | 可选的 `go`、`gofmt` 命令软链接目录；卸载/清理 Go 时只删除指向 `/opt/go/current/bin/` 的链接 |
+| `/usr/local/bin/` | 自动创建 `go`、`gofmt`、`node`、`npm`、`npx` 软链接，遇到外部同名命令时停止切换；卸载/清理 Go 时只删除指向 `/opt/go/current/bin/` 的链接 |
 | `/usr/local/go/`、`/usr/local/go/bin/` | 官方 Go 安装位置；检测到后在安装/更新或迁移时经确认删除并清理 `~/.bashrc` 中相关环境变量 |
 | `/opt/nodejs/` | 按 `vX.Y.Z` 存放 Linux 官方版本。目录锁串行化安装、切换和卸载。安装时先在临时目录验证 SHA-256 和命令可用性，写入 `.servertool-managed` 版本标记后移入版本目录，原子替换 `current` 软链接 |
 | `/opt/go/` | Go 版本管理根目录；保存 `goX.Y.Z/`、`current` 软链接、`.servertool-managed` 标记及下载/安装/修复临时项；临时文件清理扫描该目录 |
@@ -317,7 +317,7 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 | 6 HTTP/HTTPS 代理 | 移除 `~/.bashrc` 中 `PROXY` 区块，并在当前进程中取消代理变量 |
 | 7 UPS | 停止并禁用存在的 `nut-monitor.service`、`nut-server.service`、`nut-driver@ups.service`；有 `.original.json` 时恢复原内容、权限和属主；无首次备份时仅移除可识别的工具配置和原样生成的断电脚本，记录缺失或配置被手动修改时保留并报错 |
 | 8 Docker 配置 | 核对 `.managed.sha256` 后，移除 `/etc/docker/daemon.json` 的 `log-driver`/`log-opts`、`http-proxy.conf` 中的 `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY`（文件仅剩空壳时删除），以及目标用户 `config.json` 中工具写入的 `httpProxy`/`httpsProxy`/`noProxy`；保留其他设置和凭据。服务配置有变化时执行 `systemctl daemon-reload`，存在 Docker 服务时 `try-restart docker.service` |
-| 9 Go 环境 | 移除目标用户 `.bashrc` 的 `GO` 托管区块，以及仍指向 `/opt/go/current/bin/` 的 `/usr/local/bin/go`、`gofmt` 软链接；保留已安装 Go 版本 |
+| 9 Go 环境 | 移除目标用户 `.bashrc` 的 `GO` 和 `GO TOOLS` 托管区块，以及仍指向 `/opt/go/current/bin/` 的 `/usr/local/bin/go`、`gofmt` 软链接；保留已安装 Go 版本 |
 | 10 防火墙 | 删除内核中的 `inet snail` 表；有首次快照时恢复接入前 `/etc/nftables.conf`、权限、属主和 `nftables.service` 自启状态；无快照时只移除以 `SNAIL` 标记识别的区块并仅在无其他配置时关闭自启；不执行全局 `flush ruleset`，保留其他表。单独执行此入口时会先另存当前配置备份 |
 | `j` Node.js 环境 | 移除目标用户 Bash 的 `NODEJS` 配置区块和仍指向 `/opt/nodejs/current/bin/` 对应命令的系统链接，保留已安装版本和用户全局包 |
 | `n` Nginx | 移除系统 Nginx 主配置中工具管理的 `http`/`stream` 加载入口并重载；保留托管站点、证书、网站内容、全局配置和备份 |
@@ -352,7 +352,7 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 | Docker 完全卸载 | 在保留数据模式基础上，额外删除 `/var/lib/docker`、`/etc/docker`、`/etc/systemd/system/docker.service.d`、`docker.service`、`docker.socket`，并在确认后删除 `docker` 组及成员关系；保留 containerd 软件包和 `/var/lib/containerd` |
 | Podman 卸载 | 包管理器移除/清除 Podman 相关包；完全卸载时执行 `podman system reset --force`（rootless 通过 `runuser` 对目标用户执行），并删除 `/root/.config/containers` 和目标用户 `~/.config/containers` |
 | WireGuard 卸载工具 | 停止运行中的接口、关闭对应的 `wg-quick@<接口>.service` 开机自启，然后由包管理器卸载 `wireguard-tools`（apk 兼容拆分包）；保留 `/etc/wireguard` 配置 |
-| Go 卸载 | 删除选中的 `/opt/go/goX.Y.Z/`；当前版本被删除后切换到剩余最高版本；删除最后一个工具管理的版本时移除本工具创建的 `go`/`gofmt` 链接。迁移时经确认可删除 `/usr/local/go` 并清理 `~/.bashrc` 中可安全识别的 Go PATH/GOROOT 赋值 |
+| Go 卸载 | 删除选中的 `/opt/go/goX.Y.Z/`；删除当前版本前先切换到剩余最高版本；删除最后一个工具管理的版本时移除本工具创建的 `go`/`gofmt` 链接。迁移时经确认可删除 `/usr/local/go` 并清理 `~/.bashrc` 中可安全识别的 Go PATH/GOROOT 赋值 |
 | Swap 删除/调整 | 删除 `/swapfile` 和 `/etc/fstab` 中的对应条目；调整或删除前把旧文件移入临时回滚目录 `.servertool-swap-backup-*`，成功后删除，失败时尝试恢复 |
 | 防火墙功能设置 | `Ping` 的移除操作删除 `SNAIL PING CONFIG` 区块；关闭数据包统计移除匿名 `counter`；内核转发的“恢复默认/仅删除配置文件”删除 `/etc/sysctl.d/99-snail-forwarding.conf`（恢复默认还会关闭当前 IPv4/IPv6 转发） |
 | Nginx 事务 | 批量修改前的备份恢复、配置检查或重载失败时尝试还原整批文件；删除证书前检查系统与容器配置引用 |
@@ -375,7 +375,7 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 ### 4.5 开发环境与网络工具清理边界
 
 - **Node.js 环境**：仅对标记与目录版本匹配的托管版本提供卸载。删除当前版本前先启用剩余最高版本，若无剩余版本则移除 `current` 及托管的 `node`、`npm`、`npx` 链接。用户可选的 `~/.bashrc` 配置由清理菜单单独移除，保留 `~/.local/share/nodejs/`。
-- **Go 环境**：第 9 项只移除工具写入的 `~/.bashrc` `GO` 区块和 `/usr/local/bin` 中指向 `/opt/go/current/bin/` 的 `go`、`gofmt` 软链接，保留 `/opt/go/` 下已安装版本；删除版本使用 Go 菜单中的“卸载 Go 版本”，官方位置 `/usr/local/go` 的迁移删除需要单独确认。
+- **Go 环境**：安装、更新和修复命令链接时自动为目标用户写入 `GO TOOLS` 区块，将 `~/go/bin` 追加到 Bash PATH。清理配置第 9 项只移除工具写入的 `~/.bashrc` `GO`、`GO TOOLS` 区块和 `/usr/local/bin` 中指向 `/opt/go/current/bin/` 的 `go`、`gofmt` 软链接，保留 `/opt/go/` 下已安装版本；删除版本使用 Go 菜单中的“卸载 Go 版本”，官方位置 `/usr/local/go` 的迁移删除需要单独确认。
 - **C/C++ 编译工具**：仅通过系统包管理器安装 `build-essential`、`gcc`、`gcc-c++`、`make`、`base-devel` 或 `build-base`，ServerTool 不写入配置文件；清理配置不自动卸载软件包，需要时使用系统包管理器移除。
 - **VS Code Server**：不属于“清理配置”的 1–14 项和数据目录删除范围；只通过「开发环境 → 4 彻底删除 VS Code Server」停止进程并删除 `~/.vscode-server`、`~/.vscode-server-insiders`、`~/.vscode-remote`，`~/.vscode` 等其他目录不受影响。
 - **tcpdump / TShark**：安装的软件包及抓包程序由系统包管理器管理；抓包输出只允许写入 `/var/lib/snailtool/captures/`，由“清理全部本工具配置”“删除软件数据目录”、`snail clean-data --yes` 或卸载时删除数据目录一并清除。清理配置不单独删除抓包文件，也不自动卸载已安装的 `tcpdump`、`tshark` 或 `wireshark-cli`。

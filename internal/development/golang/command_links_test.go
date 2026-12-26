@@ -166,3 +166,49 @@ func TestCleanupGoCommandLinksPreservesOtherCommands(t *testing.T) {
 		})
 	}
 }
+
+func TestEnableVersionPreservesCurrentOnConflict(t *testing.T) {
+	root, current, bin := commandLinkTestInstall(t)
+	dir := filepath.Join(root, "go1.25.2")
+	writeManagedVersion(t, dir, "new")
+	if err := os.WriteFile(filepath.Join(dir, "bin", "gofmt"), []byte("fmt"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(bin, 0755); err != nil {
+		t.Fatal(err)
+	}
+	conflict := filepath.Join(bin, "gofmt")
+	if err := os.Symlink("/external/gofmt", conflict); err != nil {
+		t.Fatal(err)
+	}
+	if err := enableVersion(root, bin, "go1.25.2"); err == nil || activeVersion(current) != "go1.24.1" {
+		t.Fatal("switch despite conflict")
+	}
+	if err := os.Remove(conflict); err != nil {
+		t.Fatal(err)
+	}
+	if err := enableVersion(root, bin, "go1.25.2"); err != nil {
+		t.Fatal(err)
+	}
+	if readFile(t, filepath.Join(bin, "go")) != "new" || readFile(t, filepath.Join(bin, "gofmt")) != "fmt" {
+		t.Fatal("commands not switched")
+	}
+}
+
+func TestFailedActivationRollsBackNewLinks(t *testing.T) {
+	root, current, bin := commandLinkTestInstall(t)
+	if err := os.Remove(current); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/outside", current); err != nil {
+		t.Fatal(err)
+	}
+	if err := enableVersion(root, bin, "go1.24.1"); err == nil {
+		t.Fatal("expected conflict")
+	}
+	for _, name := range []string{"go", "gofmt"} {
+		if _, err := os.Lstat(filepath.Join(bin, name)); !os.IsNotExist(err) {
+			t.Fatal(name, err)
+		}
+	}
+}
