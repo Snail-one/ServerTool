@@ -1,6 +1,8 @@
 package network
 
 import (
+	"fmt"
+
 	"snail_tool/internal/network/tcpdump"
 	"snail_tool/internal/network/tshark"
 	"snail_tool/internal/network/vnstat"
@@ -12,10 +14,14 @@ func Run(view *ui.UI) error {
 	invalidChoice := false
 	for {
 		ui.StartPage("网络管理")
-		ui.MenuSection("网络工具")
+		ui.MenuSection("隧道与 VPN")
 		ui.MenuOptionStatusHint("1", "WireGuard", wireguard.Badge(), "管理接口、对端与工具")
+		fmt.Println()
+		ui.MenuSection("抓包分析")
 		ui.MenuOptionStatusHint("2", "tcpdump", tcpdump.Badge(), "命令行数据包抓取")
 		ui.MenuOptionStatusHint("3", "TShark", tshark.Badge(), "Wireshark 命令行抓包与分析")
+		fmt.Println()
+		ui.MenuSection("流量监控")
 		ui.MenuOptionStatusHint("4", "vnStat", vnstat.Badge(), "网络流量监控")
 		ui.MenuExit("0/q", "返回主菜单")
 		if invalidChoice {
