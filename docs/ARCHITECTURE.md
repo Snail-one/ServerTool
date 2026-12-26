@@ -34,7 +34,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 | `internal/tools` | `commands/` 常用命令行工具；`unattended/` APT 自动更新；`swap/`、`ups/` 分别管理 Swap、NUT；`startupinfo/` 展示启动信息 |
 | `internal/container` | 运行时检测；`docker/`、`podman/` 包含安装、卸载、容器列表、Compose 和资源清理；`compose/update/` 为两者共用的 Compose 命令封装；`docker/dockerconfig/` 管理服务代理、客户端代理和日志轮转 |
 | `internal/nginx` | `system/` 管理系统 Nginx、站点、证书部署和事务回滚；`container/` 管理容器 Nginx 和 Compose；`ssl/` 管理统一证书库、acme.sh 和续签；`config/` 提供原生 Nginx 词法/语法解析、语法树查询和指令级局部修改；`common/` 提供共用站点识别、配置来源判断、编辑操作、表单和公共配置管理；`templates/` 嵌入反代站点模板与默认参数 |
-| `internal/network` | 网络管理菜单；`wireguard/` 管理 WireGuard 工具、接口配置、对端、运行状态和快速配置；`tcpdump/`、`tshark/` 管理抓包工具，`nettool/` 提供共用的安装、状态与抓包界面 |
+| `internal/network` | 网络管理菜单；`wireguard/` 管理 WireGuard 工具、接口配置、对端、运行状态和快速配置；`tcpdump/`、`tshark/` 管理抓包工具，`vnstat/` 管理 vnStat 流量统计，`nettool/` 提供共用的安装、状态与抓包界面 |
 | `internal/cleanup` | 清理菜单；`backups/` 清理备份和旧备份，`softwaredata/` 删除数据目录，`temps/` 清理中断残留 |
 | `internal/development` | 开发环境菜单；`golang/` 管理 Go，`buildtools/` 管理 C/C++ 编译工具，`vscodeserver/` 彻底删除 VS Code Server |
 | `internal/version` | 构建版本、提交、日期和平台信息 |
@@ -290,6 +290,7 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 | Nginx（容器） | `docker`、`podman`、对应 Compose 命令、`systemctl`（证书动作）、`diff` | 查询/管理 Nginx 容器、执行容器内 `nginx -t`/`nginx -s reload`、生成配置差异预览、Compose 拉取和启动、重启/删除容器 |
 | WireGuard | `wg`、`wg-quick`、`systemctl`、`ip`、包管理器、`vim`/`vi`/`nano` | 生成密钥、查看接口/对端/握手流量、启停接口、设置自启、编辑配置、安装/卸载 `wireguard-tools` |
 | 抓包工具 | `tcpdump`、`tshark`、`/sys/class/net`、包管理器 | 读取网络接口，安装 `tcpdump` / `tshark`（RPM、Arch 为 `wireshark-cli`），执行抓包并可选保存 pcap/pcapng 到 `/var/lib/snailtool/captures/` |
+| 流量统计 | `vnstat`、`systemctl`、包管理器 | 安装 `vnstat`，查看流量统计，必要时启用并启动 `vnstat.service` |
 | 清理与卸载 | `systemctl`、`nft`、包管理器、`groupdel`、`runuser`、`snail` | 清理防火墙/NUT/Docker/Podman/Nginx/WireGuard/Go；卸载时调用已安装程序自身的 `clean-data --yes` |
 
 `scripts/install.sh` 另需 `awk`、`chmod`、`flock`、`install`、`mktemp`、`mv`、`sed`、`stat`、`uname`、`curl` 或 `wget`、`sha256sum` 或 `shasum`、`id`、`rm`、`sleep`、`stty`。独立脚本 `scripts/ssh.sh` 使用 `awk`、`sed`、`stat`、`cp`、`chmod`、`chown`、`mv` 以及 `sshd`、`nft` 和系统服务管理命令。

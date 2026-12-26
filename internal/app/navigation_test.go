@@ -24,7 +24,7 @@ func TestModuleMenus(t *testing.T) {
 		{"configuration", "q\n", configuration.Run, []string{"终端环境", "1   Bash 配置", "2   Bash 自动补全", "3   Vim 配置", "4   tmux 配置", "网络环境", "5   HTTP/HTTPS 代理", "m   升级配置标记"}, []string{"Swap 管理", "SSH 公钥"}},
 		{"tools", "3\nq\nq\n", func(v *ui.UI) error { return tools.Run(v, nil) }, []string{"软件管理", "1   常用命令行工具", "2   软件包自动更新", "系统管理", "3   Swap 管理", "4   UPS（NUT）", "系统工具  ›  Swap 管理", "软件管理"}, []string{"WireGuard", "Go 语言环境", "配置管理  ›  Swap 管理"}},
 		{"development", "1\nq\nq\n", development.Run, []string{"开发环境", "语言环境", "1   Go 语言环境", "2   C/C++ 编译工具", "远程开发", "3   彻底删除 VS Code Server", "开发环境  ›  Go 语言环境"}, []string{"系统工具", "Swap 管理"}},
-		{"network", "1\nq\nq\n", network.Run, []string{"1   WireGuard", "2   tcpdump", "3   TShark", "网络管理  ›  WireGuard", "返回网络管理", "1   WireGuard"}, []string{"Swap 管理"}},
+		{"network", "1\nq\nq\n", network.Run, []string{"1   WireGuard", "2   tcpdump", "3   TShark", "4   vnStat 流量统计", "网络管理  ›  WireGuard", "返回网络管理", "1   WireGuard"}, []string{"Swap 管理"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			input, err := os.CreateTemp(t.TempDir(), "input")

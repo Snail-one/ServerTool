@@ -3,6 +3,7 @@ package network
 import (
 	"snail_tool/internal/network/tcpdump"
 	"snail_tool/internal/network/tshark"
+	"snail_tool/internal/network/vnstat"
 	"snail_tool/internal/network/wireguard"
 	"snail_tool/internal/ui"
 )
@@ -15,6 +16,7 @@ func Run(view *ui.UI) error {
 		ui.MenuOptionStatusHint("1", "WireGuard", wireguard.Badge(), "管理接口、对端与工具")
 		ui.MenuOptionStatusHint("2", "tcpdump", tcpdump.Badge(), "命令行数据包抓取")
 		ui.MenuOptionStatusHint("3", "TShark", tshark.Badge(), "Wireshark 命令行抓包与分析")
+		ui.MenuOptionStatusHint("4", "vnStat 流量统计", vnstat.Badge(), "安装并查看网络流量统计")
 		ui.MenuExit("0/q", "返回主菜单")
 		if invalidChoice {
 			ui.InvalidChoice()
@@ -34,6 +36,8 @@ func Run(view *ui.UI) error {
 			ui.RunAction(view, "tcpdump 管理失败，已返回网络管理", func() error { return tcpdump.Run(view) })
 		case "3":
 			ui.RunAction(view, "TShark 管理失败，已返回网络管理", func() error { return tshark.Run(view) })
+		case "4":
+			ui.RunAction(view, "vnStat 管理失败，已返回网络管理", func() error { return vnstat.Run(view) })
 		default:
 			invalidChoice = true
 		}

@@ -1,0 +1,229 @@
+package vnstat
+
+import (
+	"fmt"
+	"os/exec"
+	"strings"
+
+	"snail_tool/internal/system"
+	"snail_tool/internal/system/packagemanager"
+	"snail_tool/internal/ui"
+)
+
+const vnstatPackage = "vnstat"
+
+var (
+	commandExists = system.CommandExists
+	programOutput = system.Output
+	packageRun    = system.Run
+	programRun    = system.Run
+	serviceRun    = system.Run
+	isRoot        = system.IsRoot
+)
+
+type Status struct {
+	Installed      bool
+	Path           string
+	Version        string
+	Manager        string
+	ManagerErr     error
+	Systemd        bool
+	ServiceActive  bool
+	ServiceEnabled bool
+}
+
+func Badge() string {
+	return ui.InstallationBadge(commandExists("vnstat"))
+}
+
+func inspect() Status {
+	status := Status{
+		Installed: commandExists("vnstat"),
+		Systemd:   commandExists("systemctl"),
+	}
+	if status.Installed {
+		status.Path = "vnstat"
+		if path, err := exec.LookPath("vnstat"); err == nil {
+			status.Path = path
+		}
+		if output, err := programOutput("vnstat", "--version"); err == nil {
+			status.Version = firstLine(output)
+		}
+		if status.Version == "" {
+			status.Version = "读取失败"
+		}
+	}
+	if manager, err := packagemanager.Detect(commandExists); err == nil {
+		status.Manager = manager.Name
+	} else {
+		status.ManagerErr = err
+	}
+	if status.Systemd {
+		if output, _ := programOutput("systemctl", "is-active", "vnstat"); strings.TrimSpace(output) == "active" {
+			status.ServiceActive = true
+		}
+		if output, _ := programOutput("systemctl", "is-enabled", "vnstat"); strings.TrimSpace(output) == "enabled" {
+			status.ServiceEnabled = true
+		}
+	}
+	return status
+}
+
+func firstLine(text string) string {
+	for _, line := range strings.Split(text, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			return line
+		}
+	}
+	return ""
+}
+
+func Run(view *ui.UI) error {
+	status := inspect()
+	invalid := false
+	for !view.InputEnded() {
+		draw(status)
+		if invalid {
+			ui.InvalidChoice()
+			invalid = false
+		}
+		choice, err := view.AskRequired("请选择：")
+		if err != nil {
+			return err
+		}
+		if ui.IsReturnChoice(choice) {
+			return ui.ErrReturnToMenu
+		}
+		switch strings.ToLower(strings.TrimSpace(choice)) {
+		case "1":
+			if status.Installed {
+				ui.RunAction(view, "查看 vnStat 流量统计失败", func() error { return showTraffic() })
+			} else {
+				ui.RunAction(view, "安装 vnStat 失败，已返回 vnStat", func() error { return install(view) })
+			}
+			status = inspect()
+		case "2":
+			if !status.Installed {
+				invalid = true
+				continue
+			}
+			status = inspect()
+		case "e":
+			if !status.Installed || !status.Systemd || status.ServiceActive && status.ServiceEnabled {
+				invalid = true
+				continue
+			}
+			ui.RunAction(view, "启用 vnStat 服务失败，已返回 vnStat", func() error { return enableService() })
+			status = inspect()
+		default:
+			invalid = true
+		}
+	}
+	return ui.ErrReturnToMenu
+}
+
+func draw(status Status) {
+	ui.StartPage("网络管理", "vnStat 流量统计")
+	state := "未安装"
+	if status.Installed {
+		state = "已安装"
+	}
+	fields := []ui.CardField{{Label: "状态", Value: state}}
+	if status.Installed {
+		fields = append(fields,
+			ui.CardField{Label: "程序", Value: status.Path},
+			ui.CardField{Label: "版本", Value: status.Version},
+		)
+	}
+	packageDetail := status.Manager
+	if packageDetail == "" && status.ManagerErr != nil {
+		packageDetail = status.ManagerErr.Error()
+	}
+	fields = append(fields, ui.CardField{Label: "软件包", Value: vnstatPackage, Detail: packageDetail})
+	if status.Systemd {
+		service := "未运行"
+		detail := "开机自启：未开启"
+		if status.ServiceActive {
+			service = "运行中"
+		}
+		if status.ServiceEnabled {
+			detail = "开机自启：已开启"
+		}
+		fields = append(fields, ui.CardField{Label: "服务", Value: service, Detail: detail})
+	}
+	fields = append(fields, ui.CardField{Label: "用途", Value: "网络流量统计"})
+	ui.PrintInfoCard("vnStat", fields...)
+	fmt.Println()
+	ui.MenuSection("工具操作")
+	if status.Installed {
+		ui.MenuOptionHint("1", "查看流量统计", "执行 vnstat 查看流量概览")
+		ui.MenuOptionHint("2", "重新检测工具", "重新读取程序路径、版本和服务状态")
+		if status.Systemd && !(status.ServiceActive && status.ServiceEnabled) {
+			ui.MenuOptionHint("e", "启用并启动 vnStat 服务", "执行 systemctl enable --now vnstat")
+		}
+	} else {
+		ui.MenuOptionHint("1", "安装 vnStat", "使用系统软件源安装 "+vnstatPackage)
+	}
+	ui.MenuExit("0/q", "返回网络管理")
+}
+
+func install(view *ui.UI) error {
+	if !isRoot() {
+		return fmt.Errorf("安装 vnStat 需要 root 权限，请使用 sudo 运行本工具")
+	}
+	manager, err := packagemanager.Detect(commandExists)
+	if err != nil {
+		return err
+	}
+	confirmed, err := view.Confirm(fmt.Sprintf("使用 %s 安装 %s？(y/N)：", manager.Name, vnstatPackage))
+	if err != nil {
+		return err
+	}
+	if !confirmed {
+		fmt.Println("已取消安装")
+		return ui.ErrReturnToMenu
+	}
+	if err := manager.Install(packageRun, []string{vnstatPackage}); err != nil {
+		return err
+	}
+	if !commandExists("vnstat") {
+		return fmt.Errorf("安装完成后仍未找到 vnstat，请检查软件包和 PATH")
+	}
+	ui.PrintSuccessCard("vnStat 已安装",
+		ui.CardField{Label: "包管理器", Value: manager.Name},
+		ui.CardField{Label: "软件包", Value: vnstatPackage},
+		ui.CardField{Label: "程序", Value: inspect().Path},
+	)
+	return nil
+}
+
+func showTraffic() error {
+	if !commandExists("vnstat") {
+		return fmt.Errorf("未安装 vnstat")
+	}
+	if err := programRun("vnstat"); err != nil {
+		if system.IsInterrupted(err) {
+			return nil
+		}
+		return err
+	}
+	return nil
+}
+
+func enableService() error {
+	if !isRoot() {
+		return fmt.Errorf("启用 vnStat 服务需要 root 权限，请使用 sudo 运行本工具")
+	}
+	if !commandExists("systemctl") {
+		return fmt.Errorf("未检测到 systemd")
+	}
+	if err := serviceRun("systemctl", "enable", "--now", "vnstat"); err != nil {
+		return err
+	}
+	output, err := programOutput("systemctl", "is-active", "vnstat")
+	if err != nil || strings.TrimSpace(output) != "active" {
+		return fmt.Errorf("vnStat 服务未处于运行状态")
+	}
+	ui.PrintSuccessCard("vnStat 服务已启动", ui.CardField{Label: "开机自启", Value: "已开启"})
+	return nil
+}
