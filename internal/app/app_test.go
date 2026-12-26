@@ -110,6 +110,41 @@ func TestApplicationServicesBadgeLabelsEachService(t *testing.T) {
 	}
 }
 
+func TestApplicationServicesMenuCategories(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	t.Setenv("PATH", t.TempDir())
+	answers := filepath.Join(t.TempDir(), "answers")
+	if err := os.WriteFile(answers, []byte("q\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Open(answers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := os.Stdin
+	os.Stdin = file
+	view := ui.New()
+	os.Stdin = previous
+	defer file.Close()
+
+	app := &App{ui: view}
+	var runErr error
+	output := captureStdout(t, func() {
+		runErr = app.runApplicationServices(&status.Status{Runtime: "Docker"})
+	})
+	if runErr != ui.ErrReturnToMenu {
+		t.Fatalf("runApplicationServices() = %v, want ErrReturnToMenu", runErr)
+	}
+	web := strings.Index(output, "Web 服务\n\n  1   Nginx")
+	container := strings.Index(output, "容器服务\n\n  2   Containers")
+	if web < 0 || container < 0 || web > container || strings.Contains(output, "选择管理对象") {
+		t.Fatalf("应用服务菜单分类异常：\n%s", output)
+	}
+	if !strings.Contains(output, "[Docker]") || !strings.Contains(output, "管理站点、证书、日志与 stream 转发") || !strings.Contains(output, "管理容器、Compose 与运行时配置") {
+		t.Fatalf("应用服务菜单缺少状态或说明：\n%s", output)
+	}
+}
+
 func TestRunExitsGracefullyOnCtrlC(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	t.Setenv("PATH", t.TempDir())

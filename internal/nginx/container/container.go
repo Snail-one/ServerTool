@@ -165,6 +165,31 @@ func containerNginxVersion(c nginxContainer) (string, string) {
 	return version, ""
 }
 
+func containerOutputLines(raw string) []string {
+	var lines []string
+	for _, line := range strings.Split(raw, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			lines = append(lines, strings.Replace(line, " -> ", " → ", 1))
+		}
+	}
+	return lines
+}
+
+func appendContainerListFields(fields []ui.CardField, label, emptyValue string, lines []string) []ui.CardField {
+	if len(lines) == 0 {
+		return append(fields, ui.CardField{Label: label, Value: emptyValue})
+	}
+	fields = append(fields, ui.CardField{Label: label, Value: fmt.Sprintf("%d 项", len(lines))})
+	for index, line := range lines {
+		branch := "├─ "
+		if index == len(lines)-1 {
+			branch = "└─ "
+		}
+		fields = append(fields, ui.CardField{Value: branch + line})
+	}
+	return fields
+}
+
 func containerInfoFields(c nginxContainer) []ui.CardField {
 	version, versionDetail := containerNginxVersion(c)
 	fields := []ui.CardField{
@@ -177,26 +202,14 @@ func containerInfoFields(c nginxContainer) []ui.CardField {
 	ports, err := output(c.engine, "port", c.id)
 	if err != nil {
 		fields = append(fields, ui.CardField{Label: "端口映射", Value: "检测失败", Detail: err.Error()})
-	} else if strings.TrimSpace(ports) == "" {
-		fields = append(fields, ui.CardField{Label: "端口映射", Value: "未映射"})
 	} else {
-		fields = append(fields, ui.CardField{Label: "端口映射", Value: strings.Join(strings.Split(ports, "\n"), "、")})
+		fields = appendContainerListFields(fields, "端口映射", "未映射", containerOutputLines(ports))
 	}
 	mounts, err := output(c.engine, "inspect", "--format", "{{range .Mounts}}{{println .Source \"->\" .Destination}}{{end}}", c.id)
 	if err != nil {
 		fields = append(fields, ui.CardField{Label: "挂载路径", Value: "检测失败", Detail: err.Error()})
 	} else {
-		var lines []string
-		for _, line := range strings.Split(mounts, "\n") {
-			if line = strings.TrimSpace(line); line != "" {
-				lines = append(lines, line)
-			}
-		}
-		if len(lines) == 0 {
-			fields = append(fields, ui.CardField{Label: "挂载路径", Value: "未挂载"})
-		} else {
-			fields = append(fields, ui.CardField{Label: "挂载路径", Value: strings.Join(lines, "、")})
-		}
+		fields = appendContainerListFields(fields, "挂载路径", "未挂载", containerOutputLines(mounts))
 	}
 	return fields
 }
@@ -586,12 +599,16 @@ func (c console) containerServices(container nginxContainer, onSelect func(nginx
 			c.page("服务管理")
 			ui.PrintInfoCard("容器服务", containerInfoFields(container)...)
 			fmt.Println()
-			ui.MenuSection("服务控制")
+			ui.MenuSection("查看信息")
 			ui.MenuOptionHint("1", "查看容器状态", "查看容器运行时状态")
 			ui.MenuOptionHint("2", "查看容器配置", "查看镜像、启动命令、网络、端口、挂载和 Compose 内容")
+			fmt.Println()
+			ui.MenuSection("容器控制")
 			ui.MenuOptionHint("3", "重载容器", "校验配置后重载容器内 Nginx")
 			ui.MenuOptionHint("4", "重启容器", "重启当前 Nginx 容器")
 			ui.MenuOptionHint("5", "切换容器", "选择其他运行中的 Nginx 容器")
+			fmt.Println()
+			ui.MenuSection("端口映射")
 			ui.MenuOptionHint("6", "端口映射管理", "添加、修改或删除 TCP 映射，确认后重建容器")
 			ui.MenuExit("0/q", "返回")
 		}
@@ -609,10 +626,14 @@ func (c console) containerServices(container nginxContainer, onSelect func(nginx
 				if err := system.Run(container.engine, "exec", container.id, "nginx", "-t"); err != nil {
 					return err
 				}
-				if err := c.confirm("重载容器 " + container.name + " 中的 Nginx？"); err != nil {
+				if err := c.confirm("配置检查通过，是否重载容器 " + container.name + " 中的 Nginx？"); err != nil {
 					return err
 				}
-				return system.Run(container.engine, "exec", container.id, "nginx", "-s", "reload")
+				if err := system.Run(container.engine, "exec", container.id, "nginx", "-s", "reload"); err != nil {
+					return err
+				}
+				fmt.Println("已重载容器 " + container.name + " 中的 Nginx")
+				return nil
 			})
 		case 3:
 			ui.RunAction(c.v, "重启容器失败", func() error {
@@ -625,17 +646,15 @@ func (c console) containerServices(container nginxContainer, onSelect func(nginx
 				fmt.Println("容器已重启")
 				return nil
 			})
-		case 5:
-			ui.RunAction(c.v, "修改映射失败", func() error {
-				return c.manageMappings(container, func(next nginxContainer) {
-					container = next
-					if onSelect != nil {
-						onSelect(next)
-					}
-				})
-			})
 		case 4:
-			picked, err := c.pickContainer(c.v, runningContainers())
+			candidates := otherNginxContainers(container)
+			if len(candidates) == 0 {
+				ui.RunAction(c.v, "切换容器失败", func() error {
+					return fmt.Errorf("没有其他运行中的 Nginx 容器可切换")
+				})
+				continue
+			}
+			picked, err := c.pickContainer(c.v, candidates)
 			if err != nil {
 				if errors.Is(err, ui.ErrReturnToMenu) || errors.Is(err, ui.ErrCancelAction) {
 					continue
@@ -646,9 +665,29 @@ func (c console) containerServices(container nginxContainer, onSelect func(nginx
 			if onSelect != nil {
 				onSelect(picked)
 			}
+		case 5:
+			ui.RunAction(c.v, "修改映射失败", func() error {
+				return c.manageMappings(container, func(next nginxContainer) {
+					container = next
+					if onSelect != nil {
+						onSelect(next)
+					}
+				})
+			})
 		}
 	}
 	return ui.ErrReturnToMenu
+}
+
+func otherNginxContainers(current nginxContainer) []nginxContainer {
+	var others []nginxContainer
+	for _, candidate := range nginxContainers() {
+		if candidate.engine == current.engine && candidate.id == current.id {
+			continue
+		}
+		others = append(others, candidate)
+	}
+	return others
 }
 
 func (c console) containerStatus(container nginxContainer) error {

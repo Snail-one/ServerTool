@@ -26,6 +26,88 @@ func scripted(t *testing.T, answers string) *ui.UI {
 	defer func() { os.Stdin = prev }()
 	return ui.New()
 }
+func TestContainerInfoFieldsFormatsPortsAndMountsAsList(t *testing.T) {
+	bin := t.TempDir()
+	script := `#!/bin/sh
+case "$1" in
+exec) echo "nginx version: nginx/1.27.0" ;;
+port)
+  printf '%s\n' \
+    '80/tcp -> 0.0.0.0:80' \
+    '80/tcp -> [::]:80' \
+    '443/tcp -> 0.0.0.0:443'
+  ;;
+inspect)
+  printf '%s\n' \
+    '/var/lib/snailtool/certs -> /etc/nginx/certs' \
+    '/var/lib/snailtool/nginx/conf.d -> /etc/nginx/conf.d' \
+    '/var/lib/snailtool/nginx/html -> /usr/share/nginx/html' \
+    '/var/lib/snailtool/acme-webroot -> /var/lib/nginx/snail-acme'
+  ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+
+	fields := containerInfoFields(nginxContainer{engine: "docker", id: "abc", name: "web", image: "nginx:latest"})
+	listRows := func(label string) (string, []string) {
+		for index := range fields {
+			if fields[index].Label != label {
+				continue
+			}
+			var rows []string
+			for _, row := range fields[index+1:] {
+				if row.Label != "" {
+					break
+				}
+				rows = append(rows, row.Value)
+			}
+			return fields[index].Value, rows
+		}
+		t.Fatalf("missing field %q in %+v", label, fields)
+		return "", nil
+	}
+	for _, tc := range []struct {
+		label, summary string
+		rows           []string
+	}{
+		{
+			label:   "端口映射",
+			summary: "3 项",
+			rows: []string{
+				"├─ 80/tcp → 0.0.0.0:80",
+				"├─ 80/tcp → [::]:80",
+				"└─ 443/tcp → 0.0.0.0:443",
+			},
+		},
+		{
+			label:   "挂载路径",
+			summary: "4 项",
+			rows: []string{
+				"├─ /var/lib/snailtool/certs → /etc/nginx/certs",
+				"├─ /var/lib/snailtool/nginx/conf.d → /etc/nginx/conf.d",
+				"├─ /var/lib/snailtool/nginx/html → /usr/share/nginx/html",
+				"└─ /var/lib/snailtool/acme-webroot → /var/lib/nginx/snail-acme",
+			},
+		},
+	} {
+		summary, rows := listRows(tc.label)
+		if summary != tc.summary {
+			t.Fatalf("%s summary = %q, want %q", tc.label, summary, tc.summary)
+		}
+		if len(rows) != len(tc.rows) {
+			t.Fatalf("%s rows = %q, want %d rows", tc.label, rows, len(tc.rows))
+		}
+		for index := range tc.rows {
+			if rows[index] != tc.rows[index] {
+				t.Fatalf("%s row %d = %q, want %q", tc.label, index, rows[index], tc.rows[index])
+			}
+		}
+	}
+}
+
 func TestContainerNginxDetectedInInfoPanel(t *testing.T) {
 	bin := t.TempDir()
 	script := "#!/bin/sh\nprintf '%s\\n' 'abc|web|nginx:1.27|nginx -g daemon off;' 'def|app|myapp|node server.js'\n"
@@ -163,6 +245,72 @@ func TestContainerMenuRendersCategories(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Fatalf("container menu missing %q in:\n%s", want, text)
 		}
+	}
+}
+
+func TestContainerServicesMenuLayout(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	bin := t.TempDir()
+	script := `#!/bin/sh
+case "$1" in
+exec) echo "nginx version: nginx/1.27.0" ;;
+port) echo "80/tcp -> 0.0.0.0:80" ;;
+inspect) echo "/var/lib/snailtool/certs -> /etc/nginx/certs" ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	c := console{v: scripted(t, "q\n")}
+	output, err := os.CreateTemp(t.TempDir(), "container-services-output")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer output.Close()
+	previous := os.Stdout
+	os.Stdout = output
+	runErr := c.containerServices(nginxContainer{engine: "docker", id: "abc", name: "web", image: "nginx:1.27"}, nil)
+	os.Stdout = previous
+	if !errors.Is(runErr, ui.ErrReturnToMenu) {
+		t.Fatalf("containerServices() error = %v", runErr)
+	}
+	data, err := os.ReadFile(output.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{
+		"查看信息\n\n  1   查看容器状态",
+		"查看容器运行时状态",
+		"2   查看容器配置",
+		"查看镜像、启动命令、网络、端口、挂载和 Compose 内容",
+		"容器控制\n\n  3   重载容器",
+		"校验配置后重载容器内 Nginx",
+		"4   重启容器",
+		"重启当前 Nginx 容器",
+		"5   切换容器",
+		"选择其他运行中的 Nginx 容器",
+		"端口映射\n\n  6   端口映射管理",
+		"添加、修改或删除 TCP 映射，确认后重建容器",
+		"0/q 返回",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("container service menu missing %q in:\n%s", want, text)
+		}
+	}
+}
+
+func TestOtherNginxContainersFiltersNonNginxAndCurrent(t *testing.T) {
+	bin := t.TempDir()
+	script := "#!/bin/sh\nprintf '%s\\n' 'abc123|web|nginx:1.27|nginx -g daemon off;|running' 'def456|app|myapp|node server.js|running' 'ghi789|edge|nginx:alpine|nginx -g daemon off;|running'\n"
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	others := otherNginxContainers(nginxContainer{engine: "docker", id: "abc123", name: "web"})
+	if len(others) != 1 || others[0].id != "ghi789" || others[0].name != "edge" {
+		t.Fatalf("otherNginxContainers() = %+v, want only running nginx container edge", others)
 	}
 }
 

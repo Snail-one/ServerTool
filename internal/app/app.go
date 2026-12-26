@@ -125,9 +125,11 @@ func (a *App) runApplicationServices(menuStatus *status.Status) error {
 	for !a.ui.InputEnded() {
 		ui.StartPage("应用服务")
 		runtimeConfigured := strings.TrimSpace(menuStatus.Runtime) != "" && menuStatus.Runtime != "未安装"
-		ui.MenuSection("选择管理对象")
+		ui.MenuSection("Web 服务")
 		ui.MenuOptionStatusHint("1", "Nginx", nginx.Badge(), "管理站点、证书、日志与 stream 转发")
-		ui.MenuOptionStatusHint("2", "容器管理", ui.SoftwareBadge(defaultStatus(menuStatus.Runtime, "未安装"), runtimeConfigured), "管理容器、Compose 与运行时配置")
+		fmt.Println()
+		ui.MenuSection("容器服务")
+		ui.MenuOptionStatusHint("2", "Containers", ui.SoftwareBadge(defaultStatus(menuStatus.Runtime, "未安装"), runtimeConfigured), "管理容器、Compose 与运行时配置")
 		ui.MenuExit("0/q", "返回")
 		if invalidChoice {
 			ui.InvalidChoice()
