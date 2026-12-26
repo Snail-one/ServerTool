@@ -205,12 +205,6 @@ func containerInfoFields(c nginxContainer) []ui.CardField {
 	} else {
 		fields = appendContainerListFields(fields, "端口映射", "未映射", containerOutputLines(ports))
 	}
-	mounts, err := output(c.engine, "inspect", "--format", "{{range .Mounts}}{{println .Source \"->\" .Destination}}{{end}}", c.id)
-	if err != nil {
-		fields = append(fields, ui.CardField{Label: "挂载路径", Value: "检测失败", Detail: err.Error()})
-	} else {
-		fields = appendContainerListFields(fields, "挂载路径", "未挂载", containerOutputLines(mounts))
-	}
 	return fields
 }
 
@@ -320,17 +314,28 @@ func containerComposeFile(name, image string, port, httpsPort int, hostNetwork b
 }
 
 func composeWithNetwork(name, image, network string) string {
-	return fmt.Sprintf(`services:
+	volumes := []string{
+		"./conf.d:/etc/nginx/conf.d",
+		"./html:/usr/share/nginx/html",
+		ssl.Root + ":/etc/nginx/certs:ro",
+		ssl.AcmeWebroot + ":/var/lib/nginx/snail-acme:ro",
+	}
+	return composeWithVolumes(name, image, network, volumes)
+}
+
+func composeWithVolumes(name, image, network string, volumes []string) string {
+	var compose strings.Builder
+	fmt.Fprintf(&compose, `services:
   nginx:
     image: %s
     container_name: %s
     restart: unless-stopped
 %s    volumes:
-      - ./conf.d:/etc/nginx/conf.d
-      - ./html:/usr/share/nginx/html
-      - %s:/etc/nginx/certs:ro
-      - %s:/var/lib/nginx/snail-acme:ro
-`, image, name, network, ssl.Root, ssl.AcmeWebroot)
+`, image, name, network)
+	for _, volume := range volumes {
+		fmt.Fprintf(&compose, "      - %s\n", volume)
+	}
+	return compose.String()
 }
 
 func prepareContainerData(name, image string, port, httpsPort int, hostNetwork bool) (conf, html, certs, composeFile string, err error) {
@@ -601,7 +606,7 @@ func (c console) containerServices(container nginxContainer, onSelect func(nginx
 			fmt.Println()
 			ui.MenuSection("查看信息")
 			ui.MenuOptionHint("1", "查看容器状态", "查看容器运行时状态")
-			ui.MenuOptionHint("2", "查看容器配置", "查看镜像、启动命令、网络、端口、挂载和 Compose 内容")
+			ui.MenuOptionHint("2", "查看容器配置", "查看镜像、启动命令、网络、端口和 Compose 内容")
 			fmt.Println()
 			ui.MenuSection("容器控制")
 			ui.MenuOptionHint("3", "重载容器", "校验配置后重载容器内 Nginx")

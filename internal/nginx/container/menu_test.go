@@ -26,8 +26,9 @@ func scripted(t *testing.T, answers string) *ui.UI {
 	defer func() { os.Stdin = prev }()
 	return ui.New()
 }
-func TestContainerInfoFieldsFormatsPortsAndMountsAsList(t *testing.T) {
+func TestContainerInfoFieldsFormatsPortsAsList(t *testing.T) {
 	bin := t.TempDir()
+	trace := filepath.Join(t.TempDir(), "inspect-trace")
 	script := `#!/bin/sh
 case "$1" in
 exec) echo "nginx version: nginx/1.27.0" ;;
@@ -37,21 +38,24 @@ port)
     '80/tcp -> [::]:80' \
     '443/tcp -> 0.0.0.0:443'
   ;;
-inspect)
-  printf '%s\n' \
-    '/var/lib/snailtool/certs -> /etc/nginx/certs' \
-    '/var/lib/snailtool/nginx/conf.d -> /etc/nginx/conf.d' \
-    '/var/lib/snailtool/nginx/html -> /usr/share/nginx/html' \
-    '/var/lib/snailtool/acme-webroot -> /var/lib/nginx/snail-acme'
-  ;;
+inspect) printf '%s\n' "$*" >> "$TRACE" ;;
 esac
 `
 	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
+	t.Setenv("TRACE", trace)
 
 	fields := containerInfoFields(nginxContainer{engine: "docker", id: "abc", name: "web", image: "nginx:latest"})
+	for _, field := range fields {
+		if field.Label == "挂载路径" {
+			t.Fatalf("container info should not display mounts: %+v", fields)
+		}
+	}
+	if data, err := os.ReadFile(trace); err == nil && len(data) > 0 {
+		t.Fatalf("container info should not query mounts: %s", data)
+	}
 	listRows := func(label string) (string, []string) {
 		for index := range fields {
 			if fields[index].Label != label {
@@ -69,41 +73,21 @@ esac
 		t.Fatalf("missing field %q in %+v", label, fields)
 		return "", nil
 	}
-	for _, tc := range []struct {
-		label, summary string
-		rows           []string
-	}{
-		{
-			label:   "端口映射",
-			summary: "3 项",
-			rows: []string{
-				"├─ 80/tcp → 0.0.0.0:80",
-				"├─ 80/tcp → [::]:80",
-				"└─ 443/tcp → 0.0.0.0:443",
-			},
-		},
-		{
-			label:   "挂载路径",
-			summary: "4 项",
-			rows: []string{
-				"├─ /var/lib/snailtool/certs → /etc/nginx/certs",
-				"├─ /var/lib/snailtool/nginx/conf.d → /etc/nginx/conf.d",
-				"├─ /var/lib/snailtool/nginx/html → /usr/share/nginx/html",
-				"└─ /var/lib/snailtool/acme-webroot → /var/lib/nginx/snail-acme",
-			},
-		},
-	} {
-		summary, rows := listRows(tc.label)
-		if summary != tc.summary {
-			t.Fatalf("%s summary = %q, want %q", tc.label, summary, tc.summary)
-		}
-		if len(rows) != len(tc.rows) {
-			t.Fatalf("%s rows = %q, want %d rows", tc.label, rows, len(tc.rows))
-		}
-		for index := range tc.rows {
-			if rows[index] != tc.rows[index] {
-				t.Fatalf("%s row %d = %q, want %q", tc.label, index, rows[index], tc.rows[index])
-			}
+	summary, rows := listRows("端口映射")
+	if summary != "3 项" {
+		t.Fatalf("端口映射 summary = %q, want 3 项", summary)
+	}
+	want := []string{
+		"├─ 80/tcp → 0.0.0.0:80",
+		"├─ 80/tcp → [::]:80",
+		"└─ 443/tcp → 0.0.0.0:443",
+	}
+	if len(rows) != len(want) {
+		t.Fatalf("端口映射 rows = %q, want 3 rows", rows)
+	}
+	for index := range want {
+		if rows[index] != want[index] {
+			t.Fatalf("端口映射 row %d = %q, want %q", index, rows[index], want[index])
 		}
 	}
 }
@@ -284,7 +268,7 @@ esac
 		"查看信息\n\n  1   查看容器状态",
 		"查看容器运行时状态",
 		"2   查看容器配置",
-		"查看镜像、启动命令、网络、端口、挂载和 Compose 内容",
+		"查看镜像、启动命令、网络、端口和 Compose 内容",
 		"容器控制\n\n  3   重载容器",
 		"校验配置后重载容器内 Nginx",
 		"4   重启容器",

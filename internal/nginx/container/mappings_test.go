@@ -23,6 +23,22 @@ func TestManagedMappings(t *testing.T) {
 	}
 }
 
+func TestManagedMappingsAcceptsLegacyServerToolCompose(t *testing.T) {
+	for index, volumes := range legacyMappingVolumes() {
+		legacy := renderMappingsWithVolumes("front", "nginx:alpine", []binding{{host: 8080, inner: 80}, {host: 8443, inner: 443}}, volumes)
+		image, ports, err := managedMappings(legacy, "front")
+		if err != nil || image != "nginx:alpine" || len(ports) != 2 || ports[0].host != 8080 || ports[1].host != 8443 {
+			t.Fatalf("legacy compose %d rejected: image=%q ports=%v err=%v", index, image, ports, err)
+		}
+		if _, _, err := managedMappings(legacy+"# customized\n", "front"); err == nil {
+			t.Fatalf("modified legacy compose %d should be rejected", index)
+		}
+		if _, _, err := managedMappings(strings.Replace(legacy, "8080:80", "127.0.0.1:8080:80", 1), "front"); err == nil {
+			t.Fatalf("legacy compose %d with bind address should be rejected", index)
+		}
+	}
+}
+
 func TestMappingRecreateAndRollback(t *testing.T) {
 	for _, fail := range []string{"", "recreate", "verify"} {
 		t.Run("failure="+fail, func(t *testing.T) {

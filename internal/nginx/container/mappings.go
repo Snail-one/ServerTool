@@ -10,6 +10,7 @@ import (
 
 	composeupdate "snail_tool/internal/container/compose/update"
 	"snail_tool/internal/nginx/common"
+	"snail_tool/internal/nginx/ssl"
 	"snail_tool/internal/storage"
 )
 
@@ -17,7 +18,15 @@ var mappingLine = regexp.MustCompile(`(?m)^      - "([0-9]+):([0-9]+)"$`)
 var imageLine = regexp.MustCompile(`(?m)^    image: ([a-zA-Z0-9._/:@-]+)$`)
 
 func renderMappings(name, image string, ports []binding) string {
+	return renderMappingsWithVolumes(name, image, ports, []string{
+		"./conf.d:/etc/nginx/conf.d",
+		"./html:/usr/share/nginx/html",
+		ssl.Root + ":/etc/nginx/certs:ro",
+		ssl.AcmeWebroot + ":/var/lib/nginx/snail-acme:ro",
+	})
+}
 
+func renderMappingsWithVolumes(name, image string, ports []binding, volumes []string) string {
 	var block strings.Builder
 	if len(ports) > 0 {
 		block.WriteString("    ports:\n")
@@ -25,7 +34,23 @@ func renderMappings(name, image string, ports []binding) string {
 			fmt.Fprintf(&block, "      - \"%d:%d\"\n", b.host, b.inner)
 		}
 	}
-	return composeWithNetwork(name, image, block.String())
+	return composeWithVolumes(name, image, block.String(), volumes)
+}
+
+func legacyMappingVolumes() [][]string {
+	return [][]string{
+		{
+			"./conf.d:/etc/nginx/conf.d",
+			"./html:/usr/share/nginx/html",
+			filepath.Join(storage.DataDir, "certs") + ":/etc/nginx/certs:ro",
+			filepath.Join(storage.DataDir, "acme-webroot") + ":/var/lib/nginx/snail-acme:ro",
+		},
+		{
+			"./conf.d:/etc/nginx/conf.d",
+			"./html:/usr/share/nginx/html",
+			"./certs:/etc/nginx/certs",
+		},
+	}
 }
 
 // Round-trip the entire managed file before allowing changes. Never rewrite
@@ -43,7 +68,17 @@ func managedMappings(text, name string) (string, []binding, error) {
 		seen[host] = true
 		ports = append(ports, binding{host: host, inner: inner})
 	}
-	if image == nil || !containerName.MatchString(name) || renderMappings(name, image[1], ports) != text {
+	if image == nil || !containerName.MatchString(name) {
+		return "", nil, fmt.Errorf("仅支持本工具生成的单服务 Compose 文件，请手动维护自定义配置")
+	}
+	matched := renderMappings(name, image[1], ports) == text
+	for _, volumes := range legacyMappingVolumes() {
+		if matched {
+			break
+		}
+		matched = renderMappingsWithVolumes(name, image[1], ports, volumes) == text
+	}
+	if !matched {
 		return "", nil, fmt.Errorf("仅支持本工具生成的单服务 Compose 文件，请手动维护自定义配置")
 	}
 	return image[1], ports, nil
@@ -137,7 +172,7 @@ func (c console) manageMappings(t nginxContainer, onSelect func(nginxContainer))
 	}
 	image, ports, err := managedMappings(file.before, t.name)
 	if err != nil {
-		return err
+		return fmt.Errorf("%s：%w", file.path, err)
 	}
 	if !n.matches(ports) {
 		return fmt.Errorf("运行中的映射与 Compose 不一致，请先核对")
