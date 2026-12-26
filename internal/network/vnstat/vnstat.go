@@ -97,7 +97,7 @@ func Run(view *ui.UI) error {
 		switch strings.ToLower(strings.TrimSpace(choice)) {
 		case "1":
 			if status.Installed {
-				ui.RunAction(view, "查看 vnStat 流量统计失败", func() error { return showTraffic() })
+				ui.RunAction(view, "查看 vnStat 流量失败", func() error { return showTraffic() })
 			} else {
 				ui.RunAction(view, "安装 vnStat 失败，已返回 vnStat", func() error { return install(view) })
 			}
@@ -123,7 +123,7 @@ func Run(view *ui.UI) error {
 }
 
 func draw(status Status) {
-	ui.StartPage("网络管理", "vnStat 流量统计")
+	ui.StartPage("网络管理", "vnStat")
 	state := "未安装"
 	if status.Installed {
 		state = "已安装"
@@ -151,12 +151,12 @@ func draw(status Status) {
 		}
 		fields = append(fields, ui.CardField{Label: "服务", Value: service, Detail: detail})
 	}
-	fields = append(fields, ui.CardField{Label: "用途", Value: "网络流量统计"})
+	fields = append(fields, ui.CardField{Label: "用途", Value: "网络流量监控"})
 	ui.PrintInfoCard("vnStat", fields...)
 	fmt.Println()
 	ui.MenuSection("工具操作")
 	if status.Installed {
-		ui.MenuOptionHint("1", "查看流量统计", "执行 vnstat 查看流量概览")
+		ui.MenuOptionHint("1", "查看流量", "执行 vnstat 查看流量概览")
 		ui.MenuOptionHint("2", "重新检测工具", "重新读取程序路径、版本和服务状态")
 		if status.Systemd && !(status.ServiceActive && status.ServiceEnabled) {
 			ui.MenuOptionHint("e", "启用并启动 vnStat 服务", "执行 systemctl enable --now vnstat")
