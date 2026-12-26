@@ -142,18 +142,41 @@ func isRootAccount(account *system.Account) bool {
 	return account != nil && account.Name == "root"
 }
 
-func Run() error {
-	account, err := system.CurrentTargetUser()
+var targetUser = system.CurrentTargetUser
+
+func Run(view *ui.UI) error {
+	account, err := targetUser()
 	if err != nil {
 		return err
 	}
 
 	bashrc := filepath.Join(account.Home, ".bashrc")
+	configured := IsBashConfigured(account)
+	status := "未配置"
+	if configured {
+		status = "已配置"
+	}
 	log.Info("配置 Bash 环境...")
 	ui.PrintInfoCard("Bash 配置信息",
 		ui.CardField{Label: "当前用户", Value: account.Name},
 		ui.CardField{Label: "配置文件", Value: bashrc},
+		ui.CardField{Label: "当前状态", Value: status},
+		ui.CardField{Label: "写入方式", Value: "仅写入或替换托管区块，保留区块外内容"},
 	)
+	fmt.Println()
+	prompt := "是否写入 Bash 托管配置？(y/N)："
+	if configured {
+		prompt = "Bash 配置已存在，是否重新写入托管配置？(y/N)："
+	}
+	confirmed, err := view.Confirm(prompt)
+	if err != nil {
+		return err
+	}
+	if !confirmed {
+		fmt.Println("已取消配置")
+		return ui.ErrReturnToMenu
+	}
+	fmt.Println()
 
 	if err := storage.EnsureFileWithOptions(bashrc, storage.AtomicWriteOptions{
 		Mode: 0644, Owner: &storage.FileOwner{UID: account.UID, GID: account.GID},

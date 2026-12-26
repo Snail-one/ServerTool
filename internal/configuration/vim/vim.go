@@ -34,6 +34,12 @@ endif
 
 ` + vimSettings
 
+var (
+	targetUser    = system.CurrentTargetUser
+	commandExists = system.CommandExists
+	commandRun    = system.Run
+)
+
 var vimrcMarkers = storage.ConfigMarkerWithComment(`"`, "VIM")
 var vimrcBegin, vimrcEnd = vimrcMarkers.Pair()
 
@@ -60,24 +66,64 @@ func IsManagedVimConfigContent(content string) bool {
 	return strings.TrimSpace(content) == strings.TrimSpace(legacyVimrcContent)
 }
 
-func Run(_ *ui.UI) error {
-	account, err := system.CurrentTargetUser()
+func Run(view *ui.UI) error {
+	account, err := targetUser()
 	if err != nil {
 		return err
 	}
 
+	vimrc := filepath.Join(account.Home, ".vimrc")
 	fmt.Println("检查 vim 是否安装...")
-	if !system.CommandExists("vim") {
+	vimInstalled := commandExists("vim")
+	if vimInstalled {
+		log.Info("vim 已安装")
+	} else {
+		log.Warn("vim 未安装")
+	}
+
+	configured := IsVimConfigured(account)
+	status := "未配置"
+	if configured {
+		status = "已配置"
+	}
+	vimStatus := "未安装"
+	if vimInstalled {
+		vimStatus = "已安装"
+	}
+	fmt.Println()
+	ui.PrintInfoCard("Vim 配置信息",
+		ui.CardField{Label: "当前用户", Value: account.Name},
+		ui.CardField{Label: "配置文件", Value: vimrc},
+		ui.CardField{Label: "vim", Value: vimStatus},
+		ui.CardField{Label: "当前状态", Value: status},
+		ui.CardField{Label: "写入方式", Value: "仅写入或替换托管区块，保留区块外内容"},
+	)
+	fmt.Println()
+	prompt := "是否写入 ~/.vimrc 托管配置？(y/N)："
+	switch {
+	case configured && !vimInstalled:
+		prompt = "Vim 配置已存在，但 vim 未安装，是否安装 vim 并重新写入托管配置？(y/N)："
+	case configured:
+		prompt = "Vim 配置已存在，是否重新写入托管配置？(y/N)："
+	case !vimInstalled:
+		prompt = "vim 未安装，是否安装 vim 并写入 ~/.vimrc 托管配置？(y/N)："
+	}
+	confirmed, err := view.Confirm(prompt)
+	if err != nil {
+		return err
+	}
+	if !confirmed {
+		fmt.Println("已取消配置")
+		return ui.ErrReturnToMenu
+	}
+	fmt.Println()
+
+	if !vimInstalled {
 		log.Info("vim 未安装，正在安装...")
 		if err := installVim(); err != nil {
 			return err
 		}
-	} else {
-		log.Info("vim 已安装")
 	}
-
-	vimrc := filepath.Join(account.Home, ".vimrc")
-	fmt.Println()
 
 	if err := storage.EnsureFileWithOptions(vimrc, storage.AtomicWriteOptions{
 		Mode: 0644, Owner: &storage.FileOwner{UID: account.UID, GID: account.GID},
@@ -121,17 +167,17 @@ func replaceVimConfig(path string) error {
 
 func installVim() error {
 	switch {
-	case system.CommandExists("apt"):
-		if err := system.Run("apt", "update"); err != nil {
+	case commandExists("apt"):
+		if err := commandRun("apt", "update"); err != nil {
 			return err
 		}
-		return system.Run("apt", "install", "-y", "vim")
-	case system.CommandExists("dnf"):
-		return system.Run("dnf", "install", "-y", "vim")
-	case system.CommandExists("yum"):
-		return system.Run("yum", "install", "-y", "vim")
-	case system.CommandExists("pacman"):
-		return system.Run("pacman", "-Sy", "--noconfirm", "vim")
+		return commandRun("apt", "install", "-y", "vim")
+	case commandExists("dnf"):
+		return commandRun("dnf", "install", "-y", "vim")
+	case commandExists("yum"):
+		return commandRun("yum", "install", "-y", "vim")
+	case commandExists("pacman"):
+		return commandRun("pacman", "-Sy", "--noconfirm", "vim")
 	default:
 		return fmt.Errorf("无法识别包管理器，请手动安装 vim")
 	}

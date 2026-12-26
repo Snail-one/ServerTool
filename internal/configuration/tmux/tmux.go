@@ -1,6 +1,7 @@
 package tmux
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -48,16 +49,44 @@ func IsTmuxConfigured(account *system.Account) bool {
 	return ok && strings.TrimSpace(managed) == strings.TrimSpace(tmuxContent)
 }
 
-func Run() error {
-	account, err := system.CurrentTargetUser()
+var targetUser = system.CurrentTargetUser
+
+func Run(view *ui.UI) error {
+	account, err := targetUser()
 	if err != nil {
 		return err
 	}
+	path := filepath.Join(account.Home, ".tmux.conf")
+	configured := IsTmuxConfigured(account)
+	status := "未配置"
+	if configured {
+		status = "已配置"
+	}
+	ui.PrintInfoCard("tmux 配置信息",
+		ui.CardField{Label: "当前用户", Value: account.Name},
+		ui.CardField{Label: "配置文件", Value: path},
+		ui.CardField{Label: "当前状态", Value: status},
+		ui.CardField{Label: "写入方式", Value: "仅写入或替换托管区块，保留区块外内容"},
+	)
+	fmt.Println()
+	prompt := "是否写入 tmux 托管配置？(y/N)："
+	if configured {
+		prompt = "tmux 配置已存在，是否重新写入托管配置？(y/N)："
+	}
+	confirmed, err := view.Confirm(prompt)
+	if err != nil {
+		return err
+	}
+	if !confirmed {
+		fmt.Println("已取消配置")
+		return ui.ErrReturnToMenu
+	}
+	fmt.Println()
 	if err := configureTmux(account); err != nil {
 		return err
 	}
 	ui.PrintSuccessCard("tmux 配置完成",
-		ui.CardField{Label: "配置文件", Value: filepath.Join(account.Home, ".tmux.conf")},
+		ui.CardField{Label: "配置文件", Value: path},
 		ui.CardField{Label: "生效方式", Value: "新建 tmux 服务时自动加载；已有会话执行 tmux source-file ~/.tmux.conf"},
 	)
 	return nil

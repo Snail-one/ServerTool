@@ -54,7 +54,7 @@ func Run(view *ui.UI) error {
 		switch strings.ToLower(choice) {
 		case "1":
 			ui.RunAction(view, "Bash 配置失败，已返回配置管理", func() error {
-				return commonbash.Run()
+				return commonbash.Run(view)
 			})
 		case "2":
 			ui.RunAction(view, "Bash 自动补全安装失败，已返回配置管理", func() error {
@@ -65,7 +65,9 @@ func Run(view *ui.UI) error {
 				return commonvim.Run(view)
 			})
 		case "4":
-			ui.RunAction(view, "tmux 配置失败，已返回配置管理", commontmux.Run)
+			ui.RunAction(view, "tmux 配置失败，已返回配置管理", func() error {
+				return commontmux.Run(view)
+			})
 		case "5":
 			ui.RunAction(view, "代理配置失败，已返回配置管理", func() error {
 				return commonproxy.Run(view)
