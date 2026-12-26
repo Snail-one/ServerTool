@@ -68,6 +68,35 @@ func captureStdout(t *testing.T, fn func()) string {
 	return string(data)
 }
 
+func TestChooseIgnoresBlankLinesWithoutInvalidFlood(t *testing.T) {
+	view := scriptedView(t, "\n\n20\n\n2\n")
+	var choice int
+	var err error
+	output := captureStdout(t, func() {
+		choice, err = Choose(view, 4)
+	})
+	if err != nil || choice != 1 {
+		t.Fatalf("Choose() = %d, %v", choice, err)
+	}
+	if count := strings.Count(output, "无效选项"); count != 1 {
+		t.Fatalf("invalid message appeared %d times, want 1:\n%s", count, output)
+	}
+}
+
+func TestChooseBlankLinesThenReturn(t *testing.T) {
+	view := scriptedView(t, "\n\nq\n")
+	var err error
+	output := captureStdout(t, func() {
+		_, err = Choose(view, 4)
+	})
+	if !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatalf("Choose() error = %v", err)
+	}
+	if strings.Contains(output, "无效选项") {
+		t.Fatalf("blank lines produced invalid message:\n%s", output)
+	}
+}
+
 func TestProxyTargetHintCard(t *testing.T) {
 	text := captureStdout(t, func() { ProxyTargetHintCard(true, false) })
 	for _, want := range []string{"代理目标提示", "8080", "127.0.0.1:3000", "https://backend.example.com", "多目标", "8080|127.0.0.1:3000", "选择容器", "d"} {

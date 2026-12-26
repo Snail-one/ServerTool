@@ -211,6 +211,10 @@ func Choose(view *ui.UI, total int) (int, error) {
 		if ui.IsReturnChoice(s) {
 			return 0, ui.ErrReturnToMenu
 		}
+		if s == "" {
+			// 空回车只重新提示，不重复输出错误，避免连续回车刷屏。
+			continue
+		}
 		n, e := strconv.Atoi(s)
 		if e == nil && n > 0 && n <= total {
 			return n - 1, nil
