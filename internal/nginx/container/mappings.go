@@ -12,6 +12,7 @@ import (
 	"snail_tool/internal/nginx/common"
 	"snail_tool/internal/nginx/ssl"
 	"snail_tool/internal/storage"
+	"snail_tool/internal/ui"
 )
 
 var mappingLine = regexp.MustCompile(`(?m)^      - "([0-9]+):([0-9]+)"$`)
@@ -152,6 +153,35 @@ func (c console) mappingRedirects(before, after []binding) ([]configChange, erro
 	return changes, nil
 }
 
+func printNetworkOverview(n networkInfo) {
+	fields := []ui.CardField{{Label: "当前模式", Value: n.modeLabel()}}
+	if n.mode == "host" {
+		fields = append(fields,
+			ui.CardField{Label: "端口映射", Value: "不使用"},
+			ui.CardField{Label: "说明", Value: "容器直接使用宿主机网络，直接监听宿主机端口"},
+		)
+	} else {
+		fields = append(fields, ui.CardField{Label: "网络", Value: n.mode})
+		items := n.mappingItems()
+		if len(items) == 0 {
+			fields = append(fields, ui.CardField{Label: "端口映射", Value: "暂无 TCP 映射"})
+		} else {
+			fields = append(fields, ui.CardField{Label: "端口映射", Value: fmt.Sprintf("%d 项", len(items))})
+			for index, item := range items {
+				branch := "├─ "
+				if index == len(items)-1 {
+					branch = "└─ "
+				}
+				fields = append(fields, ui.CardField{Value: branch + item})
+			}
+			if scope := n.listenAddresses(); scope != "" {
+				fields = append(fields, ui.CardField{Label: "监听地址", Value: scope})
+			}
+		}
+	}
+	ui.PrintInfoCard("当前网络模式", fields...)
+}
+
 func (c console) manageMappings(t nginxContainer, onSelect func(nginxContainer)) error {
 	n, err := t.network()
 	if err != nil {
@@ -159,8 +189,9 @@ func (c console) manageMappings(t nginxContainer, onSelect func(nginxContainer))
 	}
 	if n.mode == "host" {
 		c.page("服务管理", "端口映射管理")
-		fmt.Println(n.describe())
-		fmt.Println("Host 网络无需映射，请在站点设置中修改监听端口。")
+		printNetworkOverview(n)
+		fmt.Println()
+		fmt.Println("Host 网络模式无需端口映射，请在站点设置中修改监听端口。")
 		return nil
 	}
 	if err = t.checkMount(); err != nil {
@@ -172,7 +203,7 @@ func (c console) manageMappings(t nginxContainer, onSelect func(nginxContainer))
 	}
 	image, ports, err := managedMappings(file.before, t.name)
 	if err != nil {
-		return fmt.Errorf("%s：%w", file.path, err)
+		return fmt.Errorf("%s：%w；可在服务管理选择 7 重置配置", file.path, err)
 	}
 	if !n.matches(ports) {
 		return fmt.Errorf("运行中的映射与 Compose 不一致，请先核对")
@@ -191,11 +222,12 @@ func (c console) manageMappings(t nginxContainer, onSelect func(nginxContainer))
 	}
 	items := []string{"添加 TCP 映射"}
 	for _, b := range ports {
-		items = append(items, fmt.Sprintf("修改或删除  %d → %d", b.host, b.inner))
+		items = append(items, fmt.Sprintf("修改或删除 %d → %d", b.host, b.inner))
 	}
 	draw := func() {
 		c.page("服务管理", "端口映射管理")
-		fmt.Println(n.describe())
+		printNetworkOverview(n)
+		fmt.Println()
 	}
 	index, err := c.pickPage(items, draw)
 	if err != nil {
@@ -292,7 +324,138 @@ func (c console) manageMappings(t nginxContainer, onSelect func(nginxContainer))
 			return err
 		}
 		onSelect(fresh)
-		fmt.Println("容器映射", live.describe())
+		fmt.Println("容器映射已更新")
+		printNetworkOverview(live)
+		return nil
+	})
+}
+
+func canonicalMappingBindings(bindings []binding) (ports []binding, scoped []string) {
+	seen := map[[2]int]bool{}
+	for _, b := range bindings {
+		if b.ip != "" && b.ip != "0.0.0.0" && b.ip != "::" && !slices.Contains(scoped, b.ip) {
+			scoped = append(scoped, b.ip)
+		}
+		key := [2]int{b.host, b.inner}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		ports = append(ports, binding{host: b.host, inner: b.inner})
+	}
+	slices.SortFunc(ports, func(a, b binding) int {
+		if a.inner != b.inner {
+			return a.inner - b.inner
+		}
+		return a.host - b.host
+	})
+	slices.Sort(scoped)
+	return ports, scoped
+}
+
+func resetComposeTarget(t nginxContainer, n networkInfo) (string, []binding, []string, error) {
+	if !containerName.MatchString(t.name) || !containerImageName.MatchString(t.image) {
+		return "", nil, nil, fmt.Errorf("容器名称或镜像无效")
+	}
+	if n.mode == "host" {
+		return containerComposeFile(t.name, t.image, 0, 0, true), nil, nil, nil
+	}
+	ports, scoped := canonicalMappingBindings(n.bindings)
+	return renderMappings(t.name, t.image, ports), ports, scoped, nil
+}
+
+func (c console) resetConfig(t nginxContainer, onSelect func(nginxContainer)) error {
+	if err := t.checkMount(); err != nil {
+		return err
+	}
+	n, err := t.network()
+	if err != nil {
+		return err
+	}
+	after, expectedPorts, scoped, err := resetComposeTarget(t, n)
+	if err != nil {
+		return err
+	}
+	compose, err := composeupdate.Runtime(t.engine).DetectComposeCommand()
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(containerDataRoot, "docker-compose.yml")
+	change, err := readChange(path, after)
+	if err != nil {
+		return err
+	}
+	c.page("服务管理", "重置配置")
+	if change.exists && change.before == change.after {
+		fmt.Println("Compose 配置已是当前标准模板，无需重置")
+		return nil
+	}
+	fields := []ui.CardField{
+		{Label: "配置文件", Value: path},
+		{Label: "容器", Value: t.name, Detail: engineTitle(t.engine) + " · " + t.image},
+		{Label: "保留", Value: "容器名称、镜像、当前 TCP 端口映射和网络模式"},
+		{Label: "移除", Value: "额外服务、环境变量、自定义挂载、注释及其他自定义 Compose 配置"},
+		{Label: "挂载路径", Value: "配置目录、静态目录、证书库和验证目录改为当前标准路径"},
+	}
+	if len(scoped) > 0 {
+		fields = append(fields, ui.CardField{Label: "监听地址", Value: "指定地址将改为所有接口发布", Detail: strings.Join(scoped, "、")})
+	}
+	if n.mode != "" && n.mode != "host" && n.mode != "bridge" {
+		fields = append(fields, ui.CardField{Label: "网络模式", Value: "自定义网络 " + n.mode + " 将改为默认网络"})
+	}
+	ui.PrintWarningCard("重置容器配置", fields...)
+	fmt.Println()
+	printContainerDiff(change)
+	fmt.Println()
+	label := "确认重置 " + t.name + " 的 Compose 配置并重建容器？原文件将先备份"
+	if len(scoped) > 0 {
+		label = "确认重置并改为所有接口发布端口？重建期间服务会短暂中断，原文件将先备份"
+	}
+	if err := c.confirm(label); err != nil {
+		return err
+	}
+	store := storage.BackupStore{Root: filepath.Dir(containerDataRoot), Module: "nginx"}
+	if change.exists {
+		if _, err := store.Snapshot(change.path); err != nil {
+			return err
+		}
+	}
+	stop := c.v.WatchInterrupt()
+	defer stop()
+	return t.commitConfigs([]configChange{change}, func(restore bool) error {
+		if err := composeupdate.RunCompose(compose, containerDataRoot, append([]string{"-f", path}, "up", "-d", "--no-deps", "--force-recreate", "nginx")...); err != nil {
+			return err
+		}
+		fresh := t
+		id, err := output(t.engine, "inspect", "--format", "{{.Id}}", t.name)
+		if err != nil {
+			return err
+		}
+		fresh.id = id
+		if err = fresh.checkMount(); err != nil {
+			return err
+		}
+		if _, err = output(t.engine, "exec", fresh.id, "nginx", "-t"); err != nil {
+			return err
+		}
+		if !restore {
+			live, err := fresh.network()
+			if err != nil {
+				return err
+			}
+			if n.mode == "host" {
+				if live.mode != "host" {
+					return fmt.Errorf("重建后的容器不是 host 网络模式")
+				}
+			} else if !live.matches(expectedPorts) {
+				return fmt.Errorf("重建后的端口映射与预期不一致")
+			}
+			fmt.Println("容器配置已重置")
+			printNetworkOverview(live)
+		}
+		if onSelect != nil {
+			onSelect(fresh)
+		}
 		return nil
 	})
 }

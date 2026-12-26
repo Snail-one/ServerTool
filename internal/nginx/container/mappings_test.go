@@ -1,10 +1,14 @@
 package container
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"snail_tool/internal/storage"
+	"snail_tool/internal/ui"
 )
 
 func TestManagedMappings(t *testing.T) {
@@ -37,6 +41,121 @@ func TestManagedMappingsAcceptsLegacyServerToolCompose(t *testing.T) {
 			t.Fatalf("legacy compose %d with bind address should be rejected", index)
 		}
 	}
+}
+
+func TestResetConfigCancelDoesNotWrite(t *testing.T) {
+	c, target, composePath, custom := resetConfigFixture(t, "n\n", false)
+	if err := c.resetConfig(target, nil); !errors.Is(err, ui.ErrCancelAction) {
+		t.Fatalf("resetConfig() cancel error = %v", err)
+	}
+	if got := storage.ReadFileString(composePath); got != custom {
+		t.Fatalf("cancelled reset changed compose:\n%s", got)
+	}
+	if trace := storage.ReadFileString(os.Getenv("TRACE")); strings.Contains(trace, "up -d") {
+		t.Fatalf("cancelled reset rebuilt container: %s", trace)
+	}
+}
+
+func TestResetConfigRecreatesAndMigratesCompose(t *testing.T) {
+	c, target, composePath, custom := resetConfigFixture(t, "y\n", false)
+	var selected nginxContainer
+	if err := c.resetConfig(target, func(next nginxContainer) { selected = next }); err != nil {
+		t.Fatalf("resetConfig() error = %v", err)
+	}
+	want := renderMappings(target.name, target.image, []binding{{host: 8080, inner: 80}})
+	if got := storage.ReadFileString(composePath); got != want {
+		t.Fatalf("compose after reset:\n%s\nwant:\n%s", got, want)
+	}
+	if selected.id != "newid" {
+		t.Fatalf("selected container after reset = %+v", selected)
+	}
+	trace := storage.ReadFileString(os.Getenv("TRACE"))
+	if !strings.Contains(trace, "up -d --no-deps --force-recreate nginx") {
+		t.Fatalf("reset did not recreate container: %s", trace)
+	}
+	store := storage.BackupStore{Root: filepath.Dir(containerDataRoot), Module: "nginx"}
+	entries, err := store.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	backedUp := false
+	for _, entry := range entries {
+		if storage.ReadFileString(entry.Path) == custom {
+			backedUp = true
+			break
+		}
+	}
+	if !backedUp {
+		t.Fatalf("original compose was not backed up: %+v", entries)
+	}
+}
+
+func TestResetConfigRollsBackOnRecreateFailure(t *testing.T) {
+	c, target, composePath, custom := resetConfigFixture(t, "y\n", true)
+	err := c.resetConfig(target, nil)
+	if err == nil || !strings.Contains(err.Error(), "已回滚") {
+		t.Fatalf("resetConfig() rollback error = %v", err)
+	}
+	if got := storage.ReadFileString(composePath); got != custom {
+		t.Fatalf("failed reset did not restore original compose:\n%s", got)
+	}
+}
+
+func resetConfigFixture(t *testing.T, answers string, failFirst bool) (console, nginxContainer, string, string) {
+	t.Helper()
+	previousRoot := containerDataRoot
+	containerDataRoot = filepath.Join(t.TempDir(), "nginx")
+	t.Cleanup(func() { containerDataRoot = previousRoot })
+	confDir := filepath.Join(containerDataRoot, "conf.d")
+	if err := os.MkdirAll(confDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	composePath := filepath.Join(containerDataRoot, "docker-compose.yml")
+	custom := "services:\n  nginx:\n    image: nginx:latest\n    container_name: web\n    environment:\n      FOO: bar\n"
+	if err := os.WriteFile(composePath, []byte(custom), 0644); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	t.Setenv("MOUNT", confDir)
+	t.Setenv("TRACE", filepath.Join(t.TempDir(), "trace"))
+	failMark := filepath.Join(t.TempDir(), "up-failed")
+	t.Setenv("FAIL_MARK", failMark)
+	if failFirst {
+		t.Setenv("FAIL_UP", "1")
+	} else {
+		t.Setenv("FAIL_UP", "")
+	}
+	script := `#!/bin/sh
+case "$1" in
+inspect)
+  case "$*" in
+  *"conf.d"*) printf '%s\n' "$MOUNT" ;;
+  *"NetworkMode"*) printf '%s\n' 'bridge {"80/tcp":[{"HostIp":"0.0.0.0","HostPort":"8080"}]}' ;;
+  *".Id"*) printf '%s\n' 'newid' ;;
+  esac
+  ;;
+exec)
+  echo "$*" >> "$TRACE"
+  ;;
+compose)
+  echo "$*" >> "$TRACE"
+  case "$*" in
+  *"up -d"*)
+    if [ "$FAIL_UP" = "1" ] && [ ! -f "$FAIL_MARK" ]; then
+      : > "$FAIL_MARK"
+      exit 1
+    fi
+    ;;
+  esac
+  ;;
+esac
+exit 0
+`
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	return console{v: scripted(t, answers)}, nginxContainer{engine: "docker", id: "oldid", name: "web", image: "nginx:latest"}, composePath, custom
 }
 
 func TestMappingRecreateAndRollback(t *testing.T) {

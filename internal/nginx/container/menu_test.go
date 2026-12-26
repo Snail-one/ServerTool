@@ -34,9 +34,10 @@ case "$1" in
 exec) echo "nginx version: nginx/1.27.0" ;;
 port)
   printf '%s\n' \
-    '80/tcp -> 0.0.0.0:80' \
-    '80/tcp -> [::]:80' \
-    '443/tcp -> 0.0.0.0:443'
+    '80/tcp -> 0.0.0.0:60000' \
+    '80/tcp -> [::]:60000' \
+    '443/tcp -> 0.0.0.0:60001' \
+    '443/tcp -> [::]:60001'
   ;;
 inspect) printf '%s\n' "$*" >> "$TRACE" ;;
 esac
@@ -74,21 +75,29 @@ esac
 		return "", nil
 	}
 	summary, rows := listRows("端口映射")
-	if summary != "3 项" {
-		t.Fatalf("端口映射 summary = %q, want 3 项", summary)
+	if summary != "2 项" {
+		t.Fatalf("端口映射 summary = %q, want 2 项", summary)
 	}
 	want := []string{
-		"├─ 80/tcp → 0.0.0.0:80",
-		"├─ 80/tcp → [::]:80",
-		"└─ 443/tcp → 0.0.0.0:443",
+		"├─ 宿主机 60000 → 容器 80/tcp",
+		"└─ 宿主机 60001 → 容器 443/tcp",
 	}
 	if len(rows) != len(want) {
-		t.Fatalf("端口映射 rows = %q, want 3 rows", rows)
+		t.Fatalf("端口映射 rows = %q, want %d rows", rows, len(want))
 	}
 	for index := range want {
 		if rows[index] != want[index] {
 			t.Fatalf("端口映射 row %d = %q, want %q", index, rows[index], want[index])
 		}
+	}
+	scope := ""
+	for _, field := range fields {
+		if field.Label == "监听地址" {
+			scope = field.Value
+		}
+	}
+	if scope != "所有接口" {
+		t.Fatalf("监听地址 = %q, want 所有接口", scope)
 	}
 }
 
@@ -277,6 +286,8 @@ esac
 		"选择其他运行中的 Nginx 容器",
 		"端口映射\n\n  6   端口映射管理",
 		"添加、修改或删除 TCP 映射，确认后重建容器",
+		"配置维护\n\n  7   重置配置",
+		"重置容器 Compose 配置为标准模板并重建容器",
 		"0/q 返回",
 	} {
 		if !strings.Contains(text, want) {

@@ -346,6 +346,7 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 | 容器资源清理 | Docker 选项 1–10：构建缓存、悬空/未使用镜像、未使用网络、停止容器、未使用数据卷（7 含命名卷，10 深度清理保留命名卷但包含匿名卷）、系统清理；Podman 选项 3–10：镜像、网络、停止容器、系统清理（7/8，保留卷）、未使用数据卷（10）。均通过运行时 `prune` 命令永久删除 |
 | Docker 配置中的移除操作 | 移除服务代理（备份后删除代理行/空 drop-in，daemon-reload，必要时 try-restart）、移除构建与容器代理（备份后移除三个默认代理键，不重启服务）、移除日志轮转（备份后移除 `log-driver`/`log-opts`，必要时 try-restart） |
 | Nginx 删除站点/容器站点 | 删除托管站点配置或容器 `snail-*.conf`；不删除网站目录、统一证书库中的证书和手动内容 |
+| 容器 Nginx 重置配置 | 仅对挂载本工具配置目录的运行中容器执行；备份现有 `docker-compose.yml` 后按当前标准模板重写，保留容器名称、镜像、TCP 端口映射和 host/默认网络模式，移除其他自定义项；重建容器并校验 `nginx -t` 和映射，失败时恢复原 Compose 并重建；指定监听地址改为所有接口发布前需单独确认 |
 | Nginx 删除证书 | 无系统/容器引用时删除统一证书库中的证书、私钥、`meta.json`、`deployment.json`、`after-install.sh`，并在目录为空时移除域名目录。移除库内副本不会停止 acme.sh 的续签记录 |
 | 系统 Nginx 卸载 | 停止 `nginx.service` 并由包管理器移除 `nginx` 包；保留 `/etc/nginx` 配置、统一证书库、acme.sh、stream 模块和容器数据 |
 | 容器 Nginx 卸载 | 执行运行时 `rm -f` 删除选中的 Nginx 容器；可选择删除 `/var/lib/snailtool/nginx/`（Compose、站点配置、网站目录），统一证书库和 acme 数据不在此目录 |

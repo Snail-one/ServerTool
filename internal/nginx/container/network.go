@@ -94,22 +94,92 @@ func (n networkInfo) redirectPort(f *common.Form, inner int) int {
 	return p
 }
 
-func (n networkInfo) describe() string {
+func (n networkInfo) modeLabel() string {
 	if n.mode == "host" {
-		return "host（直接监听宿主机）"
+		return "Host 网络"
+	}
+	return "端口映射"
+}
+
+func (n networkInfo) mappingItems() []string {
+	if n.mode == "host" {
+		return nil
+	}
+	type mappingKey struct {
+		host, inner int
+	}
+	var keys []mappingKey
+	seen := map[mappingKey]bool{}
+	allInterfaces := map[mappingKey]bool{}
+	specific := map[mappingKey][]string{}
+	for _, b := range n.bindings {
+		key := mappingKey{host: b.host, inner: b.inner}
+		if !seen[key] {
+			seen[key] = true
+			keys = append(keys, key)
+		}
+		switch b.ip {
+		case "", "0.0.0.0", "::":
+			allInterfaces[key] = true
+		default:
+			if !slices.Contains(specific[key], b.ip) {
+				specific[key] = append(specific[key], b.ip)
+			}
+		}
 	}
 	var items []string
-	for _, b := range n.bindings {
-		addr := strconv.Itoa(b.host)
-		if b.ip != "" {
-			addr = net.JoinHostPort(b.ip, addr)
+	for _, key := range keys {
+		if allInterfaces[key] {
+			items = append(items, fmt.Sprintf("%d → %d", key.host, key.inner))
+			continue
 		}
-		items = append(items, fmt.Sprintf("%s → %d", addr, b.inner))
+		ips := specific[key]
+		slices.Sort(ips)
+		for _, ip := range ips {
+			items = append(items, fmt.Sprintf("%s → %d", net.JoinHostPort(ip, strconv.Itoa(key.host)), key.inner))
+		}
 	}
+	return items
+}
+
+func (n networkInfo) listenAddresses() string {
+	if n.mode == "host" {
+		return ""
+	}
+	var wildcard bool
+	var specific []string
+	for _, b := range n.bindings {
+		switch b.ip {
+		case "", "0.0.0.0", "::":
+			wildcard = true
+		default:
+			if !slices.Contains(specific, b.ip) {
+				specific = append(specific, b.ip)
+			}
+		}
+	}
+	slices.Sort(specific)
+	switch {
+	case wildcard && len(specific) > 0:
+		return "所有接口及 " + strings.Join(specific, "、")
+	case wildcard:
+		return "所有接口"
+	case len(specific) > 0:
+		return strings.Join(specific, "、")
+	default:
+		return ""
+	}
+}
+
+func (n networkInfo) describe() string {
+	if n.mode == "host" {
+		return "Host 网络（直接监听宿主机）"
+	}
+	items := n.mappingItems()
 	if len(items) == 0 {
-		return n.mode + "（无 TCP 映射）"
+		return "端口映射（" + n.mode + "，暂无 TCP 映射）"
 	}
-	return n.mode + "（宿主机 → 容器） " + strings.Join(items, "、")
+	return "端口映射（" + n.mode + "） " + strings.Join(items, "、")
 }
 
 func (n networkInfo) configureTLS(f *common.Form, s *containerSite) error {

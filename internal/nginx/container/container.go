@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -165,14 +166,72 @@ func containerNginxVersion(c nginxContainer) (string, string) {
 	return version, ""
 }
 
-func containerOutputLines(raw string) []string {
-	var lines []string
-	for _, line := range strings.Split(raw, "\n") {
-		if line = strings.TrimSpace(line); line != "" {
-			lines = append(lines, strings.Replace(line, " -> ", " → ", 1))
-		}
+func containerPortMappingItems(raw string) ([]string, string) {
+	type mappingKey struct {
+		host, inner int
+		proto       string
 	}
-	return lines
+	seen := map[mappingKey]bool{}
+	var items, specific []string
+	var wildcard bool
+	for _, line := range strings.Split(raw, "\n") {
+		if line = strings.TrimSpace(line); line == "" {
+			continue
+		}
+		containerPart, hostPart, ok := strings.Cut(line, " -> ")
+		if !ok {
+			items = append(items, line)
+			continue
+		}
+		portProto := strings.SplitN(containerPart, "/", 2)
+		if len(portProto) != 2 {
+			items = append(items, line)
+			continue
+		}
+		inner, err := strconv.Atoi(portProto[0])
+		if err != nil {
+			items = append(items, line)
+			continue
+		}
+		hostIP, hostPortText, err := net.SplitHostPort(hostPart)
+		if err != nil {
+			items = append(items, line)
+			continue
+		}
+		host, err := strconv.Atoi(hostPortText)
+		if err != nil {
+			items = append(items, line)
+			continue
+		}
+		isWildcard := hostIP == "" || hostIP == "0.0.0.0" || hostIP == "::"
+		if isWildcard {
+			wildcard = true
+		} else if !slices.Contains(specific, hostIP) {
+			specific = append(specific, hostIP)
+		}
+		proto := strings.TrimSpace(portProto[1])
+		key := mappingKey{host: host, inner: inner, proto: proto}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		addr := strconv.Itoa(host)
+		if !isWildcard {
+			addr = net.JoinHostPort(hostIP, addr)
+		}
+		items = append(items, fmt.Sprintf("宿主机 %s → 容器 %d/%s", addr, inner, proto))
+	}
+	slices.Sort(specific)
+	scope := ""
+	switch {
+	case wildcard && len(specific) > 0:
+		scope = "所有接口及 " + strings.Join(specific, "、")
+	case wildcard:
+		scope = "所有接口"
+	case len(specific) > 0:
+		scope = strings.Join(specific, "、")
+	}
+	return items, scope
 }
 
 func appendContainerListFields(fields []ui.CardField, label, emptyValue string, lines []string) []ui.CardField {
@@ -203,7 +262,11 @@ func containerInfoFields(c nginxContainer) []ui.CardField {
 	if err != nil {
 		fields = append(fields, ui.CardField{Label: "端口映射", Value: "检测失败", Detail: err.Error()})
 	} else {
-		fields = appendContainerListFields(fields, "端口映射", "未映射", containerOutputLines(ports))
+		items, scope := containerPortMappingItems(ports)
+		fields = appendContainerListFields(fields, "端口映射", "未映射", items)
+		if len(items) > 0 && scope != "" {
+			fields = append(fields, ui.CardField{Label: "监听地址", Value: scope})
+		}
 	}
 	return fields
 }
@@ -615,9 +678,12 @@ func (c console) containerServices(container nginxContainer, onSelect func(nginx
 			fmt.Println()
 			ui.MenuSection("端口映射")
 			ui.MenuOptionHint("6", "端口映射管理", "添加、修改或删除 TCP 映射，确认后重建容器")
+			fmt.Println()
+			ui.MenuSection("配置维护")
+			ui.MenuOptionHint("7", "重置配置", "重置容器 Compose 配置为标准模板并重建容器")
 			ui.MenuExit("0/q", "返回")
 		}
-		choice, err := c.chooseDrawing(6, draw)
+		choice, err := c.chooseDrawing(7, draw)
 		if err != nil {
 			return err
 		}
@@ -673,6 +739,15 @@ func (c console) containerServices(container nginxContainer, onSelect func(nginx
 		case 5:
 			ui.RunAction(c.v, "修改映射失败", func() error {
 				return c.manageMappings(container, func(next nginxContainer) {
+					container = next
+					if onSelect != nil {
+						onSelect(next)
+					}
+				})
+			})
+		case 6:
+			ui.RunAction(c.v, "重置配置失败", func() error {
+				return c.resetConfig(container, func(next nginxContainer) {
 					container = next
 					if onSelect != nil {
 						onSelect(next)
