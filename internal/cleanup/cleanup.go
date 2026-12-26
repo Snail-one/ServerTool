@@ -8,7 +8,6 @@ import (
 	cleanupbackups "snail_tool/internal/cleanup/backups"
 	"snail_tool/internal/cleanup/softwaredata"
 	"snail_tool/internal/cleanup/temps"
-	"snail_tool/internal/cleanup/vscodeserver"
 	"snail_tool/internal/configuration/bash"
 	"snail_tool/internal/configuration/proxy"
 	commontmux "snail_tool/internal/configuration/tmux"
@@ -50,7 +49,6 @@ func runMenu(view *ui.UI, account *system.Account, steps []cleanupStep) error {
 	allChoice := strconv.Itoa(len(steps) + 2)
 	dataChoice := strconv.Itoa(len(steps) + 3)
 	tempChoice := strconv.Itoa(len(steps) + 4)
-	vscodeChoice := strconv.Itoa(len(steps) + 5)
 	for {
 		ui.ClearScreen()
 		ui.MenuTitle("清理本工具配置")
@@ -73,7 +71,6 @@ func runMenu(view *ui.UI, account *system.Account, steps []cleanupStep) error {
 		fmt.Println()
 		ui.MenuSection("其他清理")
 		ui.MenuOptionHint(tempChoice, "清理中断临时文件", "清理本工具残留，包括 Swap 临时文件")
-		ui.MenuOptionHint(vscodeChoice, "彻底删除 VS Code Server", "当前配置用户的 Remote-SSH 服务端及其数据")
 		ui.MenuExit("0/q", "返回")
 
 		choice, err := view.AskRequired("请选择：")
@@ -157,10 +154,6 @@ func runMenu(view *ui.UI, account *system.Account, steps []cleanupStep) error {
 		case tempChoice:
 			ui.RunAction(view, "中断临时文件清理失败，已返回清理配置", func() error {
 				return temps.Run(view)
-			})
-		case vscodeChoice:
-			ui.RunAction(view, "VS Code Server 卸载失败，已返回清理配置", func() error {
-				return vscodeserver.Run(view, account)
 			})
 		default:
 			ui.InvalidChoice()

@@ -35,8 +35,8 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 | `internal/container` | 运行时检测；`docker/`、`podman/` 包含安装、卸载、容器列表、Compose 和资源清理；`compose/update/` 为两者共用的 Compose 命令封装；`docker/dockerconfig/` 管理服务代理、客户端代理和日志轮转 |
 | `internal/nginx` | `system/` 管理系统 Nginx、站点、证书部署和事务回滚；`container/` 管理容器 Nginx 和 Compose；`ssl/` 管理统一证书库、acme.sh 和续签；`config/` 提供原生 Nginx 词法/语法解析、语法树查询和指令级局部修改；`common/` 提供共用站点识别、配置来源判断、编辑操作、表单和公共配置管理；`templates/` 嵌入反代站点模板与默认参数 |
 | `internal/network` | 网络管理菜单；`wireguard/` 管理 WireGuard 工具、接口配置、对端、运行状态和快速配置；`tcpdump/`、`tshark/` 管理抓包工具，`nettool/` 提供共用的安装、状态与抓包界面 |
-| `internal/development` | 开发环境菜单；`golang/` 管理 Go，`buildtools/` 管理 C/C++ 编译工具 |
-| `internal/cleanup` | 清理菜单；`backups/` 清理备份和旧备份，`softwaredata/` 删除数据目录，`temps/` 清理中断残留，`vscodeserver/` 卸载 VS Code Server |
+| `internal/cleanup` | 清理菜单；`backups/` 清理备份和旧备份，`softwaredata/` 删除数据目录，`temps/` 清理中断残留 |
+| `internal/development` | 开发环境菜单；`golang/` 管理 Go，`buildtools/` 管理 C/C++ 编译工具，`vscodeserver/` 彻底删除 VS Code Server |
 | `internal/version` | 构建版本、提交、日期和平台信息 |
 
 ### 1.3 一致性与安全机制
@@ -205,7 +205,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 | `<用户主目录>/.ssh/` | 保存 `authorized_keys`，管理 SSH 公钥托管区块 |
 | `<用户主目录>/.docker/` | 保存 Docker 客户端 `config.json`；设置 `DOCKER_CONFIG` 时改用该环境变量目录，不再使用此目录 |
 | `<用户主目录>/.config/containers/` | Podman rootless 用户配置；Podman 完全卸载时删除，rootful 对应 `/root/.config/containers/` |
-| `<用户主目录>/.vscode-server/`、`<用户主目录>/.vscode-server-insiders/`、`<用户主目录>/.vscode-remote/` | VS Code Server 安装目录；仅在“彻底删除 VS Code Server”时删除 |
+| `<用户主目录>/.vscode-server/`、`<用户主目录>/.vscode-server-insiders/`、`<用户主目录>/.vscode-remote/` | VS Code Server 安装目录；仅在“开发环境 → 彻底删除 VS Code Server”时删除 |
 
 该目录下直接读写的配置文件还包括 `~/.bashrc`、`~/.vimrc`、`~/.tmux.conf`，均只修改带 `SNAIL` 标记的托管区块（`~/.vimrc` 兼容旧版整份模板）。
 
@@ -315,7 +315,8 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 | 12 清理全部本工具配置 | 依次执行 1–10 和 Nginx 清理；全部成功后才删除整个 `/var/lib/snailtool/`（含全部备份、快照、锁文件和子目录）；任一步失败即停止并保留数据目录 |
 | 13 删除软件数据目录 | 单独删除整个 `/var/lib/snailtool/`；不修改现有系统配置、用户配置和已安装程序 |
 | 14 清理中断临时文件 | 只清理下方 4.4 列出的可识别残留 |
-| 15 彻底删除 VS Code Server | 停止目标用户由这些安装目录启动的进程，并删除 `~/.vscode-server`、`~/.vscode-server-insiders`、`~/.vscode-remote`；当前终端若由 VS Code Server 启动会拒绝操作 |
+
+> “彻底删除 VS Code Server”已移至「开发环境 → 3 彻底删除 VS Code Server」：停止当前配置用户的 VS Code Server 进程，并删除 `~/.vscode-server`、`~/.vscode-server-insiders`、`~/.vscode-remote`；当前终端若由 VS Code Server 启动会拒绝操作。
 
 ### 4.2 备份清理与旧备份
 

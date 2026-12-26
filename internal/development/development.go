@@ -5,6 +5,8 @@ import (
 
 	"snail_tool/internal/development/buildtools"
 	"snail_tool/internal/development/golang"
+	"snail_tool/internal/development/vscodeserver"
+	"snail_tool/internal/system"
 	"snail_tool/internal/ui"
 )
 
@@ -16,6 +18,7 @@ func Run(view *ui.UI) error {
 		ui.MenuSection("开发工具")
 		ui.MenuOptionStatusHint("1", "Go 语言环境", golang.Badge(), "安装、切换、修复和卸载 Go")
 		ui.MenuOptionStatusHint("2", "C/C++ 编译工具", buildTools.Badge(), "gcc / g++ / make · C/C++ 编译工具")
+		ui.MenuOptionHint("3", "彻底删除 VS Code Server", "当前配置用户的 Remote-SSH 服务端及其数据")
 		ui.MenuExit("0/q", "返回主菜单")
 		if invalidChoice {
 			ui.InvalidChoice()
@@ -36,6 +39,14 @@ func Run(view *ui.UI) error {
 		case "2":
 			ui.RunAction(view, "C/C++ 编译工具管理失败，已返回开发环境", func() error {
 				return buildTools.Run(view)
+			})
+		case "3":
+			ui.RunAction(view, "VS Code Server 卸载失败，已返回开发环境", func() error {
+				account, err := system.CurrentTargetUser()
+				if err != nil {
+					return err
+				}
+				return vscodeserver.Run(view, account)
 			})
 		default:
 			invalidChoice = true

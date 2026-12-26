@@ -41,7 +41,7 @@ func Run(view *ui.UI, account *system.Account) error {
 		return err
 	}
 	ui.ClearScreen()
-	ui.MenuTitle("清理配置", "彻底删除 VS Code Server")
+	ui.MenuTitle("开发环境", "彻底删除 VS Code Server")
 	if len(pids) == 0 && !hasInstallation {
 		ui.PrintInfoCard("未发现 VS Code Server", fields...)
 		return nil
