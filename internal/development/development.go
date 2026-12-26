@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"snail_tool/internal/development/assemblytools"
 	"snail_tool/internal/development/buildtools"
 	"snail_tool/internal/development/golang"
 	"snail_tool/internal/development/nodejs"
@@ -14,6 +15,7 @@ import (
 
 func Run(view *ui.UI) error {
 	buildTools := buildtools.NewInventory()
+	assemblyTools := assemblytools.NewInventory()
 	invalidChoice := false
 	for !view.InputEnded() {
 		ui.StartPage("开发环境")
@@ -21,9 +23,10 @@ func Run(view *ui.UI) error {
 		ui.MenuOptionStatusHint("1", "Go 语言环境", golang.Badge(), "安装、切换、修复和卸载 Go")
 		ui.MenuOptionStatusHint("2", "Node.js 环境", nodejs.Badge(), "安装、更新、切换和卸载 Node.js")
 		ui.MenuOptionStatusHint("3", "C/C++ 编译工具", buildTools.Badge(), "gcc / g++ / make · C/C++ 编译工具")
+		ui.MenuOptionStatusHint("4", "汇编开发工具", assemblyTools.SummaryBadge(), "NASM、GNU Binutils、GDB、交叉工具链与 QEMU")
 		fmt.Println()
 		ui.MenuSection("远程开发")
-		ui.MenuOptionHint("4", "彻底删除 VS Code Server", "删除当前配置用户的 Remote-SSH 服务端及其数据")
+		ui.MenuOptionHint("5", "彻底删除 VS Code Server", "删除当前配置用户的 Remote-SSH 服务端及其数据")
 		ui.MenuExit("0/q", "返回主菜单")
 		if invalidChoice {
 			ui.InvalidChoice()
@@ -48,6 +51,10 @@ func Run(view *ui.UI) error {
 				return buildTools.Run(view)
 			})
 		case "4":
+			ui.RunAction(view, "汇编开发工具管理失败，已返回开发环境", func() error {
+				return assemblytools.RunInventory(view, assemblyTools)
+			})
+		case "5":
 			ui.RunAction(view, "VS Code Server 卸载失败，已返回开发环境", func() error {
 				account, err := system.CurrentTargetUser()
 				if err != nil {

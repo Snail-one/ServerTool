@@ -36,7 +36,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 | `internal/nginx` | `system/` 管理系统 Nginx、站点、证书部署和事务回滚；`container/` 管理容器 Nginx 和 Compose；`ssl/` 管理统一证书库、acme.sh 和续签；`config/` 提供原生 Nginx 词法/语法解析、语法树查询和指令级局部修改；`common/` 提供共用站点识别、配置来源判断、编辑操作、表单和公共配置管理；`templates/` 嵌入反代站点模板与默认参数 |
 | `internal/network` | 网络管理菜单；`wireguard/` 管理 WireGuard 工具、接口配置、对端、运行状态和快速配置；`tcpdump/`、`tshark/` 管理抓包工具，`vnstat/` 管理 vnStat，`nettool/` 提供共用的安装、状态与抓包界面 |
 | `internal/cleanup` | 清理菜单；`backups/` 清理备份和旧备份，`softwaredata/` 删除数据目录，`temps/` 清理中断残留 |
-| `internal/development` | 开发环境菜单；`golang/` 管理 Go，`nodejs/` 管理 Node.js，`internal/versionmanager/` 共用版本列表、命令链接、归档校验及解压逻辑，`buildtools/` 管理 C/C++ 编译工具，`vscodeserver/` 彻底删除 VS Code Server |
+| `internal/development` | 开发环境菜单；`golang/` 管理 Go，`nodejs/` 管理 Node.js，`internal/versionmanager/` 共用版本列表、命令链接、归档校验及解压逻辑，`buildtools/` 管理 C/C++ 编译工具，`assemblytools/` 管理 NASM、GNU Binutils、GDB、交叉工具链和 QEMU 用户态模拟，`vscodeserver/` 彻底删除 VS Code Server |
 | `internal/version` | 构建版本、提交、日期和平台信息 |
 
 ### 1.3 一致性与安全机制
@@ -299,6 +299,7 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 | WireGuard | `wg`、`wg-quick`、`systemctl`、`ip`、包管理器、`vim`/`vi`/`nano` | 生成密钥、查看接口/对端/握手流量、启停接口、设置自启、编辑配置、安装/卸载 `wireguard-tools` |
 | 抓包工具 | `tcpdump`、`tshark`、`/sys/class/net`、包管理器 | 读取网络接口，安装 `tcpdump` / `tshark`（RPM、Arch 为 `wireshark-cli`），执行抓包并可选保存 pcap/pcapng 到 `/var/lib/snailtool/captures/` |
 | vnStat | `vnstat`、`systemctl`、包管理器 | 安装 `vnstat`，查看网络流量概览；确认后启用或停止/禁用 `vnstat.service` |
+| 汇编开发工具 | `nasm`、`as`、`ld`、`objdump`、`readelf`、`nm`、`objcopy`、`gdb`、ARM/AArch64/RISC-V 交叉 `as`/`ld`、`qemu-*`、包管理器 | 安装 NASM、GNU Binutils、GDB，可选安装 ARM/AArch64/RISC-V 交叉 binutils 和 QEMU 用户态模拟；不写入配置文件 |
 | 清理与卸载 | `systemctl`、`nft`、包管理器、`groupdel`、`runuser`、`snail` | 清理防火墙/NUT/Docker/Podman/Nginx/WireGuard/Go；卸载时调用已安装程序自身的 `clean-data --yes` |
 
 `scripts/install.sh` 另需 `awk`、`chmod`、`flock`、`install`、`mktemp`、`mv`、`sed`、`stat`、`uname`、`curl` 或 `wget`、`sha256sum` 或 `shasum`、`id`、`rm`、`sleep`、`stty`。独立脚本 `scripts/ssh.sh` 使用 `awk`、`sed`、`stat`、`cp`、`chmod`、`chown`、`mv` 以及 `sshd`、`nft` 和系统服务管理命令。
@@ -377,6 +378,7 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 - **Node.js 环境**：仅对标记与目录版本匹配的托管版本提供卸载。删除当前版本前先启用剩余最高版本，若无剩余版本则移除 `current` 及托管的 `node`、`npm`、`npx` 链接。用户可选的 `~/.bashrc` 配置由清理菜单单独移除，保留 `~/.local/share/nodejs/`。
 - **Go 环境**：仅在「6 配置 Go 工具 PATH」确认后添加或移除目标用户的 `GO TOOLS` 区块，默认不追加 `~/go/bin`。清理配置第 9 项只移除工具写入的 `~/.bashrc` `GO`、`GO TOOLS` 区块和 `/usr/local/bin` 中指向 `/opt/go/current/bin/` 的 `go`、`gofmt` 软链接，保留 `/opt/go/` 下已安装版本；删除版本使用 Go 菜单中的“卸载 Go 版本”，官方位置 `/usr/local/go` 的迁移删除需要单独确认。
 - **C/C++ 编译工具**：仅通过系统包管理器安装 `build-essential`、`gcc`、`gcc-c++`、`make`、`base-devel` 或 `build-base`，ServerTool 不写入配置文件；清理配置不自动卸载软件包，需要时使用系统包管理器移除。
+- **汇编开发工具**：仅通过系统包管理器安装 NASM、GNU Binutils、GDB，以及可选的 ARM / AArch64 / RISC-V 交叉 binutils 和 QEMU 用户态模拟（如 apt 的 `qemu-user`）；ServerTool 不写入配置文件，也不修改用户环境；清理配置不自动卸载软件包，需要时使用系统包管理器移除。
 - **VS Code Server**：不属于“清理配置”的 1–14 项和数据目录删除范围；只通过「开发环境 → 4 彻底删除 VS Code Server」停止进程并删除 `~/.vscode-server`、`~/.vscode-server-insiders`、`~/.vscode-remote`，`~/.vscode` 等其他目录不受影响。
 - **tcpdump / TShark**：安装的软件包及抓包程序由系统包管理器管理；抓包输出只允许写入 `/var/lib/snailtool/captures/`，由“清理全部本工具配置”“删除软件数据目录”、`snail clean-data --yes` 或卸载时删除数据目录一并清除。清理配置不单独删除抓包文件，也不自动卸载已安装的 `tcpdump`、`tshark` 或 `wireshark-cli`。
 - **vnStat**：安装软件包后由用户确认执行 `systemctl enable --now vnstat`，或在工具页按 `x` 执行 `systemctl disable --now vnstat` 停止并禁用服务；两种操作都不修改 `/etc/vnstat.conf`，也不会创建或删除 `/var/lib/vnstat/vnstat.db`。`x` 只解除 ServerTool 启用的服务和开机自启，保留流量数据库；清理全部本工具配置不会自动停止 vnStat 服务。如需彻底移除，先执行 `sudo systemctl disable --now vnstat`，再用系统包管理器卸载 `vnstat`，确认后再删除 `/var/lib/vnstat/`。
