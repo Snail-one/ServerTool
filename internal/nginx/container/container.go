@@ -717,7 +717,7 @@ func (c console) containerServices(container nginxContainer, onSelect func(nginx
 				if err := c.confirm("配置检查通过，是否重载容器 " + container.name + " 中的 Nginx？"); err != nil {
 					return err
 				}
-				if err := system.Run(container.engine, "exec", container.id, "nginx", "-s", "reload"); err != nil {
+				if err := CheckAndReload(container.engine, container.id); err != nil {
 					return err
 				}
 				fmt.Println("已重载容器 " + container.name + " 中的 Nginx")
@@ -1037,7 +1037,7 @@ func (c console) containerCheck(container nginxContainer) error {
 	if err := c.confirm("重载容器 " + container.name + " 中的 Nginx？"); err != nil {
 		return err
 	}
-	return system.Run(container.engine, "exec", container.id, "nginx", "-s", "reload")
+	return CheckAndReload(container.engine, container.id)
 }
 
 func (c console) containerLogs(container nginxContainer) error {

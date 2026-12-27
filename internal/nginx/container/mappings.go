@@ -414,12 +414,6 @@ func (c console) applyMappingChange(t nginxContainer, file configChange, image s
 	if err := c.confirm("保存上述配置并重建 " + t.name + "？映射将对所有接口发布，服务会短暂中断"); err != nil {
 		return err
 	}
-	store := storage.BackupStore{Root: filepath.Dir(containerDataRoot), Module: "nginx"}
-	for _, ch := range changes {
-		if _, err := store.Snapshot(ch.path); err != nil {
-			return err
-		}
-	}
 	compose, err := composeupdate.Runtime(t.engine).DetectComposeCommand()
 	if err != nil {
 		return err
@@ -546,12 +540,6 @@ func (c console) resetConfig(t nginxContainer, onSelect func(nginxContainer)) er
 	}
 	if err := c.confirm(label); err != nil {
 		return err
-	}
-	store := storage.BackupStore{Root: filepath.Dir(containerDataRoot), Module: "nginx"}
-	if change.exists {
-		if _, err := store.Snapshot(change.path); err != nil {
-			return err
-		}
 	}
 	stop := c.v.WatchInterrupt()
 	defer stop()

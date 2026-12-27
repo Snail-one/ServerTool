@@ -61,7 +61,14 @@ func TestRenewalRoundDedupRetry(t *testing.T) {
 			t.Fatal("failed reload not reported")
 		}
 	}
-	if err := os.WriteFile(bin+"/docker", []byte("#!/bin/sh\necho docker \"$@\" >> \"$TRACE\"\n"), 0700); err != nil {
+	if err := os.WriteFile(bin+"/docker", []byte(`#!/bin/sh
+if [ "$1" = top ]; then
+ if [ -f "$TRACE.reloaded" ]; then echo "102 1 nginx: worker process"; else echo "101 1 nginx: worker process"; fi
+ exit 0
+fi
+echo docker "$@" >> "$TRACE"
+if [ "$4" = "-s" ]; then : > "$TRACE.reloaded"; fi
+`), 0700); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {

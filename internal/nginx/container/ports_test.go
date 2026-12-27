@@ -79,7 +79,7 @@ func TestContainerPortWorkflow(t *testing.T) {
 		t.Run(engine, func(t *testing.T) {
 			target := fallbackFixture(t, engine)
 			script := `#!/bin/sh
-if [ "$1" = inspect ]; then
+` + fakeWorkers + `if [ "$1" = inspect ]; then
  case "$3" in
   *NetworkMode*) echo "$NETWORK";;
   *) echo "$MOUNT";;

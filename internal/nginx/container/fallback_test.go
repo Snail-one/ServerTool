@@ -12,6 +12,20 @@ import (
 	"snail_tool/internal/ui"
 )
 
+const fakeWorkers = `
+if [ "$1" = top ]; then
+ pid=100
+ if [ -f "$TRACE.pid" ]; then read pid < "$TRACE.pid"; fi
+ echo "$pid 1 nginx: worker process"
+ exit 0
+fi
+if [ "$4" = "-s" ]; then
+ pid=100
+ if [ -f "$TRACE.pid" ]; then read pid < "$TRACE.pid"; fi
+ echo "$((pid+1))" > "$TRACE.pid"
+fi
+`
+
 func fallbackFixture(t *testing.T, engine string) nginxContainer {
 	t.Helper()
 	prev := containerDataRoot
@@ -27,7 +41,7 @@ func fallbackFixture(t *testing.T, engine string) nginxContainer {
 	bin := t.TempDir()
 	t.Setenv("PATH", bin)
 	script := `#!/bin/sh
-if [ "$1" = inspect ]; then echo "$MOUNT"; exit 0; fi
+` + fakeWorkers + `if [ "$1" = inspect ]; then echo "$MOUNT"; exit 0; fi
 echo "$*" >> "$TRACE"
 if [ "$4" = "$FAIL" ] && [ -f "$MOUNT/snail-site.conf" ]; then exit 1; fi
 `

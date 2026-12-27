@@ -3,9 +3,11 @@ package container
 import (
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"snail_tool/internal/nginx/common"
 	"snail_tool/internal/storage"
@@ -13,11 +15,12 @@ import (
 )
 
 type configChange struct {
-	path   string
-	before string
-	exists bool
-	after  string
-	remove bool
+	path        string
+	before      string
+	exists      bool
+	after       string
+	remove      bool
+	inheritFrom string
 }
 
 func readChange(path, after string) (configChange, error) {
@@ -104,9 +107,12 @@ func (c console) createContainerFallback(container nginxContainer) error {
 	}
 }
 
+func (container nginxContainer) configMount() (string, error) {
+	return output(container.engine, "inspect", "--format", `{{range .Mounts}}{{if eq .Destination "/etc/nginx/conf.d"}}{{println .Source}}{{end}}{{end}}`, container.id)
+}
 func (container nginxContainer) checkMount() error {
 	dir := filepath.Join(containerDataRoot, "conf.d")
-	mount, err := output(container.engine, "inspect", "--format", `{{range .Mounts}}{{if eq .Destination "/etc/nginx/conf.d"}}{{println .Source}}{{end}}{{end}}`, container.id)
+	mount, err := container.configMount()
 	if err != nil {
 		return err
 	}
@@ -173,15 +179,6 @@ func (c console) confirmConfigs(container nginxContainer, changes []configChange
 	if err := common.Confirm(c.v, "写入以上配置，检查并重载容器内 Nginx？"); err != nil {
 		return err
 	}
-	store := storage.BackupStore{Root: filepath.Dir(containerDataRoot), Module: "nginx"}
-	for _, f := range changes {
-		if !f.exists {
-			continue
-		}
-		if _, err := store.Snapshot(f.path); err != nil {
-			return fmt.Errorf("备份容器配置失败：%w", err)
-		}
-	}
 	stop := c.v.WatchInterrupt()
 	defer stop()
 	if err := container.applyConfigs(changes); err != nil {
@@ -220,16 +217,24 @@ func (container nginxContainer) applyConfigs(changes []configChange) error {
 				return err
 			}
 		}
-		_, err := output(container.engine, "exec", container.id, "nginx", "-s", "reload")
-		return err
+		return container.reload()
 	})
 }
 
 func (container nginxContainer) commitConfigs(changes []configChange, activate func(restore bool) error) error {
+	lock, err := lockConfigs()
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	metadata := make(map[string]storage.AtomicWriteOptions, len(changes))
 	if err := container.checkMount(); err != nil {
 		return err
 	}
 	for _, change := range changes {
+		if _, ok := metadata[change.path]; ok {
+			return fmt.Errorf("重复的配置路径：%s", change.path)
+		}
 		now, err := readChange(change.path, change.after)
 		if err != nil {
 			return err
@@ -237,19 +242,40 @@ func (container nginxContainer) commitConfigs(changes []configChange, activate f
 		if now.exists != change.exists || now.before != change.before {
 			return fmt.Errorf("%s 已变更，请重新预览", change.path)
 		}
+		opts := storage.AtomicWriteOptions{Mode: 0644}
+		if change.exists {
+			info, err := os.Stat(change.path)
+			if err != nil {
+				return err
+			}
+			st := info.Sys().(*syscall.Stat_t)
+			opts.Mode = info.Mode().Perm()
+			opts.Owner = &storage.FileOwner{UID: int(st.Uid), GID: int(st.Gid)}
+			if opts.Mode == 0 {
+				return fmt.Errorf("无法保留零权限配置：%s", change.path)
+			}
+		}
+		metadata[change.path] = opts
+	}
+	store := containerBackupStore()
+	for _, f := range changes {
+		if f.exists {
+			if _, err := store.Snapshot(f.path); err != nil {
+				return fmt.Errorf("备份容器配置失败：%w", err)
+			}
+		}
 	}
 	run := func(args ...string) error {
 		_, err := output(container.engine, append([]string{"exec", container.id, "nginx"}, args...)...)
 		return err
 	}
-	opts := storage.AtomicWriteOptions{Mode: 0644, ForceMode: true}
 	written := 0
 	rollback := func(cause error, reload bool) error {
 		var restore error
 		for i := written - 1; i >= 0; i-- {
 			f := changes[i]
 			if f.exists {
-				restore = errors.Join(restore, storage.AtomicWriteFile(f.path, []byte(f.before), opts))
+				restore = errors.Join(restore, storage.AtomicWriteFile(f.path, []byte(f.before), metadata[f.path]))
 			} else {
 				restore = errors.Join(restore, storage.RemoveRegularFile(f.path))
 			}
@@ -272,6 +298,10 @@ func (container nginxContainer) commitConfigs(changes []configChange, activate f
 		if f.remove {
 			err = storage.RemoveRegularFile(f.path)
 		} else {
+			opts := metadata[f.path]
+			if f.inheritFrom != "" {
+				opts = metadata[f.inheritFrom]
+			}
 			err = storage.AtomicWriteFile(f.path, []byte(f.after), opts)
 		}
 		if err != nil {

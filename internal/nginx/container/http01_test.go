@@ -15,7 +15,7 @@ func TestHTTP01PublishedPort(t *testing.T) {
 			target := fallbackFixture(t, engine)
 			t.Setenv("ROOT", ssl.AcmeWebroot)
 			script := `#!/bin/sh
-case "$1" in
+` + fakeWorkers + `case "$1" in
  ps) echo 'test|nginx|nginx|nginx|running';;
  inspect)
  case "$3" in

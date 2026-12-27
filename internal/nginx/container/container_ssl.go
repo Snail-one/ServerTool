@@ -12,7 +12,6 @@ import (
 	"snail_tool/internal/nginx/config"
 	"snail_tool/internal/nginx/ssl"
 	"snail_tool/internal/storage"
-	"snail_tool/internal/system"
 	"snail_tool/internal/ui"
 )
 
@@ -232,7 +231,7 @@ func containerToggleChanges(paths []string) ([]configChange, error) {
 		}
 		changes = append(changes,
 			configChange{path: path, before: string(data), exists: true, after: "", remove: true},
-			configChange{path: dst, before: "", exists: false, after: string(data)},
+			configChange{path: dst, after: string(data), inheritFrom: path},
 		)
 	}
 	return changes, nil
@@ -572,16 +571,10 @@ containerSiteDetailLoop:
 			}
 			removed := false
 			ui.RunAction(c.v, "删除容器 HTTPS 配置失败", func() error {
-				if _, err := containerBackupStore().Snapshot(confPath); err != nil {
-					return fmt.Errorf("备份容器配置失败：%w", err)
-				}
-				if err := storage.RemoveRegularFile(confPath); err != nil {
-					return err
-				}
-				if err := system.Run(container.engine, "exec", container.id, "nginx", "-t"); err != nil {
-					return err
-				}
-				if err := system.Run(container.engine, "exec", container.id, "nginx", "-s", "reload"); err != nil {
+				stop := c.v.WatchInterrupt()
+				defer stop()
+				change := configChange{path: confPath, before: text, exists: true, remove: true}
+				if err := container.applyConfigs([]configChange{change}); err != nil {
 					return err
 				}
 				fmt.Println("已删除站点配置：" + outputName(ok, site, confPath))

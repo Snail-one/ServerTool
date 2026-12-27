@@ -337,7 +337,13 @@ func (m manager) applyPendingErrors(names []string) (map[string]error, error) {
 			err, already := ran[id]
 			if !already {
 				fmt.Println(p.name, a.logLabel())
-				err = runActions([]certAction{a})
+				if a.Kind == "docker-nginx" || a.Kind == "podman-nginx" {
+					if _, err = a.command(); err == nil {
+						err = nginxcontainer.CheckAndReload(strings.TrimSuffix(a.Kind, "-nginx"), a.Target)
+					}
+				} else {
+					err = runActions([]certAction{a})
+				}
 				if id != "" {
 					ran[id] = err
 				}
