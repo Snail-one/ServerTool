@@ -138,3 +138,43 @@ func TestInterruptedEditorReturnsToKeyMenu(t *testing.T) {
 		t.Fatalf("编辑器取消跨层返回：next=%q err=%v", next, err)
 	}
 }
+
+func TestGroupedKeyMenuUsesOriginalFilePositions(t *testing.T) {
+	account := &system.Account{Name: "test", Home: t.TempDir(), UID: os.Getuid(), GID: os.Getgid()}
+	path := authorizedKeysPath(account)
+	if err := os.Mkdir(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	key := func(comment string) string {
+		return strings.Replace(generateTestPublicKey(t), "test@example", comment, 1)
+	}
+	first, tool, last, replacement := key("manual-first"), key("tool-key"), key("manual-last"), key("replacement")
+	block := storage.FormatManagedBlock(sshAuthorizedKeysBegin, tool, sshAuthorizedKeysEnd)
+	if err := os.WriteFile(path, []byte(first+"\n"+block+last+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	output, err := os.CreateTemp(t.TempDir(), "grouped-menu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer output.Close()
+	view := newUIWithInput(t, "2\nr\n"+replacement+"\ny\n\n3\nd\ny\n\nq\n")
+	previous := os.Stdout
+	os.Stdout = output
+	err = configureSSHAuthorizedKeys(view, account)
+	os.Stdout = previous
+	if !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatal(err)
+	}
+	menu := readTestFile(t, output.Name())
+	for _, text := range []string{"手动添加的公钥（2 把）", "manual-first", "manual-last", "本工具管理的公钥（1 把）", "tool-key", "快捷操作", "本工具管理的公钥（0 把）"} {
+		_, rest, ok := strings.Cut(menu, text)
+		if !ok {
+			t.Fatalf("missing or misplaced %q in %s", text, menu)
+		}
+		menu = rest
+	}
+	if got := readTestFile(t, path); got != first+"\n"+replacement+"\n" {
+		t.Fatalf("unexpected remaining keys: %q", got)
+	}
+}

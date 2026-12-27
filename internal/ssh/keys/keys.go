@@ -15,9 +15,10 @@ import (
 )
 
 type authorizedKeyEntry struct {
-	index   int
-	line    string
-	managed bool
+	index     int // menu number after grouping
+	fileIndex int // key position in authorized_keys, excluding comments
+	line      string
+	managed   bool
 }
 
 var sshAuthorizedKeysMarkers = storage.ConfigMarker("SSH AUTHORIZED KEYS", "SSH AUTHORIZED KEYS")
@@ -84,17 +85,16 @@ func configureSSHAuthorizedKeys(view *ui.UI, account *system.Account) error {
 				ui.CardField{Label: "公钥数量", Value: fmt.Sprintf("%d 把", len(entries))},
 			)
 			fmt.Println()
-			ui.MenuSection("公钥列表")
-			if len(entries) > 0 {
-				printAuthorizedKeyEntries(entries)
-			} else {
-				fmt.Println("  暂无公钥")
+			manualCount := 0
+			for manualCount < len(entries) && !entries[manualCount].managed {
+				manualCount++
 			}
-			fmt.Println()
+			printAuthorizedKeyEntries("手动添加的公钥", entries[:manualCount])
+			printAuthorizedKeyEntries("本工具管理的公钥", entries[manualCount:])
 			ui.MenuSection("快捷操作")
 			ui.MenuShortcutHint("a", "添加公钥", "每行粘贴一把，回车结束")
 			ui.MenuShortcutHint("e", "编辑文件", "自动选择 vim / vi / nano")
-			hint := "删除列表中的全部公钥"
+			hint := "删除手动添加和本工具管理的全部公钥"
 			if len(entries) == 0 {
 				hint = "暂无公钥"
 			}
@@ -221,7 +221,7 @@ func replaceSSHAuthorizedKey(view *ui.UI, authKeys, content string, entry author
 		if err != nil {
 			return err
 		}
-		updated := replaceAuthorizedKeyIndex(normalized, entry.index, pubkey)
+		updated := replaceAuthorizedKeyIndex(normalized, entry.fileIndex, pubkey)
 		if err := checkAuthorizedKeysVersion(authKeys, content); err != nil {
 			return err
 		}
@@ -294,7 +294,7 @@ func confirmRemoveAuthorizedKeys(view *ui.UI, path, content string, total int, s
 	}
 	indexes := make(map[int]struct{}, len(selected))
 	for _, entry := range selected {
-		indexes[entry.index] = struct{}{}
+		indexes[entry.fileIndex] = struct{}{}
 	}
 	if err := removeSelectedAuthorizedKeys(path, content, indexes); err != nil {
 		return err
@@ -472,7 +472,7 @@ func authorizedKeyEntries(content string) []authorizedKeyEntry {
 	if normalized, err := sshAuthorizedKeysMarkers.Normalize(content); err == nil {
 		content = normalized
 	}
-	var entries []authorizedKeyEntry
+	var manual, tool []authorizedKeyEntry
 	managed := false
 	for _, rawLine := range strings.Split(content, "\n") {
 		line := strings.TrimRight(rawLine, "\r")
@@ -488,11 +488,16 @@ func authorizedKeyEntries(content string) []authorizedKeyEntry {
 		if !isAuthorizedKeyLine(trimmed) {
 			continue
 		}
-		entries = append(entries, authorizedKeyEntry{
-			index:   len(entries) + 1,
-			line:    line,
-			managed: managed,
-		})
+		entry := authorizedKeyEntry{fileIndex: len(manual) + len(tool) + 1, line: line, managed: managed}
+		if managed {
+			tool = append(tool, entry)
+		} else {
+			manual = append(manual, entry)
+		}
+	}
+	entries := append(manual, tool...)
+	for i := range entries {
+		entries[i].index = i + 1
 	}
 	return entries
 }
@@ -504,10 +509,15 @@ func (entry authorizedKeyEntry) source() string {
 	return "手动"
 }
 
-func printAuthorizedKeyEntries(entries []authorizedKeyEntry) {
-	for _, entry := range entries {
-		ui.MenuOption(strconv.Itoa(entry.index), fmt.Sprintf("[%s] %s", entry.source(), summarizeAuthorizedKey(entry.line)))
+func printAuthorizedKeyEntries(title string, entries []authorizedKeyEntry) {
+	ui.MenuSection(fmt.Sprintf("%s（%d 把）", title, len(entries)))
+	if len(entries) == 0 {
+		fmt.Println("  暂无公钥")
 	}
+	for _, entry := range entries {
+		ui.MenuOption(strconv.Itoa(entry.index), summarizeAuthorizedKey(entry.line))
+	}
+	fmt.Println()
 }
 
 func replaceAuthorizedKeyIndex(content string, index int, pubkey string) string {
