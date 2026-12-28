@@ -2,6 +2,7 @@ package nettool
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -239,24 +240,20 @@ func capture(view *ui.UI, tool Tool) error {
 	if !isRoot() {
 		return fmt.Errorf("抓包需要 root 权限，请使用 sudo 运行本工具")
 	}
-	names, err := interfaces()
+	found, err := interfaces()
 	if err != nil {
 		return fmt.Errorf("读取网络接口失败：%w", err)
 	}
-	var options []string
-	if tool.AllowAny {
-		options = append(options, "any")
-	}
-	options = append(options, names...)
+	options, interfaceFields := captureInterfaceFields(tool, found)
 	if len(options) == 0 {
 		return fmt.Errorf("未找到可用的网络接口")
 	}
 
 	ui.StartPage("网络管理", tool.Label, "开始抓包")
-	ui.PrintInfoCard("可用接口",
-		ui.CardField{Label: "接口列表", Value: strings.Join(options, "、")},
-		ui.CardField{Label: "选择方式", Value: "输入接口序号或名称", Detail: "默认 " + options[0]},
-	)
+	fields := append(interfaceFields, ui.CardField{
+		Label: "选择方式", Value: "输入接口序号或名称", Detail: "默认 " + options[0],
+	})
+	ui.PrintInfoCard("可用接口", fields...)
 	fmt.Println()
 
 	iface, err := askInterface(view, options)
@@ -460,17 +457,60 @@ func commandPreview(binary string, args []string) string {
 	return strings.Join(parts, " ")
 }
 
-func networkInterfaces() ([]string, error) {
-	entries, err := os.ReadDir("/sys/class/net")
+type networkInterface struct {
+	Name string
+	IPs  []string
+}
+
+func captureInterfaceFields(tool Tool, found []networkInterface) ([]string, []ui.CardField) {
+	options := make([]string, 0, len(found)+1)
+	fields := make([]ui.CardField, 0, len(found)+1)
+	if tool.AllowAny {
+		options = append(options, "any")
+		fields = append(fields, ui.CardField{Label: "any", Value: "全部接口"})
+	}
+	for _, iface := range found {
+		if iface.Name == "" {
+			continue
+		}
+		options = append(options, iface.Name)
+		addresses := strings.Join(iface.IPs, "、")
+		if addresses == "" {
+			addresses = "未分配 IP"
+		}
+		fields = append(fields, ui.CardField{Label: iface.Name, Value: addresses})
+	}
+	return options, fields
+}
+
+func networkInterfaces() ([]networkInterface, error) {
+	list, err := net.Interfaces()
 	if err != nil {
 		return nil, err
 	}
-	names := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		if entry.Name() != "" {
-			names = append(names, entry.Name())
+	result := make([]networkInterface, 0, len(list))
+	for _, iface := range list {
+		if iface.Name == "" {
+			continue
 		}
+		info := networkInterface{Name: iface.Name}
+		if addresses, err := iface.Addrs(); err == nil {
+			for _, address := range addresses {
+				if text := strings.TrimSpace(address.String()); text != "" {
+					info.IPs = append(info.IPs, text)
+				}
+			}
+		}
+		sort.Slice(info.IPs, func(i, j int) bool {
+			iIPv6 := strings.Contains(info.IPs[i], ":")
+			jIPv6 := strings.Contains(info.IPs[j], ":")
+			if iIPv6 != jIPv6 {
+				return !iIPv6
+			}
+			return info.IPs[i] < info.IPs[j]
+		})
+		result = append(result, info)
 	}
-	sort.Strings(names)
-	return names, nil
+	sort.Slice(result, func(i, j int) bool { return result[i].Name < result[j].Name })
+	return result, nil
 }

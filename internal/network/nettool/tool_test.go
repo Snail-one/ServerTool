@@ -100,7 +100,12 @@ func TestRunCapturesWithOptions(t *testing.T) {
 	commandExists = func(name string) bool { return name == "apt-get" || name == "demo" }
 	programOutput = func(string, ...string) (string, error) { return "demo version 1.0\n", nil }
 	isRoot = func() bool { return true }
-	interfaces = func() ([]string, error) { return []string{"eth0", "lo"}, nil }
+	interfaces = func() ([]networkInterface, error) {
+		return []networkInterface{
+			{Name: "eth0", IPs: []string{"192.168.1.10/24"}},
+			{Name: "lo", IPs: []string{"127.0.0.1/8", "::1/128"}},
+		}, nil
+	}
 	capturesDir = t.TempDir()
 	var capturedName string
 	var capturedArgs []string
@@ -138,7 +143,9 @@ func TestCaptureRejectsExistingOutputFile(t *testing.T) {
 	commandExists = func(name string) bool { return name == "apt-get" || name == "demo" }
 	programOutput = func(string, ...string) (string, error) { return "demo version 1.0\n", nil }
 	isRoot = func() bool { return true }
-	interfaces = func() ([]string, error) { return []string{"eth0"}, nil }
+	interfaces = func() ([]networkInterface, error) {
+		return []networkInterface{{Name: "eth0", IPs: []string{"192.168.1.10/24"}}}, nil
+	}
 	capturesDir = t.TempDir()
 	if err := os.WriteFile(filepath.Join(capturesDir, "existing.pcap"), []byte("x"), 0600); err != nil {
 		t.Fatal(err)
@@ -151,5 +158,27 @@ func TestCaptureRejectsExistingOutputFile(t *testing.T) {
 	view := newUIWithInput(t, "\n\n\n../escape\nexisting\n\nn\n")
 	if err := capture(view, testTool); !errors.Is(err, ui.ErrCancelAction) {
 		t.Fatalf("capture() error = %v", err)
+	}
+}
+
+func TestCaptureInterfaceFieldsShowsAddresses(t *testing.T) {
+	found := []networkInterface{
+		{Name: "docker0", IPs: []string{"172.17.0.1/16"}},
+		{Name: "eth0", IPs: []string{"192.168.1.10/24", "fe80::1/64"}},
+		{Name: "veth1"},
+	}
+	options, fields := captureInterfaceFields(testTool, found)
+	wantOptions := []string{"any", "docker0", "eth0", "veth1"}
+	if !reflect.DeepEqual(options, wantOptions) {
+		t.Fatalf("options = %v, want %v", options, wantOptions)
+	}
+	want := []ui.CardField{
+		{Label: "any", Value: "全部接口"},
+		{Label: "docker0", Value: "172.17.0.1/16"},
+		{Label: "eth0", Value: "192.168.1.10/24、fe80::1/64"},
+		{Label: "veth1", Value: "未分配 IP"},
+	}
+	if !reflect.DeepEqual(fields, want) {
+		t.Fatalf("fields = %+v, want %+v", fields, want)
 	}
 }

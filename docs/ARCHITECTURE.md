@@ -299,7 +299,7 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 | Nginx（系统与证书） | `nginx`、`systemctl`、`journalctl`、`tail`、`diff`、`vim`/`vi`/`nano`、`acme.sh`（`/var/lib/snailtool-acme/acme.sh`）、`/bin/sh` | 检测配置路径、测试/加载/查看配置、管理服务、查看日志、生成差异预览、编辑配置、申请/续签证书和执行证书动作 |
 | Nginx（容器） | `docker`、`podman`、对应 Compose 命令、`systemctl`（证书动作）、`diff` | 查询/管理 Nginx 容器、执行容器内 `nginx -t`/`nginx -s reload`、生成配置差异预览、Compose 拉取和启动、重启/删除容器 |
 | WireGuard | `wg`、`wg-quick`、`systemctl`、`ip`、包管理器、`vim`/`vi`/`nano` | 生成密钥、查看接口/对端/握手流量、启停接口、设置自启、编辑配置、安装/卸载 `wireguard-tools` |
-| 抓包工具 | `tcpdump`、`tshark`、`/sys/class/net`、包管理器 | 读取网络接口，安装 `tcpdump` / `tshark`（RPM、Arch 为 `wireshark-cli`），执行抓包并可选保存 pcap/pcapng 到 `/var/lib/snailtool/captures/` |
+| 抓包工具 | `tcpdump`、`tshark`、包管理器 | 读取网络接口及 IP 地址，安装 `tcpdump` / `tshark`（RPM、Arch 为 `wireshark-cli`），执行抓包并可选保存 pcap/pcapng 到 `/var/lib/snailtool/captures/` |
 | vnStat | `vnstat`、`systemctl`、包管理器 | 安装 `vnstat`，查看网络流量概览；确认后启用或停止/禁用 `vnstat.service` |
 | 汇编开发工具 | `nasm`、`as`、`ld`、`objdump`、`readelf`、`nm`、`objcopy`、`gdb`、ARM/AArch64/RISC-V 交叉 `as`/`ld`、`qemu-*`、包管理器 | 安装 NASM、GNU Binutils、GDB，可选安装 ARM/AArch64/RISC-V 交叉 binutils 和 QEMU 用户态模拟；不写入配置文件 |
 | 清理与卸载 | `systemctl`、`nft`、包管理器、`groupdel`、`runuser`、`snail` | 清理防火墙/NUT/Docker/Podman/Nginx/WireGuard/Go；卸载时调用已安装程序自身的 `clean-data --yes` |
