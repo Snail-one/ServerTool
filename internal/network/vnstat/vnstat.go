@@ -16,7 +16,6 @@ var (
 	commandExists = system.CommandExists
 	programOutput = system.Output
 	packageRun    = system.Run
-	programRun    = system.Run
 	serviceRun    = system.Run
 	isRoot        = system.IsRoot
 )
@@ -229,12 +228,25 @@ func showTraffic(status Status) error {
 	)
 	fmt.Println()
 	ui.MenuSection("流量统计")
-	if err := programRun("vnstat"); err != nil {
+	interfaces, raw, err := readTraffic()
+	if err != nil {
 		if system.IsInterrupted(err) {
 			return nil
 		}
 		return err
 	}
+	if len(interfaces) == 0 {
+		if strings.TrimSpace(raw) == "" {
+			fmt.Print(formatTraffic(nil))
+			return nil
+		}
+		if !strings.HasSuffix(raw, "\n") {
+			raw += "\n"
+		}
+		fmt.Print(raw)
+		return nil
+	}
+	fmt.Print(formatTraffic(interfaces))
 	return nil
 }
 

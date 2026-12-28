@@ -11,9 +11,9 @@ import (
 
 func restoreDependencies(t *testing.T) {
 	t.Helper()
-	previousExists, previousOutput, previousPackageRun, previousProgramRun, previousServiceRun, previousRoot := commandExists, programOutput, packageRun, programRun, serviceRun, isRoot
+	previousExists, previousOutput, previousPackageRun, previousServiceRun, previousRoot := commandExists, programOutput, packageRun, serviceRun, isRoot
 	t.Cleanup(func() {
-		commandExists, programOutput, packageRun, programRun, serviceRun, isRoot = previousExists, previousOutput, previousPackageRun, previousProgramRun, previousServiceRun, previousRoot
+		commandExists, programOutput, packageRun, serviceRun, isRoot = previousExists, previousOutput, previousPackageRun, previousServiceRun, previousRoot
 	})
 }
 
@@ -81,18 +81,32 @@ func TestRunInstallsAndRefreshesStatus(t *testing.T) {
 func TestRunShowsTraffic(t *testing.T) {
 	restoreDependencies(t)
 	commandExists = func(name string) bool { return name == "vnstat" || name == "apt-get" }
-	programOutput = func(string, ...string) (string, error) { return "vnStat 2.12\n", nil }
 	var calls [][]string
-	programRun = func(name string, args ...string) error {
-		calls = append(calls, append([]string{name}, args...))
-		return nil
+	programOutput = func(name string, args ...string) (string, error) {
+		switch {
+		case name == "vnstat" && reflect.DeepEqual(args, []string{"--version"}):
+			return "vnStat 2.12\n", nil
+		case name == "vnstat" && reflect.DeepEqual(args, []string{"--dbiflist", "1"}):
+			calls = append(calls, append([]string{name}, args...))
+			return "ens33\n", nil
+		case name == "vnstat" && reflect.DeepEqual(args, []string{"--short", "--style", "1", "--locale", "C", "-i", "ens33"}):
+			calls = append(calls, append([]string{name}, args...))
+			return "                      rx      /      tx      /     total    /   estimated\n ens33:\n       2026-12     73.33 MiB  /    2.09 MiB  /   75.43 MiB  /  229.13 MiB\n     yesterday    956.82 KiB  /   57.71 KiB  /    0.99 MiB\n         today    227.61 KiB  /  222.70 KiB  /  450.31 KiB  /    1.32 MiB\n", nil
+		default:
+			t.Fatalf("unexpected programOutput call: %s %v", name, args)
+			return "", nil
+		}
 	}
 	view := newUIWithInput(t, "1\n\nq\n")
 	if err := Run(view); !errors.Is(err, ui.ErrReturnToMenu) {
 		t.Fatalf("Run() error = %v", err)
 	}
-	if !reflect.DeepEqual(calls, [][]string{{"vnstat"}}) {
-		t.Fatalf("traffic calls = %v", calls)
+	want := [][]string{
+		{"vnstat", "--dbiflist", "1"},
+		{"vnstat", "--short", "--style", "1", "--locale", "C", "-i", "ens33"},
+	}
+	if !reflect.DeepEqual(calls, want) {
+		t.Fatalf("traffic calls = %v, want %v", calls, want)
 	}
 }
 
