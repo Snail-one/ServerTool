@@ -82,6 +82,9 @@ func TestDNSProviderEnvValidation(t *testing.T) {
 }
 
 func TestIssueWithOptionsDNSProvider(t *testing.T) {
+	oldUpdateState := AcmeUpdateStatePath
+	AcmeUpdateStatePath = filepath.Join(t.TempDir(), "acme-update.json")
+	t.Cleanup(func() { AcmeUpdateStatePath = oldUpdateState })
 	t.Setenv("PATH", t.TempDir())
 	previousHome, previousCron, previousRoot, previousWebroot := AcmeHome, CronPath, Root, AcmeWebroot
 	AcmeHome = t.TempDir()

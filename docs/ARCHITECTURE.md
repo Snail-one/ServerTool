@@ -193,7 +193,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 | `/var/lib/snailtool/certs/` | 统一证书库根目录 |
 | `/var/lib/snailtool/certs/<域名>/` | 单个域名的 `fullchain.pem`、`privkey.pem`、`meta.json`、`deployment.json`、`after-install.sh`；泛域名目录名把 `*.` 转为 `_wildcard.`；`meta.json` 记录来源、证书提供商和续签检查时间、确认续签时间、失败标记、连续失败次数及错误摘要 |
 | `/var/lib/snailtool/certs/renewals.json` | 最近 30 次续签检查的完成时间和错误摘要，包含手动执行，权限 0600 |
-| `/var/lib/snailtool/acme-update-proxy.json` | 自动更新专用代理、直连模式与源码归档重试偏好，权限 0600。在「更多配置 → 8」管理，默认跟随现有配置。仅 `update-acme` 与菜单立即检查读取此文件 |
+| `/var/lib/snailtool/acme-update-proxy.json` | 权限 0600。选项 8 管理自动更新代理、直连模式与源码归档重试。选项 9 独立管理证书代理，`certificate_url` 缺省时关闭，启用时仅为 `--issue` 和 `--cron` 及其 DNS 插件注入 HTTP/HTTPS 代理环境变量 |
 | `/var/lib/snailtool/acme-update.json` | 记录上次自动更新 acme.sh 的时间、方式、版本和失败原因；随 `/var/lib/snailtool/` 整体删除 |
 | `/var/lib/snailtool-acme/` | root 安装的 acme.sh 与插件。独立系统账户 `snail-acme` 管理 `state/` 下的账户、DNS 凭据及待部署文件 |
 | `/var/lib/snailtool-acme-webroot/` | 系统和容器 Nginx 的 HTTP-01 验证目录，容器内只读挂载为 `/var/lib/nginx/snail-acme` |

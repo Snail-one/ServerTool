@@ -93,7 +93,7 @@ func sslManagement(v *ui.UI) error {
 			ui.MenuSection("快捷操作")
 			ui.MenuShortcutHint("a", "申请 acme.sh 证书", "HTTP-01 或 DNS API 验证，泛域名请选 DNS")
 			ui.MenuShortcutHint("i", "导入已有证书", "从已有证书链和私钥导入统一证书库")
-			ui.MenuShortcutHint("m", "更多配置", "自动续签、自动更新、更新代理、默认邮箱与 cron")
+			ui.MenuShortcutHint("m", "更多配置", "自动续签、证书代理、自动更新、默认邮箱与 cron")
 			ui.MenuExit("0/q", "返回")
 		}
 		choice, err := sslMenuChoiceWithPage(v, len(certs), draw)
@@ -126,12 +126,14 @@ func sslMoreSettings(v *ui.UI) error {
 		cronInstalled := cronAvailable()
 		defaultEmail, _ := ssl.DefaultEmail()
 		schedule, _ := ssl.AutoUpdateSchedule()
+		certProxy := certificateProxyField()
 		draw := func() {
 			ui.StartPage("Nginx", "SSL 证书管理", "更多配置")
 			ui.PrintInfoCard("更多配置",
 				sslAcmeField(),
 				sslEmailField(defaultEmail),
 				sslRenewalField(enabled, cronExists),
+				certProxy,
 				sslAutoUpdateField(),
 				updateProxyField(),
 				sslCronField(cronInstalled),
@@ -159,6 +161,7 @@ func sslMoreSettings(v *ui.UI) error {
 			ui.MenuOptionHint("6", "立即检查续签", "检查全部 acme.sh 证书并重试待执行的部署动作")
 			ui.MenuOptionHint("7", "续签检查记录", "最近 30 次执行结果")
 			ui.MenuOptionHint("8", "自动更新代理配置", "跟随现有配置、专用代理、仅直连与直连重试")
+			ui.MenuOptionHint("9", "证书代理开关", certProxy.Value+" · 证书申请、自动续签和 DNS API 验证")
 			ui.MenuExit("0/q", "返回")
 		}
 		choice, err := sslMoreChoiceWithPage(v, cronInstalled, draw)
@@ -177,6 +180,8 @@ func sslMoreSettings(v *ui.UI) error {
 			ui.RunAction(v, "切换自动续签失败", func() error { return toggleRenewal(v) })
 		case "4":
 			ui.RunAction(v, "自动更新配置失败", func() error { return autoUpdateSettings(v) })
+		case "9":
+			ui.RunAction(v, "切换证书代理失败", func() error { return toggleCertificateProxy(v) })
 		case "8":
 			ui.RunAction(v, "自动更新代理配置失败", func() error { return autoUpdateProxySettings(v) })
 		case "6":
@@ -255,7 +260,7 @@ func sslMoreChoiceWithPage(v *ui.UI, cronInstalled bool, draw func()) (string, e
 		}
 		choice := strings.ToLower(strings.TrimSpace(raw))
 		switch choice {
-		case "1", "2", "3", "4", "6", "7", "8":
+		case "1", "2", "3", "4", "6", "7", "8", "9":
 			return choice, nil
 		case "5":
 			if !cronInstalled {

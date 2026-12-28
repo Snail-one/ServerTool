@@ -327,6 +327,9 @@ func TestSetDefaultEmailMenu(t *testing.T) {
 }
 
 func TestIssueCertificateUsesDefaultEmailUnlessOverridden(t *testing.T) {
+	oldUpdateState := ssl.AcmeUpdateStatePath
+	ssl.AcmeUpdateStatePath = filepath.Join(t.TempDir(), "acme-update.json")
+	t.Cleanup(func() { ssl.AcmeUpdateStatePath = oldUpdateState })
 	previousHome, previousRoot, previousWebroot, previousCron := ssl.AcmeHome, ssl.Root, ssl.AcmeWebroot, ssl.CronPath
 	ssl.AcmeHome = t.TempDir()
 	ssl.Root = filepath.Join(t.TempDir(), "certs")
@@ -385,6 +388,9 @@ func TestIssueCertificateUsesDefaultEmailUnlessOverridden(t *testing.T) {
 }
 
 func TestWildcardUsesDNSWithoutNginx(t *testing.T) {
+	oldUpdateState := ssl.AcmeUpdateStatePath
+	ssl.AcmeUpdateStatePath = filepath.Join(t.TempDir(), "acme-update.json")
+	t.Cleanup(func() { ssl.AcmeUpdateStatePath = oldUpdateState })
 	home, root, cron := ssl.AcmeHome, ssl.Root, ssl.CronPath
 	ssl.AcmeHome = t.TempDir()
 	ssl.Root = t.TempDir()
@@ -450,5 +456,45 @@ func TestAutoUpdateMenus(t *testing.T) {
 	}
 	if field := updateProxyField(); field.Value != "跟随现有配置" {
 		t.Fatal(field.Value)
+	}
+}
+
+func TestCertificateProxySwitch(t *testing.T) {
+	old := ssl.AcmeUpdateStatePath
+	ssl.AcmeUpdateStatePath = filepath.Join(t.TempDir(), "state.json")
+	t.Cleanup(func() { ssl.AcmeUpdateStatePath = old })
+	if choice, err := sslMoreChoice(scriptedUI(t, "9\n"), false); err != nil || choice != "9" {
+		t.Fatal(choice, err)
+	}
+	update := ssl.UpdateProxy{URL: "http://admin:secret@localhost:7890"}
+	if err := ssl.SaveUpdateProxy(update); err != nil {
+		t.Fatal(err)
+	}
+	if field := certificateProxyField(); field.Value != "已关闭" {
+		t.Fatal(field.Value)
+	}
+	if err := toggleCertificateProxy(scriptedUI(t, "1\ny\n")); err != nil {
+		t.Fatal(err)
+	}
+	if addr, err := ssl.CertificateProxy(); err != nil || addr != update.URL {
+		t.Fatal("did not reuse proxy", err)
+	}
+	if field := certificateProxyField(); field.Value != "已开启" || strings.Contains(field.Detail, "secret") {
+		t.Fatal("expected masked proxy")
+	}
+	if err := toggleCertificateProxy(scriptedUI(t, "y\n")); err != nil {
+		t.Fatal(err)
+	}
+	if addr, err := ssl.CertificateProxy(); err != nil || addr != "" {
+		t.Fatal("proxy still active", err)
+	}
+	if err := toggleCertificateProxy(scriptedUI(t, "2\nlocalhost:8888\ny\n")); err != nil {
+		t.Fatal(err)
+	}
+	if addr, err := ssl.CertificateProxy(); err != nil || addr != "http://localhost:8888" {
+		t.Fatal("custom proxy not active", err)
+	}
+	if got, err := ssl.ReadUpdateProxy(); err != nil || got != update {
+		t.Fatal("changed acme.sh update settings", err)
 	}
 }

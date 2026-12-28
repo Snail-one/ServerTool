@@ -136,25 +136,81 @@ func (p UpdateProxy) normalized() (UpdateProxy, error) {
 	return p, nil
 }
 
-func ReadUpdateProxy() (UpdateProxy, error) {
-	var p UpdateProxy
+// A separate certificate address keeps cron independent of the interactive
+// environment and of later changes to the program update route.
+type acmeProxySettings struct {
+	UpdateProxy
+	CertificateURL string `json:"certificate_url,omitempty"`
+}
+
+func readProxySettings() (acmeProxySettings, error) {
+	var settings acmeProxySettings
 	data, exists, err := storage.ReadRegularFile(updateProxyFile())
 	if err != nil || !exists {
-		return p, err
+		return settings, err
 	}
-	if json.Unmarshal(data, &p) != nil {
-		return p, fmt.Errorf("自动更新代理配置损坏，请重新配置")
+	if json.Unmarshal(data, &settings) != nil {
+		return acmeProxySettings{}, fmt.Errorf("acme.sh 代理配置损坏，请检查 %s", updateProxyFile())
 	}
-	return p.normalized()
+	return settings, nil
+}
+
+func ReadUpdateProxy() (UpdateProxy, error) {
+	settings, err := readProxySettings()
+	if err != nil {
+		return UpdateProxy{}, err
+	}
+	return settings.UpdateProxy.normalized()
 }
 
 func SaveUpdateProxy(p UpdateProxy) error {
-	p, err := p.normalized()
+	settings, err := readProxySettings()
 	if err != nil {
 		return err
 	}
+	settings.UpdateProxy, err = p.normalized()
+	if err != nil {
+		return err
+	}
+	return settings.save()
+}
+
+func CertificateProxy() (string, error) {
+	settings, err := readProxySettings()
+	if err != nil || settings.CertificateURL == "" {
+		return "", err
+	}
+	return configproxy.NormalizeProxy(settings.CertificateURL)
+}
+
+func SaveCertificateProxy(address string) error {
+	settings, err := readProxySettings()
+	if err != nil {
+		return err
+	}
+	if address != "" {
+		address, err = configproxy.NormalizeProxy(address)
+		if err != nil {
+			return err
+		}
+	}
+	settings.CertificateURL = address
+	return settings.save()
+}
+
+// SuggestedCertificateProxy is only used to preselect an address for explicit confirmation.
+func SuggestedCertificateProxy() string {
+	p, err := ReadUpdateProxy()
+	if err != nil {
+		return ""
+	}
+	address, _ := configproxy.NormalizeProxy(p.resolve())
+	return address
+}
+
+func (settings acmeProxySettings) save() error {
 	path := updateProxyFile()
-	if p == (UpdateProxy{}) {
+	if settings == (acmeProxySettings{}) {
 		if _, err := os.Lstat(path); os.IsNotExist(err) {
 			return nil
 		}
@@ -163,7 +219,7 @@ func SaveUpdateProxy(p UpdateProxy) error {
 	if err := storage.EnsurePrivateDir(filepath.Dir(path)); err != nil {
 		return err
 	}
-	data, err := json.Marshal(p)
+	data, err := json.Marshal(settings)
 	if err != nil {
 		return err
 	}

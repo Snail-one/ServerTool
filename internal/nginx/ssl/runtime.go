@@ -111,6 +111,19 @@ func RunAcme(env []string, args ...string) error {
 		cmd.Env = []string{"HOME=" + StateDir(), "USER=" + AcmeUser, "LOGNAME=" + AcmeUser, "PATH=/usr/local/bin:/usr/bin:/bin"}
 	}
 	cmd.Env = append(cmd.Env, env...)
+	// DNS plugins run inside --issue and --cron. Never pass proxy credentials
+	// to the local --install-cert step or through command line arguments.
+	route := UpdateProxy{Direct: true}
+	if len(args) > 0 && (args[0] == "--issue" || args[0] == "--cron") {
+		address, err := CertificateProxy()
+		if err != nil {
+			return fmt.Errorf("读取证书代理失败：%w", err)
+		}
+		if address != "" {
+			route = UpdateProxy{URL: address}
+		}
+	}
+	cmd.Env = route.acmeUpdateEnv(cmd.Env)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	return cmd.Run()
 }

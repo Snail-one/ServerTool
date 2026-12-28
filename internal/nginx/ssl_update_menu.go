@@ -190,3 +190,63 @@ func autoUpdateProxySettings(v *ui.UI) error {
 	}
 	return ui.ErrReturnToMenu
 }
+
+func certificateProxyField() ui.CardField {
+	field := ui.CardField{Label: "证书代理", Value: "已关闭"}
+	address, err := ssl.CertificateProxy()
+	if err != nil {
+		field.Value = "读取失败"
+		field.Detail = err.Error()
+	} else if address != "" {
+		field.Value = "已开启"
+		field.Detail = configproxy.MaskProxyURL(address)
+	}
+	return field
+}
+
+func toggleCertificateProxy(v *ui.UI) error {
+	address, err := ssl.CertificateProxy()
+	if err != nil {
+		return err
+	}
+	ui.StartPage("Nginx", "SSL 证书管理", "更多配置", "证书代理开关")
+	ui.PrintInfoCard("证书代理", certificateProxyField(),
+		ui.CardField{Label: "适用范围", Value: "证书申请、续签和 DNS API 验证"},
+		ui.CardField{Label: "连接方式", Value: "代理失败时不自动直连，不改变程序更新设置"})
+	if address != "" {
+		if err := common.Confirm(v, "关闭证书代理并清除证书任务保存的地址？"); err != nil {
+			return err
+		}
+		if err := ssl.SaveCertificateProxy(""); err != nil {
+			return err
+		}
+		fmt.Println("证书代理已关闭")
+		return nil
+	}
+	if suggested := ssl.SuggestedCertificateProxy(); suggested != "" {
+		ui.MenuOptionHint("1", "使用当前更新代理地址", configproxy.MaskProxyURL(suggested)+" · 独立保存，不跟随之后的修改")
+		ui.MenuOption("2", "输入其他代理地址")
+		ui.MenuExit("0/q", "返回")
+		choice, err := ui.AskChoice(v, "请选择", "", map[string]string{"1": "reuse", "2": "custom"})
+		if err != nil {
+			return err
+		}
+		if choice == "reuse" {
+			address = suggested
+		}
+	}
+	if address == "" {
+		address, err = configproxy.PromptURL(v.AskSecret, "请输入 HTTP/HTTPS 代理地址（含端口，输入隐藏，0/q 返回）：")
+		if err != nil {
+			return err
+		}
+	}
+	if err := common.Confirm(v, "保存 "+configproxy.MaskProxyURL(address)+" 并为证书申请、自动续签和 DNS API 验证启用代理？"); err != nil {
+		return err
+	}
+	if err := ssl.SaveCertificateProxy(address); err != nil {
+		return err
+	}
+	fmt.Println("证书代理已开启，下次申请或续签时生效")
+	return nil
+}

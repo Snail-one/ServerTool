@@ -202,6 +202,9 @@ func TestIssuePreservesDisabledRenewal(t *testing.T) {
 }
 
 func TestRenewCertificatesContinuesAfterCorruptMetadata(t *testing.T) {
+	oldUpdateState := ssl.AcmeUpdateStatePath
+	ssl.AcmeUpdateStatePath = filepath.Join(t.TempDir(), "acme-update.json")
+	t.Cleanup(func() { ssl.AcmeUpdateStatePath = oldUpdateState })
 	if os.Geteuid() == 0 {
 		t.Skip("fake worker must run without system account changes")
 	}

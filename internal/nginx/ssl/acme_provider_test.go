@@ -36,6 +36,9 @@ func TestResolveProvider(t *testing.T) {
 }
 
 func TestIssueWithProviderPassesServer(t *testing.T) {
+	oldUpdateState := AcmeUpdateStatePath
+	AcmeUpdateStatePath = filepath.Join(t.TempDir(), "acme-update.json")
+	t.Cleanup(func() { AcmeUpdateStatePath = oldUpdateState })
 	t.Setenv("PATH", t.TempDir())
 	previousHome, previousCron, previousRoot, previousWebroot := AcmeHome, CronPath, Root, AcmeWebroot
 	AcmeHome = t.TempDir()
@@ -71,5 +74,57 @@ func TestIssueWithProviderPassesServer(t *testing.T) {
 	}
 	if err := IssueWithProvider("app.example.org", "http", "", "", "admin@example.org", "not-a-provider"); err == nil {
 		t.Fatal("IssueWithProvider accepted invalid provider")
+	}
+}
+
+func TestCertificateProxyWorkerEnvironment(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("fake worker runs without system account changes")
+	}
+	home := setupAcmeUpdateTest(t)
+	t.Setenv("HTTP_PROXY", "http://ambient.invalid:9000")
+	t.Setenv("https_proxy", "http://ambient.invalid:9000")
+	t.Setenv("ALL_PROXY", "http://ambient.invalid:9000")
+	t.Setenv("NO_PROXY", "*")
+	trace := filepath.Join(t.TempDir(), "trace")
+	t.Setenv("TRACE", trace)
+	script := `#!/bin/sh
+printf '%s|%s|%s|%s|%s|%s|%s\n' "$5" "$http_proxy" "$https_proxy" "$HTTP_PROXY" "$HTTPS_PROXY" "$ALL_PROXY" "$Ali_Key" >> "$TRACE"
+`
+	if err := os.WriteFile(filepath.Join(home, "acme.sh"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	update := UpdateProxy{URL: "http://update.example.org:7890", DisableFallback: true}
+	if err := SaveUpdateProxy(update); err != nil {
+		t.Fatal(err)
+	}
+	if err := RunAcme(nil, "--cron"); err != nil {
+		t.Fatal(err)
+	}
+	const addr = "http://user:secret@proxy.example.org:3128"
+	if err := SaveCertificateProxy(addr); err != nil {
+		t.Fatal(err)
+	}
+	if err := IssueWithOptions(IssueOptions{Method: "dns", Domain: "*.example.org", Email: "admin@example.org", DNSProvider: "dns_ali", DNSValues: map[string]string{"Ali_Key": "test-key", "Ali_Secret": "test-secret"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveUpdateProxy(UpdateProxy{Direct: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := RunAcme(nil, "--cron"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveCertificateProxy(""); err != nil {
+		t.Fatal(err)
+	}
+	if err := RunAcme(nil, "--issue"); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := ReadUpdateProxy(); err != nil || !p.Direct {
+		t.Fatal("certificate switch changed program settings", err)
+	}
+	want := "--cron||||||\n--issue" + strings.Repeat("|"+addr, 4) + "||test-key\n--install-cert||||||\n--cron" + strings.Repeat("|"+addr, 4) + "||\n--issue||||||\n"
+	if got := string(mustReadFile(t, trace)); got != want {
+		t.Fatalf("unexpected worker environment: %q", got)
 	}
 }
