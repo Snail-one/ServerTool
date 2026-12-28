@@ -244,19 +244,11 @@ func capture(view *ui.UI, tool Tool) error {
 	if err != nil {
 		return fmt.Errorf("读取网络接口失败：%w", err)
 	}
-	options, interfaceFields := captureInterfaceFields(tool, found)
+	options := captureInterfaceOptions(tool, found)
 	if len(options) == 0 {
 		return fmt.Errorf("未找到可用的网络接口")
 	}
-
-	ui.StartPage("网络管理", tool.Label, "开始抓包")
-	fields := append(interfaceFields, ui.CardField{
-		Label: "选择方式", Value: "输入接口序号或名称", Detail: "默认 " + options[0],
-	})
-	ui.PrintInfoCard("可用接口", fields...)
-	fmt.Println()
-
-	iface, err := askInterface(view, options)
+	iface, err := askInterface(view, tool, options)
 	if err != nil {
 		return err
 	}
@@ -325,9 +317,16 @@ func capture(view *ui.UI, tool Tool) error {
 	return nil
 }
 
-func askInterface(view *ui.UI, options []string) (string, error) {
-	defaultValue := options[0]
+const interfacePageSize = 5
+
+func askInterface(view *ui.UI, tool Tool, options []interfaceOption) (string, error) {
+	defaultValue := options[0].Name
+	pageCount := (len(options) + interfacePageSize - 1) / interfacePageSize
+	page := 0
+	invalid := false
 	for {
+		drawInterfacePage(tool, options, page, pageCount, invalid)
+		invalid = false
 		raw, err := view.Ask("请选择接口（序号或名称，默认 " + defaultValue + "，0/q 返回）：")
 		if err != nil {
 			return "", err
@@ -339,19 +338,83 @@ func askInterface(view *ui.UI, options []string) (string, error) {
 		if raw == "" {
 			return defaultValue, nil
 		}
-		if number, err := strconv.Atoi(raw); err == nil {
-			if number >= 1 && number <= len(options) {
-				return options[number-1], nil
+		switch strings.ToLower(raw) {
+		case "n":
+			if page+1 < pageCount {
+				page++
+				continue
 			}
-		} else {
-			for _, option := range options {
-				if raw == option {
-					return option, nil
-				}
+			invalid = true
+			continue
+		case "p":
+			if page > 0 {
+				page--
+				continue
+			}
+			invalid = true
+			continue
+		}
+		start := page * interfacePageSize
+		end := min(start+interfacePageSize, len(options))
+		if number, err := strconv.Atoi(raw); err == nil {
+			if number >= 1 && number <= end-start {
+				return options[start+number-1].Name, nil
 			}
 		}
-		fmt.Println(ui.WarningText("接口不存在，请输入列表中的序号或名称"))
+		for _, option := range options {
+			if raw == option.Name {
+				return option.Name, nil
+			}
+		}
+		invalid = true
 	}
+}
+
+func drawInterfacePage(tool Tool, options []interfaceOption, page, pageCount int, invalid bool) {
+	ui.ClearScreen()
+	ui.MenuTitle("网络管理", tool.Label, "开始抓包")
+	title := fmt.Sprintf("可用接口（共 %d 个）", len(options))
+	if pageCount > 1 {
+		title = fmt.Sprintf("可用接口（第 %d/%d 页，共 %d 个）", page+1, pageCount, len(options))
+	}
+	ui.MenuSection(title)
+	start := page * interfacePageSize
+	end := min(start+interfacePageSize, len(options))
+	for index := start; index < end; index++ {
+		option := options[index]
+		ui.MenuOptionHint(strconv.Itoa(index-start+1), option.Name, "")
+		if option.Any {
+			fmt.Println("      " + ui.MutedText("全部网络接口（默认）"))
+		} else {
+			printInterfaceAddress("IPv4", option.IPv4)
+			printInterfaceAddress("IPv6", option.IPv6)
+		}
+		if index+1 < end {
+			fmt.Println()
+		}
+	}
+	if pageCount > 1 {
+		fmt.Println()
+		ui.MenuSection("快捷操作")
+		if page+1 < pageCount {
+			ui.MenuShortcutHint("n", "下一页", "查看下一页接口")
+		}
+		if page > 0 {
+			ui.MenuShortcutHint("p", "上一页", "返回上一页接口")
+		}
+	}
+	fmt.Println()
+	if invalid {
+		ui.InvalidChoice()
+	}
+}
+
+func printInterfaceAddress(label string, addresses []string) {
+	value := strings.Join(addresses, "、")
+	if value == "" {
+		value = ui.MutedText("无")
+	}
+	fmt.Println("      " + ui.MutedText(label+"：") + value)
 }
 
 func askFilter(view *ui.UI, tool Tool) (string, error) {
@@ -459,28 +522,42 @@ func commandPreview(binary string, args []string) string {
 
 type networkInterface struct {
 	Name string
-	IPs  []string
+	IPv4 []string
+	IPv6 []string
 }
 
-func captureInterfaceFields(tool Tool, found []networkInterface) ([]string, []ui.CardField) {
-	options := make([]string, 0, len(found)+1)
-	fields := make([]ui.CardField, 0, len(found)+1)
+type interfaceOption struct {
+	Name string
+	Any  bool
+	IPv4 []string
+	IPv6 []string
+}
+
+func captureInterfaceOptions(tool Tool, found []networkInterface) []interfaceOption {
+	ordered := append([]networkInterface(nil), found...)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		iDocker := isDockerInterface(ordered[i].Name)
+		jDocker := isDockerInterface(ordered[j].Name)
+		if iDocker != jDocker {
+			return !iDocker
+		}
+		return ordered[i].Name < ordered[j].Name
+	})
+	options := make([]interfaceOption, 0, len(ordered)+1)
 	if tool.AllowAny {
-		options = append(options, "any")
-		fields = append(fields, ui.CardField{Label: "any", Value: "全部接口"})
+		options = append(options, interfaceOption{Name: "any", Any: true})
 	}
-	for _, iface := range found {
+	for _, iface := range ordered {
 		if iface.Name == "" {
 			continue
 		}
-		options = append(options, iface.Name)
-		addresses := strings.Join(iface.IPs, "、")
-		if addresses == "" {
-			addresses = "未分配 IP"
-		}
-		fields = append(fields, ui.CardField{Label: iface.Name, Value: addresses})
+		options = append(options, interfaceOption{Name: iface.Name, IPv4: iface.IPv4, IPv6: iface.IPv6})
 	}
-	return options, fields
+	return options
+}
+
+func isDockerInterface(name string) bool {
+	return strings.HasPrefix(name, "docker") || strings.HasPrefix(name, "br-") || strings.HasPrefix(name, "veth")
 }
 
 func networkInterfaces() ([]networkInterface, error) {
@@ -496,19 +573,19 @@ func networkInterfaces() ([]networkInterface, error) {
 		info := networkInterface{Name: iface.Name}
 		if addresses, err := iface.Addrs(); err == nil {
 			for _, address := range addresses {
-				if text := strings.TrimSpace(address.String()); text != "" {
-					info.IPs = append(info.IPs, text)
+				text := strings.TrimSpace(address.String())
+				if text == "" {
+					continue
+				}
+				if strings.Contains(text, ":") {
+					info.IPv6 = append(info.IPv6, text)
+				} else {
+					info.IPv4 = append(info.IPv4, text)
 				}
 			}
 		}
-		sort.Slice(info.IPs, func(i, j int) bool {
-			iIPv6 := strings.Contains(info.IPs[i], ":")
-			jIPv6 := strings.Contains(info.IPs[j], ":")
-			if iIPv6 != jIPv6 {
-				return !iIPv6
-			}
-			return info.IPs[i] < info.IPs[j]
-		})
+		sort.Strings(info.IPv4)
+		sort.Strings(info.IPv6)
 		result = append(result, info)
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].Name < result[j].Name })

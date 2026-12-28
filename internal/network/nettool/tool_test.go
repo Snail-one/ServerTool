@@ -102,8 +102,8 @@ func TestRunCapturesWithOptions(t *testing.T) {
 	isRoot = func() bool { return true }
 	interfaces = func() ([]networkInterface, error) {
 		return []networkInterface{
-			{Name: "eth0", IPs: []string{"192.168.1.10/24"}},
-			{Name: "lo", IPs: []string{"127.0.0.1/8", "::1/128"}},
+			{Name: "eth0", IPv4: []string{"192.168.1.10/24"}},
+			{Name: "lo", IPv4: []string{"127.0.0.1/8"}, IPv6: []string{"::1/128"}},
 		}, nil
 	}
 	capturesDir = t.TempDir()
@@ -144,7 +144,7 @@ func TestCaptureRejectsExistingOutputFile(t *testing.T) {
 	programOutput = func(string, ...string) (string, error) { return "demo version 1.0\n", nil }
 	isRoot = func() bool { return true }
 	interfaces = func() ([]networkInterface, error) {
-		return []networkInterface{{Name: "eth0", IPs: []string{"192.168.1.10/24"}}}, nil
+		return []networkInterface{{Name: "eth0", IPv4: []string{"192.168.1.10/24"}}}, nil
 	}
 	capturesDir = t.TempDir()
 	if err := os.WriteFile(filepath.Join(capturesDir, "existing.pcap"), []byte("x"), 0600); err != nil {
@@ -161,24 +161,105 @@ func TestCaptureRejectsExistingOutputFile(t *testing.T) {
 	}
 }
 
-func TestCaptureInterfaceFieldsShowsAddresses(t *testing.T) {
+func TestCaptureInterfaceOptionsShowAddressesAndOrderDockerLater(t *testing.T) {
 	found := []networkInterface{
-		{Name: "docker0", IPs: []string{"172.17.0.1/16"}},
-		{Name: "eth0", IPs: []string{"192.168.1.10/24", "fe80::1/64"}},
+		{Name: "veth1"},
+		{Name: "lo", IPv4: []string{"127.0.0.1/8"}, IPv6: []string{"::1/128"}},
+		{Name: "docker0", IPv4: []string{"172.17.0.1/16"}},
+		{Name: "br-49fea33458ca", IPv4: []string{"172.18.0.1/16"}, IPv6: []string{"fe80::1/64"}},
+		{Name: "ens33", IPv4: []string{"192.168.213.129/24"}, IPv6: []string{"fe80::2/64"}},
+	}
+	options := captureInterfaceOptions(testTool, found)
+	want := []interfaceOption{
+		{Name: "any", Any: true},
+		{Name: "ens33", IPv4: []string{"192.168.213.129/24"}, IPv6: []string{"fe80::2/64"}},
+		{Name: "lo", IPv4: []string{"127.0.0.1/8"}, IPv6: []string{"::1/128"}},
+		{Name: "br-49fea33458ca", IPv4: []string{"172.18.0.1/16"}, IPv6: []string{"fe80::1/64"}},
+		{Name: "docker0", IPv4: []string{"172.17.0.1/16"}},
 		{Name: "veth1"},
 	}
-	options, fields := captureInterfaceFields(testTool, found)
-	wantOptions := []string{"any", "docker0", "eth0", "veth1"}
-	if !reflect.DeepEqual(options, wantOptions) {
-		t.Fatalf("options = %v, want %v", options, wantOptions)
+	if !reflect.DeepEqual(options, want) {
+		t.Fatalf("options = %+v, want %+v", options, want)
 	}
-	want := []ui.CardField{
-		{Label: "any", Value: "全部接口"},
-		{Label: "docker0", Value: "172.17.0.1/16"},
-		{Label: "eth0", Value: "192.168.1.10/24、fe80::1/64"},
-		{Label: "veth1", Value: "未分配 IP"},
+	withoutAny := testTool
+	withoutAny.AllowAny = false
+	options = captureInterfaceOptions(withoutAny, found)
+	if len(options) != 5 || options[0].Name != "ens33" {
+		t.Fatalf("options without any = %+v", options)
 	}
-	if !reflect.DeepEqual(fields, want) {
-		t.Fatalf("fields = %+v, want %+v", fields, want)
+}
+
+func testInterfaceOptions() []interfaceOption {
+	return []interfaceOption{
+		{Name: "any", Any: true},
+		{Name: "ens33", IPv4: []string{"192.168.213.129/24"}, IPv6: []string{"fe80::2/64"}},
+		{Name: "lo", IPv4: []string{"127.0.0.1/8"}, IPv6: []string{"::1/128"}},
+		{Name: "br-49fea33458ca", IPv4: []string{"172.18.0.1/16"}, IPv6: []string{"fe80::1/64"}},
+		{Name: "docker0", IPv4: []string{"172.17.0.1/16"}},
+		{Name: "veth99a83db", IPv6: []string{"fe80::3/64"}},
+		{Name: "veth99a83dc"},
 	}
+}
+
+func TestAskInterfacePaginatesAndShowsAddresses(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	var (
+		selected string
+		err      error
+	)
+	output := captureStdout(t, func() {
+		selected, err = askInterface(newUIWithInput(t, "n\n2\n"), testTool, testInterfaceOptions())
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if selected != "veth99a83dc" {
+		t.Fatalf("selected = %q", selected)
+	}
+	for _, want := range []string{
+		"可用接口（第 1/2 页，共 7 个）",
+		"全部网络接口（默认）",
+		"IPv4：192.168.213.129/24",
+		"IPv6：fe80::2/64",
+		"IPv6：无",
+		"快捷操作",
+		"下一页",
+		"可用接口（第 2/2 页，共 7 个）",
+		"上一页",
+		"IPv4：无",
+	} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("missing %q in output:\n%s", want, output)
+		}
+	}
+}
+
+func TestAskInterfaceAcceptsNameOutsideCurrentPage(t *testing.T) {
+	selected, err := askInterface(newUIWithInput(t, "veth99a83db\n"), testTool, testInterfaceOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if selected != "veth99a83db" {
+		t.Fatalf("selected = %q", selected)
+	}
+}
+
+func captureStdout(t *testing.T, run func()) string {
+	t.Helper()
+	file, err := os.CreateTemp(t.TempDir(), "stdout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := os.Stdout
+	os.Stdout = file
+	defer func() { os.Stdout = previous }()
+	run()
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(file.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
