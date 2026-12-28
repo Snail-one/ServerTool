@@ -5,8 +5,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -108,17 +106,10 @@ func TestAcmeVersionReadsScriptVersion(t *testing.T) {
 }
 
 func TestInstallAcmeFromArchiveDownloadsOfficialArchiveAndPreservesConfig(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write(testAcmeArchive(t))
-	}))
-	defer server.Close()
-	previousURL, previousClient, previousHome := acmeArchiveURL, acmeHTTPClient, AcmeHome
-	acmeArchiveURL = server.URL
-	acmeHTTPClient = server.Client()
+	downloads := mockArchive(t, testAcmeArchive(t), testCommit)
+	old := AcmeHome
 	AcmeHome = t.TempDir()
-	t.Cleanup(func() {
-		acmeArchiveURL, acmeHTTPClient, AcmeHome = previousURL, previousClient, previousHome
-	})
+	t.Cleanup(func() { AcmeHome = old })
 	if err := os.MkdirAll(StateDir(), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -147,6 +138,10 @@ func TestInstallAcmeFromArchiveDownloadsOfficialArchiveAndPreservesConfig(t *tes
 	if got := string(mustReadFile(t, filepath.Join(StateDir(), "account.conf"))); got != "ACCOUNT_EMAIL='keep'\n" {
 		t.Fatalf("account.conf changed: %q", got)
 	}
+	if result, err := UpdateAcme(); err != nil || !result.Skipped || downloads.Load() != 1 {
+		t.Fatal(result, err)
+	}
+
 }
 
 func gitCommand(t *testing.T, dir string, args ...string) string {

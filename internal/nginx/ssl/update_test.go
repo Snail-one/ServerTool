@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -125,20 +126,35 @@ func TestAutoUpdateStateRoundTrip(t *testing.T) {
 	}
 }
 
+const testCommit = "1111111111111111111111111111111111111111"
+
+func mockArchive(t *testing.T, archive []byte, sha string) *atomic.Int32 {
+	t.Helper()
+	var downloads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ref/master":
+			_, _ = w.Write([]byte(`{"object":{"sha":"` + sha + `"}}`))
+		case "/archive/" + sha + ".tar.gz":
+			downloads.Add(1)
+			_, _ = w.Write(archive)
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	oldURL, oldRef, oldClient := acmeArchiveURL, acmeRefURL, acmeHTTPClient
+	acmeArchiveURL, acmeRefURL, acmeHTTPClient = server.URL+"/archive/", server.URL+"/ref/", server.Client()
+	t.Cleanup(func() { server.Close(); acmeArchiveURL, acmeRefURL, acmeHTTPClient = oldURL, oldRef, oldClient })
+	return &downloads
+}
+
 func TestUpdateAcmeArchiveStagesAndPreservesState(t *testing.T) {
 	home := setupAcmeUpdateTest(t)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write(testAcmeArchiveWithScript(t, "#!/bin/sh\nVER=3.2.0\nexit 0\n"))
-	}))
-	defer server.Close()
-	previousURL, previousClient := acmeArchiveURL, acmeHTTPClient
-	acmeArchiveURL = server.URL
-	acmeHTTPClient = server.Client()
-	t.Cleanup(func() { acmeArchiveURL, acmeHTTPClient = previousURL, previousClient })
-
-	method, version, err := UpdateAcme()
-	if err != nil || method != "源码归档" || version != "3.2.0" {
-		t.Fatalf("UpdateAcme() = %q, %q, %v", method, version, err)
+	downloads := mockArchive(t, testAcmeArchiveWithScript(t, "#!/bin/sh\nVER=3.2.0\nexit 0\n"), testCommit)
+	state, err := UpdateAcme()
+	if err != nil || state.Method != "源码归档" || state.Version != "3.2.0" {
+		t.Fatalf("UpdateAcme() = %q, %q, %v", state.Method, state.Version, err)
 	}
 	if got := string(mustReadFile(t, filepath.Join(home, "acme.sh"))); !strings.Contains(got, "VER=3.2.0") {
 		t.Fatalf("acme.sh was not updated:\n%s", got)
@@ -149,25 +165,44 @@ func TestUpdateAcmeArchiveStagesAndPreservesState(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(home, ".git")); !os.IsNotExist(err) {
 		t.Fatalf("archive update unexpectedly created .git: %v", err)
 	}
+	if state.Skipped || state.Commit != testCommit {
+		t.Fatal(state)
+	}
+	if err := os.WriteFile(filepath.Join(StateDir(), "account.conf"), []byte("changed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	state, err = UpdateAcme()
+	if err != nil || !state.Skipped || state.Commit != testCommit || downloads.Load() != 1 {
+		t.Fatal(state, err, downloads.Load())
+	}
+	if err := os.Remove(filepath.Join(home, "dnsapi", "dns_cf.sh")); err != nil {
+		t.Fatal(err)
+	}
+	state, err = UpdateAcme()
+	if err != nil || state.Skipped || downloads.Load() != 2 {
+		t.Fatal(state, err)
+	}
+	if _, err := os.Stat(filepath.Join(home, "dnsapi", "dns_cf.sh")); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestUpdateAcmeRollsBackOnInvalidArchive(t *testing.T) {
 	home := setupAcmeUpdateTest(t)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write(testAcmeArchiveWithScript(t, "#!/bin/sh\nexit 0\n"))
-	}))
-	defer server.Close()
-	previousURL, previousClient := acmeArchiveURL, acmeHTTPClient
-	acmeArchiveURL = server.URL
-	acmeHTTPClient = server.Client()
-	t.Cleanup(func() { acmeArchiveURL, acmeHTTPClient = previousURL, previousClient })
-
-	method, version, err := UpdateAcme()
-	if err == nil || method != "源码归档" || version != "" || !strings.Contains(err.Error(), "已恢复旧版本") {
-		t.Fatalf("UpdateAcme() = %q, %q, %v", method, version, err)
+	previous := strings.Repeat("2", 40)
+	if err := saveRevision(previous); err != nil {
+		t.Fatal(err)
+	}
+	mockArchive(t, testAcmeArchiveWithScript(t, "#!/bin/sh\nexit 0\n"), testCommit)
+	state, err := UpdateAcme()
+	if err == nil || state.Method != "源码归档" || state.Version != "" || !strings.Contains(err.Error(), "已恢复旧版本") {
+		t.Fatalf("UpdateAcme() = %q, %q, %v", state.Method, state.Version, err)
 	}
 	if got := string(mustReadFile(t, filepath.Join(home, "acme.sh"))); !strings.Contains(got, "VER=3.1.0") {
 		t.Fatalf("old acme.sh was not restored:\n%s", got)
+	}
+	if ok, err := installedRevisionMatches(previous); err != nil || !ok {
+		t.Fatal("lost installed revision", err)
 	}
 	if got, err := AcmeVersion(); err != nil || got != "3.1.0" {
 		t.Fatalf("old version = %q, %v", got, err)
@@ -197,15 +232,31 @@ func TestUpdateAcmeUsesGitWhenRepoExists(t *testing.T) {
 	acmeRepoURL = repo
 	t.Cleanup(func() { acmeRepoURL = previousURL })
 
-	method, version, err := UpdateAcme()
-	if err != nil || method != "git 仓库" || version != "3.3.0" {
-		t.Fatalf("UpdateAcme() = %q, %q, %v", method, version, err)
+	state, err := UpdateAcme()
+	if err != nil || state.Method != "git 仓库" || state.Version != "3.3.0" {
+		t.Fatalf("UpdateAcme() = %q, %q, %v", state.Method, state.Version, err)
 	}
 	if got := string(mustReadFile(t, filepath.Join(home, "acme.sh"))); !strings.Contains(got, "VER=3.3.0") {
 		t.Fatalf("acme.sh was not updated by git:\n%s", got)
 	}
 	if got := string(mustReadFile(t, filepath.Join(StateDir(), "account.conf"))); got != "ACCOUNT_EMAIL='keep@example.org'\n" {
 		t.Fatalf("account.conf changed: %q", got)
+	}
+	first := state.Commit
+	state, err = UpdateAcme()
+	if err != nil || !state.Skipped || first != gitCommand(t, repo, "rev-parse", "HEAD") {
+		t.Fatal(state, err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "dnsapi", "dns_cf.sh"), []byte("changed"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	gitCommand(t, repo, "commit", "-qam", "plugin only")
+	state, err = UpdateAcme()
+	if err != nil || state.Skipped || state.Commit == first || state.Version != "3.3.0" {
+		t.Fatal(state, err)
+	}
+	if got := string(mustReadFile(t, filepath.Join(home, "dnsapi", "dns_cf.sh"))); got != "changed" {
+		t.Fatal(got)
 	}
 }
 
@@ -226,5 +277,16 @@ func TestRenewalStatusRejectsIncompleteJob(t *testing.T) {
 		if enabled, exists, err := RenewalStatus(); err != nil || !exists || enabled != tc.enabled {
 			t.Fatal(tc, enabled, exists, err)
 		}
+	}
+}
+
+func TestInvalidCommitNeverDownloads(t *testing.T) {
+	home := setupAcmeUpdateTest(t)
+	downloads := mockArchive(t, nil, "bad")
+	if _, err := UpdateAcme(); err == nil || downloads.Load() != 0 {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(mustReadFile(t, filepath.Join(home, "acme.sh"))), "3.1.0") {
+		t.Fatal("changed installation")
 	}
 }

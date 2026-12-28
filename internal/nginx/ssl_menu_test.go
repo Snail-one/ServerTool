@@ -75,6 +75,12 @@ func TestAutoUpdateFieldShowsLastResult(t *testing.T) {
 	if field.Value != "未开启" || !strings.Contains(field.Detail, "成功 · v3.2.0") || !strings.Contains(field.Detail, "git 仓库") {
 		t.Fatalf("success field = %+v", field)
 	}
+	if err := ssl.WriteAutoUpdateState(ssl.AutoUpdateState{Success: true, Version: "3.2.0", Skipped: true, Commit: strings.Repeat("a", 40)}); err != nil {
+		t.Fatal(err)
+	}
+	if field := sslAutoUpdateField(); !strings.Contains(field.Detail, "已是最新") || !strings.Contains(field.Detail, "aaaaaaaaaaaa") {
+		t.Fatal(field)
+	}
 	if err := ssl.WriteAutoUpdateState(ssl.AutoUpdateState{Time: "2026-12-27T04:17:00Z", Method: "源码归档", Success: false, Error: "network down"}); err != nil {
 		t.Fatal(err)
 	}

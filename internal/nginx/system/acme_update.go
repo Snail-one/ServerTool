@@ -24,13 +24,9 @@ func InstallAcmeProgram(method string) error {
 // records the result for display in the certificate management UI.
 func UpdateAcme() error {
 	return withCertificateLock(func() error {
-		method, version, err := ssl.UpdateAcme()
-		state := ssl.AutoUpdateState{
-			Time:    time.Now().Format(time.RFC3339),
-			Method:  method,
-			Success: err == nil,
-			Version: version,
-		}
+		state, err := ssl.UpdateAcme()
+		state.Time = time.Now().Format(time.RFC3339)
+		state.Success = err == nil
 		if err != nil {
 			state.Error = err.Error()
 		}
@@ -42,9 +38,13 @@ func UpdateAcme() error {
 			return err
 		}
 		if stateErr != nil {
-			return fmt.Errorf("acme.sh 已更新，但记录自动更新状态失败：%w", stateErr)
+			return fmt.Errorf("acme.sh 检查完成，但记录自动更新状态失败：%w", stateErr)
 		}
-		fmt.Println("acme.sh 已更新：" + version)
+		if state.Skipped {
+			fmt.Println("acme.sh 已是最新版本：" + state.Version)
+		} else {
+			fmt.Println("acme.sh 已更新：" + state.Version)
+		}
 		return nil
 	})
 }

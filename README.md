@@ -136,7 +136,7 @@ Docker 和 Podman 新安装时默认创建同一份兜底，启动前用所选�
 
 「更多配置 → 6」立即执行一次续签检查，等同于 `sudo snail renew-certificates`，会处理待执行的部署和重载动作。「更多配置 → 7」显示最近 30 次检查结果，包含手动检查。元数据异常的证书会单独报告，其余可用证书继续处理。证书详情显示上次检查、上次确认续签时间、连续失败次数和最近失败摘要。详情选项 5 通过本机 `127.0.0.1:443` 和站点域名核对实际返回的叶证书，泛域名需填写具体站点名。此检查仅覆盖本机该端口。
 
-「更多配置 → 4」可开启或关闭 acme.sh 自动更新：开启后写入 `/etc/cron.d/snailtool-acme-update`，每周日 04:17 以 root 执行 `snail update-acme`；已有 `.git` 目录且系统有 git 时使用 git 更新，否则使用官方源码归档。更新内容先下载或克隆到临时目录并校验，再替换程序文件；失败时恢复旧版本并保留证书续签流程。自动更新不修改 `AUTO_UPGRADE` 配置，也不启用 acme.sh 自带的自动升级任务，结果记录在 `/var/lib/snailtool/acme-update.json` 并显示在证书管理卡片中。关闭任务可在同一菜单操作，也可手动执行 `sudo rm -f /etc/cron.d/snailtool-acme-update`。更新 acme.sh（手动或自动）时，如果已配置 HTTP/HTTPS 代理或存在调用者/进程代理环境变量，git 和源码归档下载都会使用该代理。
+「更多配置 → 4」可开启或关闭 acme.sh 自动更新：开启后写入 `/etc/cron.d/snailtool-acme-update`，每周日 04:17 以 root 执行 `snail update-acme`；已有 `.git` 目录且系统有 git 时使用 git 更新，否则使用官方源码归档。每次先查询官方 master 分支的最新提交。Git 模式使用 `git ls-remote`，源码归档模式使用 GitHub API。若本地记录的提交和程序文件摘要均匹配，界面显示“已是最新”，跳过源码下载和替换。旧安装缺少记录时会完整更新一次。需要更新时按该提交下载到临时目录，替换失败会尝试恢复旧版本。远程提交查询失败时保留当前程序并记录错误。自动更新不修改 `AUTO_UPGRADE` 配置，也不启用 acme.sh 自带的自动升级任务，结果记录在 `/var/lib/snailtool/acme-update.json` 并显示在证书管理卡片中。关闭任务可在同一菜单操作，也可手动执行 `sudo rm -f /etc/cron.d/snailtool-acme-update`。更新 acme.sh（手动或自动）时，如果已配置 HTTP/HTTPS 代理或存在调用者/进程代理环境变量，git 和源码归档下载都会使用该代理。
 
 ### 站点列表中的配置来源
 

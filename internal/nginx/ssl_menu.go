@@ -355,7 +355,14 @@ func sslAutoUpdateField() ui.CardField {
 	}
 	if state.Success {
 		version := strings.TrimPrefix(state.Version, "v")
-		field.Detail = "上次 " + when + " · 成功 · v" + version
+		result := "成功"
+		if state.Skipped {
+			result = "已是最新"
+		}
+		field.Detail = "上次 " + when + " · " + result + " · v" + version
+		if len(state.Commit) >= 12 {
+			field.Detail += " · " + state.Commit[:12]
+		}
 		if state.Method != "" {
 			field.Detail += "（" + state.Method + "）"
 		}

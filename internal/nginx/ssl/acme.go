@@ -36,7 +36,7 @@ var (
 	acmeRepoURL           = "https://github.com/acmesh-official/acme.sh.git"
 	acmeRepoBranch        = "master"
 	acmeGitTimeout        = 5 * time.Minute
-	acmeArchiveURL        = "https://github.com/acmesh-official/acme.sh/archive/refs/heads/master.tar.gz"
+	acmeArchiveURL        = "https://github.com/acmesh-official/acme.sh/archive/"
 	defaultAcmeHTTPClient = &http.Client{Timeout: 2 * time.Minute}
 	acmeHTTPClient        = defaultAcmeHTTPClient
 )
@@ -131,7 +131,7 @@ func GitAvailable() bool {
 	return err == nil
 }
 
-func syncAcmeGit(ctx context.Context, git, dir string) error {
+func syncAcmeGit(ctx context.Context, git, dir, ref string) error {
 	if err := runAcmeGit(ctx, git, dir, "init", "-q"); err != nil {
 		return err
 	}
@@ -139,9 +139,13 @@ func syncAcmeGit(ctx context.Context, git, dir string) error {
 	if err := runAcmeGit(ctx, git, dir, "remote", "add", "origin", acmeRepoURL); err != nil {
 		return err
 	}
-	log.Info("正在通过 git 获取 acme.sh 官方仓库 " + acmeRepoBranch + " 分支")
-	log.Info("执行：git -C " + dir + " fetch --depth 1 origin " + acmeRepoBranch)
-	if err := runAcmeGit(ctx, git, dir, "fetch", "--depth", "1", "origin", acmeRepoBranch); err != nil {
+	label := ref + " 分支"
+	if ref != acmeRepoBranch {
+		label = "提交 " + ref
+	}
+	log.Info("正在通过 git 获取 acme.sh 官方仓库 " + label)
+	log.Info("执行：git -C " + dir + " fetch --depth 1 origin " + ref)
+	if err := runAcmeGit(ctx, git, dir, "fetch", "--depth", "1", "origin", ref); err != nil {
 		return err
 	}
 	log.Info("执行：git -C " + dir + " checkout -q -f -B " + acmeRepoBranch + " FETCH_HEAD")
@@ -176,7 +180,18 @@ func InstallAcme() error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), acmeGitTimeout)
 	defer cancel()
-	return syncAcmeGit(ctx, git, AcmeHome)
+	if err := syncAcmeGit(ctx, git, AcmeHome, acmeRepoBranch); err != nil {
+		return err
+	}
+	out, err := exec.CommandContext(ctx, git, "-C", AcmeHome, "rev-parse", "HEAD").Output()
+	if err != nil {
+		return err
+	}
+	sha, err := checkedCommit(strings.TrimSpace(string(out)))
+	if err != nil {
+		return err
+	}
+	return saveRevision(sha)
 }
 
 func runAcmeGit(ctx context.Context, git, dir string, args ...string) error {
@@ -196,9 +211,13 @@ func runAcmeGit(ctx context.Context, git, dir string, args ...string) error {
 	return fmt.Errorf("git %s 失败：%w", args[0], err)
 }
 
-func downloadAcmeArchive(staging string) (string, error) {
-	log.Info("正在下载 acme.sh 源码归档：" + acmeArchiveURL)
-	req, err := http.NewRequest(http.MethodGet, acmeArchiveURL, nil)
+func downloadAcmeArchive(staging, commit string) (string, error) {
+	if commit == "" {
+		commit = "refs/heads/" + acmeRepoBranch
+	}
+	archiveURL := acmeArchiveURL + commit + ".tar.gz"
+	log.Info("正在下载 acme.sh 源码归档：" + archiveURL)
+	req, err := http.NewRequest(http.MethodGet, archiveURL, nil)
 	if err != nil {
 		return "", err
 	}
@@ -241,11 +260,19 @@ func InstallAcmeFromArchive() error {
 		return fmt.Errorf("创建 acme.sh 临时目录失败: %w", err)
 	}
 	defer os.RemoveAll(staging)
-	root, err := downloadAcmeArchive(staging)
+	// Manual installation remains available when the GitHub API is unavailable.
+	commit, lookupErr := remoteCommit(context.Background(), "")
+	root, err := downloadAcmeArchive(staging, commit)
 	if err != nil {
 		return err
 	}
-	return publishAcme(root)
+	if err := publishAcme(root); err != nil {
+		return err
+	}
+	if lookupErr != nil {
+		return storage.RemoveRegularFile(revisionPath())
+	}
+	return saveRevision(commit)
 }
 
 func extractAcmeArchive(archive []byte, staging string) (string, error) {

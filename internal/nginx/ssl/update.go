@@ -112,6 +112,8 @@ func DisableAutoUpdate() error {
 }
 
 type AutoUpdateState struct {
+	Commit  string `json:"commit,omitempty"`
+	Skipped bool   `json:"skipped,omitempty"`
 	Time    string `json:"time"`
 	Method  string `json:"method"`
 	Success bool   `json:"success"`
@@ -149,53 +151,67 @@ func WriteAutoUpdateState(state AutoUpdateState) error {
 // UpdateAcme updates the installed acme.sh program using git when an existing
 // repository and git are available, otherwise the official source archive.
 // New files are staged and validated first; failures restore the old files.
-func UpdateAcme() (method, version string, err error) {
+func UpdateAcme() (state AutoUpdateState, err error) {
 	if _, err := AcmeBinary(); err != nil {
-		return "", "", fmt.Errorf("请先安装 acme.sh：%w", err)
+		return state, fmt.Errorf("请先安装 acme.sh：%w", err)
 	}
-	method = "源码归档"
-	if info, statErr := os.Lstat(filepath.Join(AcmeHome, ".git")); statErr == nil && info.IsDir() && GitAvailable() {
-		method = "git 仓库"
+	state.Method = "源码归档"
+	git := ""
+	if info, e := os.Lstat(filepath.Join(AcmeHome, ".git")); e == nil && info.IsDir() {
+		if path, e := exec.LookPath("git"); e == nil {
+			git = path
+			state.Method = "git 仓库"
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), acmeGitTimeout)
+	defer cancel()
+	commit, err := remoteCommit(ctx, git)
+	if err != nil {
+		return state, err
+	}
+	matches, err := installedRevisionMatches(commit)
+	if err != nil {
+		return state, err
+	}
+	if matches {
+		version, err := AcmeVersion()
+		if err == nil {
+			state.Version = version
+			state.Skipped = true
+			state.Commit = commit
+			return state, nil
+		}
 	}
 	release, err := tempguard.Use()
 	if err != nil {
-		return method, "", err
+		return state, err
 	}
 	defer release()
 	if _, err := prepareWorker(); err != nil {
-		return method, "", err
+		return state, err
 	}
 	staging, err := os.MkdirTemp("", "servertool-acme-update-*")
 	if err != nil {
-		return method, "", fmt.Errorf("创建 acme.sh 更新临时目录失败：%w", err)
+		return state, fmt.Errorf("创建 acme.sh 更新临时目录失败：%w", err)
 	}
 	defer os.RemoveAll(staging)
-	var root string
-	if method == "git 仓库" {
-		git, err := exec.LookPath("git")
-		if err != nil {
-			return method, "", fmt.Errorf("未找到 git：%w", err)
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), acmeGitTimeout)
-		defer cancel()
-		if err := syncAcmeGit(ctx, git, staging); err != nil {
-			return method, "", err
-		}
-		root = staging
+	root := staging
+	if git != "" {
+		err = syncAcmeGit(ctx, git, staging, commit)
 	} else {
-		root, err = downloadAcmeArchive(staging)
-		if err != nil {
-			return method, "", err
-		}
+		root, err = downloadAcmeArchive(staging, commit)
 	}
-	version, err = activateAcmeStage(root, staging)
 	if err != nil {
-		return method, "", err
+		return state, err
 	}
-	return method, version, nil
+	state.Version, err = activateAcmeStage(root, staging, commit)
+	if err == nil {
+		state.Commit = commit
+	}
+	return state, err
 }
 
-func activateAcmeStage(root, workDir string) (string, error) {
+func activateAcmeStage(root, workDir, commit string) (string, error) {
 	stageScript := filepath.Join(root, "acme.sh")
 	info, err := os.Lstat(stageScript)
 	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
@@ -210,7 +226,7 @@ func activateAcmeStage(root, workDir string) (string, error) {
 		return "", err
 	}
 	var saved []savedEntry
-	for _, name := range acmeProgramEntries() {
+	for _, name := range append(acmeProgramEntries(), filepath.Base(revisionPath())) {
 		source := filepath.Join(AcmeHome, name)
 		existing, err := os.Lstat(source)
 		if os.IsNotExist(err) {
@@ -273,6 +289,9 @@ func activateAcmeStage(root, workDir string) (string, error) {
 	version, err := AcmeVersion()
 	if err != nil {
 		return "", rollback(fmt.Errorf("更新后无法读取 acme.sh 版本：%w", err))
+	}
+	if err := saveRevision(commit); err != nil {
+		return "", rollback(fmt.Errorf("写入 acme.sh 提交记录失败：%w", err))
 	}
 	return version, nil
 }
