@@ -107,11 +107,7 @@ func Run(view *ui.UI) error {
 				ui.RunAction(view, "安装 vnStat 失败，已返回 vnStat", func() error { return install(view) })
 			}
 			status = inspect()
-		case "2":
-			if !status.Installed {
-				invalid = true
-				continue
-			}
+		case "r":
 			status = inspect()
 		case "e":
 			if !status.Installed || !status.Systemd || status.ServiceActive && status.ServiceEnabled {
@@ -169,21 +165,21 @@ func draw(status Status) {
 	ui.MenuSection("工具操作")
 	if status.Installed {
 		ui.MenuOptionHint("1", "查看流量", "执行 vnstat 查看流量概览")
-		ui.MenuOptionHint("2", "重新检测工具", "重新读取程序路径、版本和服务状态")
 	} else {
 		ui.MenuOptionHint("1", "安装 vnStat", "使用系统软件源安装 "+vnstatPackage)
 	}
-	canEnableService := status.Installed && status.Systemd && !(status.ServiceActive && status.ServiceEnabled)
-	canDisableService := status.Installed && status.Systemd && (status.ServiceActive || status.ServiceEnabled)
-	if canEnableService || canDisableService {
-		fmt.Println()
-		ui.MenuSection("快捷操作")
-		if canEnableService {
-			ui.MenuShortcutHint("e", "启用并启动 vnStat 服务", "执行 systemctl enable --now vnstat")
-		}
-		if canDisableService {
-			ui.MenuShortcutHint("x", "停止并禁用 vnStat 服务", "执行 systemctl disable --now vnstat，保留数据库")
-		}
+	fmt.Println()
+	ui.MenuSection("快捷操作")
+	refreshHint := "重新检测 vnStat 是否已安装"
+	if status.Installed {
+		refreshHint = "重新读取程序路径、版本和服务状态"
+	}
+	ui.MenuShortcutHint("r", "刷新状态", refreshHint)
+	if status.Installed && status.Systemd && !(status.ServiceActive && status.ServiceEnabled) {
+		ui.MenuShortcutHint("e", "启用并启动 vnStat 服务", "执行 systemctl enable --now vnstat")
+	}
+	if status.Installed && status.Systemd && (status.ServiceActive || status.ServiceEnabled) {
+		ui.MenuShortcutHint("x", "停止并禁用 vnStat 服务", "执行 systemctl disable --now vnstat，保留数据库")
 	}
 	ui.MenuExit("0/q", "返回网络管理")
 }

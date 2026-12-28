@@ -196,17 +196,35 @@ func TestDrawSeparatesNumericAndShortcutActions(t *testing.T) {
 	}
 	toolSection := output[toolIndex:shortcutIndex]
 	shortcutSection := output[shortcutIndex:]
-	for _, item := range []string{"查看流量", "重新检测工具"} {
-		if !strings.Contains(toolSection, item) {
-			t.Fatalf("numeric action %q missing from 工具操作:\n%s", item, output)
-		}
+	if !strings.Contains(toolSection, "查看流量") || strings.Contains(toolSection, "重新检测工具") {
+		t.Fatalf("numeric actions should only contain 查看流量:\n%s", output)
 	}
-	for _, item := range []string{"启用并启动 vnStat 服务", "停止并禁用 vnStat 服务"} {
+	for _, item := range []string{"刷新状态", "启用并启动 vnStat 服务", "停止并禁用 vnStat 服务"} {
 		if strings.Contains(toolSection, item) {
 			t.Fatalf("shortcut %q should not be in 工具操作:\n%s", item, output)
 		}
 		if !strings.Contains(shortcutSection, item) {
 			t.Fatalf("shortcut %q missing from 快捷操作:\n%s", item, output)
 		}
+	}
+}
+
+func TestRunRefreshesStatusWithShortcut(t *testing.T) {
+	restoreDependencies(t)
+	commandExists = func(name string) bool { return name == "vnstat" || name == "apt-get" }
+	versionCalls := 0
+	programOutput = func(name string, args ...string) (string, error) {
+		if name == "vnstat" && reflect.DeepEqual(args, []string{"--version"}) {
+			versionCalls++
+			return "vnStat 2.12\n", nil
+		}
+		return "", nil
+	}
+	view := newUIWithInput(t, "r\nq\n")
+	if err := Run(view); !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatalf("Run() error = %v", err)
+	}
+	if versionCalls != 2 {
+		t.Fatalf("version calls = %d, want 2", versionCalls)
 	}
 }
