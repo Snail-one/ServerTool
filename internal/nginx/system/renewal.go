@@ -88,80 +88,58 @@ func RenewCertificates() error {
 			return err
 		}
 		certs, listErr := ssl.ListAvailable()
-		now := time.Now()
-		dueBefore := map[string]bool{}
-		for i := range certs {
-			cert := &certs[i]
+		// acme.sh owns scheduling, including CA changes to the ARI window.
+		before := make(map[string]string)
+		var fingerprintErr error
+		for _, cert := range certs {
 			if cert.Source != "acme" {
 				continue
 			}
-			// Keep checking an unchanged leaf even if acme.sh advanced its schedule.
-			if cert.PendingLeaf != "" {
-				dueBefore[cert.Domain] = true
+			digest, e := leafFingerprint(cert.Cert)
+			if e != nil {
+				fingerprintErr = errors.Join(fingerprintErr, fmt.Errorf("%s 读取原证书指纹失败：%w", cert.Domain, e))
 				continue
 			}
-			if next, ok, err := ssl.NextRenewalTime(cert.Domain); err == nil && ok && !next.After(now) {
-				dueBefore[cert.Domain] = true
-				if digest, e := leafFingerprint(cert.Cert); e == nil {
-					cert.PendingLeaf = digest
-				}
-			}
+			before[cert.Domain] = digest
 		}
 		// A failed authorization for one domain must not block other renewals.
 		cronErr := ssl.RunAcme(nil, "--cron")
 		deployFailures, deployErr := m.deployRoundErrors(certs)
-		trackingErr := m.recordRenewalOutcome(certs, dueBefore, cronErr, deployFailures)
-		return errors.Join(listErr, cronErr, deployErr, trackingErr)
+		trackingErr := recordRenewalOutcome(certs, before, cronErr, deployFailures)
+		return errors.Join(listErr, fingerprintErr, cronErr, deployErr, trackingErr)
 	})
 }
 
-func (m manager) recordRenewalOutcome(certs []ssl.Certificate, dueBefore map[string]bool, cronErr error, deployFailures map[string]error) error {
+func recordRenewalOutcome(certs []ssl.Certificate, before map[string]string, cronErr error, deployFailures map[string]error) error {
 	var trackingErr error
-	now := time.Now()
+	now := time.Now().Unix()
 	for _, cert := range certs {
 		if cert.Source != "acme" {
 			continue
 		}
 		failure := deployFailures[cert.Domain]
-		fromDeploy := failure != nil
-		if failure == nil {
-			next, ok, err := ssl.NextRenewalTime(cert.Domain)
-			switch {
-			case err != nil:
-				failure = fmt.Errorf("读取续签时间失败：%w", err)
-			case !ok:
-				failure = fmt.Errorf("缺少有效的下次续签时间")
-			case !next.After(now):
-				if cronErr != nil {
-					failure = cronErr
-				} else {
-					failure = fmt.Errorf("acme.sh 未更新下次续签时间")
-				}
-			}
-		}
-		if failure == nil && cert.PendingLeaf != "" {
+		changed := false
+		if old, ok := before[cert.Domain]; ok {
 			after, err := leafFingerprint(cert.Cert)
 			if err != nil {
-				failure = err
-			} else if after == cert.PendingLeaf {
-				failure = fmt.Errorf("已到续签时间，但证书未更换")
+				failure = errors.Join(failure, err)
+				trackingErr = errors.Join(trackingErr, fmt.Errorf("%s 读取部署后证书指纹失败：%w", cert.Domain, err))
+			} else if old != after {
+				changed = true
+				cert.RenewedAt = now
 			}
 		}
-		if failure != nil && !fromDeploy {
-			trackingErr = errors.Join(trackingErr, fmt.Errorf("%s 续签失败：%w", cert.Domain, failure))
-		}
-		cert.CheckedAt = now.Unix()
-		cert.RenewFailed = failure != nil
+		cert.CheckedAt = now
+		// A batch error cannot identify which unchanged domains failed.
+		// Preserve their previous status and report the error in run history.
 		if failure != nil {
+			cert.RenewFailed = true
 			cert.Failures++
 			cert.LastError = ssl.BriefError(failure)
-		} else {
-			cert.PendingLeaf = ""
+		} else if changed || cronErr == nil {
+			cert.RenewFailed = false
 			cert.Failures = 0
 			cert.LastError = ""
-			if dueBefore[cert.Domain] {
-				cert.RenewedAt = now.Unix()
-			}
 		}
 		if err := ssl.WriteMeta(cert); err != nil {
 			trackingErr = errors.Join(trackingErr, fmt.Errorf("记录 %s 续签状态失败：%w", cert.Domain, err))

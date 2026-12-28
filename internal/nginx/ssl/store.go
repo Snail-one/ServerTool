@@ -32,7 +32,6 @@ type Certificate struct {
 	Source      string `json:"source"`
 	Provider    string `json:"provider,omitempty"`
 	RenewFailed bool   `json:"renew_failed,omitempty"`
-	PendingLeaf string `json:"pending_leaf_sha256,omitempty"`
 	CheckedAt   int64  `json:"checked_at,omitempty"`
 	RenewedAt   int64  `json:"renewed_at,omitempty"`
 	Failures    int    `json:"consecutive_failures,omitempty"`
