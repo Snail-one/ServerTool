@@ -10,6 +10,7 @@ import (
 
 	configproxy "snail_tool/internal/configuration/proxy"
 	"snail_tool/internal/storage"
+	"snail_tool/internal/system"
 )
 
 // Day is 1 (Monday) through 7 (Sunday), or 8 for every day.
@@ -169,11 +170,16 @@ func SaveUpdateProxy(p UpdateProxy) error {
 	return storage.AtomicWriteFile(path, append(data, '\n'), storage.AtomicWriteOptions{Mode: 0600, ForceMode: true})
 }
 
-func (p UpdateProxy) resolve() (string, error) {
-	if p.Direct || p.URL != "" {
-		return p.URL, nil
+func (p UpdateProxy) resolve() string {
+	if p.Direct {
+		return ""
 	}
-	return updateProxyURL()
+	if p.URL != "" {
+		return p.URL
+	}
+	account, _ := system.CurrentTargetUser()
+	value, _ := configproxy.CurrentProxyURL(account)
+	return value
 }
 
 func FallbackBlocked() bool {

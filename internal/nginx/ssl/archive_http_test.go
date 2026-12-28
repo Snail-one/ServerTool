@@ -103,7 +103,7 @@ func TestArchiveProxyRetryPerRequest(t *testing.T) {
 			if !tc.fail && state.Commit != testCommit {
 				t.Fatal(state)
 			}
-			if got, e := updateProxyURL(); e != nil || got != envProxy {
+			if got := (UpdateProxy{}).resolve(); got != envProxy {
 				t.Fatal("proxy changed")
 			}
 			mu.Lock()

@@ -28,11 +28,7 @@ func (p UpdateProxy) remoteCommit(ctx context.Context, git string) (string, erro
 	if git != "" {
 		ref := "refs/heads/" + acmeRepoBranch
 		cmd := exec.CommandContext(ctx, git, "ls-remote", "--exit-code", "--refs", acmeRepoURL, ref)
-		env, err := p.acmeUpdateEnv(append(os.Environ(), "GIT_TERMINAL_PROMPT=0"))
-		if err != nil {
-			return "", err
-		}
-		cmd.Env = env
+		cmd.Env = p.acmeUpdateEnv(append(os.Environ(), "GIT_TERMINAL_PROMPT=0"))
 		out, err := cmd.Output()
 		if err != nil {
 			return "", fmt.Errorf("查询 acme.sh 远程提交失败：%w", err)

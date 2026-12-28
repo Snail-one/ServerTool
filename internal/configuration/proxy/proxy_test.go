@@ -302,3 +302,16 @@ func TestCurrentProxyURL(t *testing.T) {
 		t.Fatalf("CurrentProxyURL() = %q, want %q", got, want)
 	}
 }
+
+func TestProxyCredentialsArePrivateInShell(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".bashrc")
+	if err := os.WriteFile(path, nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeProxyBlockReplacingUnmanaged(path, "http://alice:secret@localhost:7890"); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal(info, err)
+	}
+}

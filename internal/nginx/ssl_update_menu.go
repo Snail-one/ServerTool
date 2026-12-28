@@ -28,7 +28,7 @@ func updateProxyField() ui.CardField {
 		field.Detail = configproxy.MaskProxyURL(p.URL)
 	default:
 		field.Value = "跟随现有配置"
-		field.Detail = "优先使用任务环境变量，其次读取共享代理和任务用户的 .bashrc"
+		field.Detail = "优先使用任务环境变量，定时任务再读取 root 的 .bashrc"
 	}
 	return field
 }
@@ -141,7 +141,7 @@ func autoUpdateProxySettings(v *ui.UI) error {
 				ui.CardField{Label: "源码归档", Value: fallback, Detail: "使用代理时，API 查询和下载分别重试，Git 不自动降级"},
 				ui.CardField{Label: "适用范围", Value: "定时更新与立即检查，不影响手动安装或证书续签"})
 			fmt.Println()
-			ui.MenuOptionHint("1", "跟随现有配置", "清除专用地址，使用任务环境或共享代理")
+			ui.MenuOptionHint("1", "跟随现有配置", "清除专用地址，使用任务环境或用户的 .bashrc")
 			ui.MenuOptionHint("2", "设置专用代理", "仅用于 acme.sh 程序更新")
 			ui.MenuOptionHint("3", "仅直连", "清除专用地址并忽略代理环境变量")
 			if choices["4"] != "" {

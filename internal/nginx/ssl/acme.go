@@ -197,11 +197,7 @@ func InstallAcme() error {
 func (p UpdateProxy) runAcmeGit(ctx context.Context, git, dir string, args ...string) error {
 	full := append([]string{"-C", dir, "-c", "core.hooksPath=/dev/null"}, args...)
 	cmd := exec.CommandContext(ctx, git, full...)
-	env, err := p.acmeUpdateEnv(append(os.Environ(), "GIT_TERMINAL_PROMPT=0"))
-	if err != nil {
-		return err
-	}
-	cmd.Env = env
+	cmd.Env = p.acmeUpdateEnv(append(os.Environ(), "GIT_TERMINAL_PROMPT=0"))
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		return nil

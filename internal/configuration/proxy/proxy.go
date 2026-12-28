@@ -93,7 +93,6 @@ func ConfigureProxy(view *ui.UI) error {
 		ui.PromptStep{Run: func() error {
 			var err error
 			draw("设置代理地址")
-			fmt.Println("保存后也将用于本机 acme.sh 程序更新，替换此前保存的更新代理。")
 			proxyURL, err = promptEnvironmentProxyURL(view.Ask)
 			return err
 		}},
@@ -113,15 +112,10 @@ func ConfigureProxy(view *ui.UI) error {
 	if err := system.ChownPath(bashrc, account, false); err != nil {
 		return err
 	}
-	if err := saveUpdateProxy(account, proxyURL); err != nil {
-		return fmt.Errorf("用户代理已写入，保存 acme.sh 更新代理失败：%w", err)
-	}
-
 	fmt.Println()
 	ui.PrintSuccessCard("代理配置完成",
 		ui.CardField{Label: "配置文件", Value: bashrc},
 		ui.CardField{Label: "代理地址", Value: maskProxyURL(proxyURL)},
-		ui.CardField{Label: "acme.sh 更新代理", Value: "已同步，定时任务下次执行时生效"},
 		ui.CardField{Label: "立即生效", Value: "source " + bashrc},
 	)
 	return nil
@@ -136,6 +130,9 @@ func CurrentProxyURL(account *system.Account) (string, bool) {
 		return proxyURL, true
 	}
 
+	if account == nil {
+		return "", false
+	}
 	return ConfiguredProxyURL(account)
 }
 

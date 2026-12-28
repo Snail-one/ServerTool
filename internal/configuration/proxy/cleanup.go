@@ -22,13 +22,6 @@ func Cleanup(account *system.Account) error {
 	for _, name := range ProxyCleanupEnvNames() {
 		_ = os.Unsetenv(name)
 	}
-	removed, err := clearUpdateProxy(account)
-	if err != nil {
-		return err
-	}
-	if removed {
-		log.Info("已清理该用户保存的 acme.sh 更新代理")
-	}
 	if changed {
 		log.Info("已清理代理托管配置：", bashrc)
 		ui.PrintWarningCard("代理清理提示",
@@ -36,7 +29,7 @@ func Cleanup(account *system.Account) error {
 			ui.CardField{Label: "当前终端", Value: "已有代理变量可能仍然存在"},
 			ui.CardField{Label: "生效方式", Value: "重新登录或手动 unset"},
 		)
-	} else if !removed {
+	} else {
 		log.Info("未发现代理托管配置，跳过")
 	}
 	return nil

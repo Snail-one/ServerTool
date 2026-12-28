@@ -20,10 +20,7 @@ func retryHTTPStatus(code int) bool {
 // Select the route independently for every GET. A failed API proxy must
 // never change how the subsequent archive download starts.
 func (p UpdateProxy) getAcmeSource(ctx context.Context, operation, address string, limit int64) ([]byte, error) {
-	proxy, err := p.resolve()
-	if err != nil {
-		return nil, err
-	}
+	proxy := p.resolve()
 	client, err := acmeUpdateHTTPClient(proxy)
 	if err != nil {
 		return nil, err

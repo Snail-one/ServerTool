@@ -10,7 +10,7 @@ import (
 )
 
 func TestCleanupRemovesManagedBlockAndCurrentEnv(t *testing.T) {
-	isolateUpdateProxy(t)
+	clearProxyEnv(t)
 	t.Setenv("HTTP_PROXY", "http://127.0.0.1:8888")
 	t.Setenv("NO_PROXY", "localhost,127.0.0.1")
 	t.Setenv("no_proxy", "localhost,127.0.0.1")
@@ -47,7 +47,7 @@ func TestCleanupRemovesManagedBlockAndCurrentEnv(t *testing.T) {
 }
 
 func TestCleanupKeepsEmptyManagedFile(t *testing.T) {
-	isolateUpdateProxy(t)
+	clearProxyEnv(t)
 
 	home := t.TempDir()
 	account := &system.Account{Name: "test", Home: home}

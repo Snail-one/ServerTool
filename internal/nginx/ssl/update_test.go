@@ -1,7 +1,6 @@
 package ssl
 
 import (
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -80,10 +79,7 @@ func TestAcmeUpdateProxyHandling(t *testing.T) {
 	t.Setenv("http_proxy", "")
 	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:7890")
 	t.Setenv("https_proxy", "")
-	env, err := (UpdateProxy{}).acmeUpdateEnv([]string{"KEEP=1", "http_proxy=http://old:1", "HTTPS_PROXY=http://old:2"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	env := (UpdateProxy{}).acmeUpdateEnv([]string{"KEEP=1", "http_proxy=http://old:1", "HTTPS_PROXY=http://old:2"})
 	values := map[string]string{}
 	for _, item := range env {
 		name, value, ok := strings.Cut(item, "=")
@@ -98,10 +94,7 @@ func TestAcmeUpdateProxyHandling(t *testing.T) {
 	previous := acmeHTTPClient
 	acmeHTTPClient = defaultAcmeHTTPClient
 	t.Cleanup(func() { acmeHTTPClient = previous })
-	proxy, err := updateProxyURL()
-	if err != nil {
-		t.Fatal(err)
-	}
+	proxy := (UpdateProxy{}).resolve()
 	client, err := acmeUpdateHTTPClient(proxy)
 	if err != nil {
 		t.Fatal(err)
@@ -305,15 +298,34 @@ func TestInvalidCommitNeverDownloads(t *testing.T) {
 func TestUpdateProxyReadFailureStopsNetwork(t *testing.T) {
 	setupAcmeUpdateTest(t)
 	downloads := mockArchive(t, testAcmeArchive(t), testCommit)
-	previous := updateProxyURL
-	t.Cleanup(func() { updateProxyURL = previous })
-	failure := errors.New("invalid shared proxy")
-	updateProxyURL = func() (string, error) { return "", failure }
-	if _, err := UpdateAcme(); !errors.Is(err, failure) || downloads.Load() != 0 {
-		t.Fatal("archive update ignored proxy failure", err)
+	if err := os.WriteFile(updateProxyFile(), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
 	}
-	if env, err := (UpdateProxy{}).acmeUpdateEnv(nil); !errors.Is(err, failure) || env != nil {
-		t.Fatal("git environment ignored proxy failure", err)
+	if _, err := UpdateAcme(); err == nil || downloads.Load() != 0 {
+		t.Fatal("invalid dedicated proxy ignored", err)
+	}
+}
+
+func TestLegacyProxyIsIgnored(t *testing.T) {
+	setupAcmeUpdateTest(t)
+	path := filepath.Join(filepath.Dir(AcmeUpdateStatePath), "update-proxy.json")
+	const original = `{"owner":"test","url":"http://legacy.example.org:8080"}`
+	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ReadUpdateProxy(); err != nil || got != (UpdateProxy{}) {
+		t.Fatal("unexpected migration", err)
+	}
+	if _, err := os.Stat(updateProxyFile()); !os.IsNotExist(err) {
+		t.Fatal("created a new settings file", err)
+	}
+	for _, p := range []UpdateProxy{{URL: "http://localhost:7890"}, {Direct: true}, {}} {
+		if err := SaveUpdateProxy(p); err != nil {
+			t.Fatal(err)
+		}
+		if got := string(mustReadFile(t, path)); got != original {
+			t.Fatal("modified legacy proxy")
+		}
 	}
 }
 
@@ -379,13 +391,13 @@ func TestUpdateProxyOverride(t *testing.T) {
 	if err != nil || got != p {
 		t.Fatal(err)
 	}
-	env, err := got.acmeUpdateEnv([]string{"ALL_PROXY=old", "HTTPS_PROXY=old", "NO_PROXY=*"})
-	if err != nil || strings.Contains(strings.Join(env, " "), "old") || !strings.Contains(strings.Join(env, " "), "HTTPS_PROXY="+addr) {
-		t.Fatal("custom proxy did not override environment", err)
+	env := got.acmeUpdateEnv([]string{"ALL_PROXY=old", "HTTPS_PROXY=old", "NO_PROXY=*"})
+	if strings.Contains(strings.Join(env, " "), "old") || !strings.Contains(strings.Join(env, " "), "HTTPS_PROXY="+addr) {
+		t.Fatal("custom proxy did not override environment")
 	}
-	env, err = (UpdateProxy{Direct: true}).acmeUpdateEnv(env)
-	if err != nil || strings.Contains(strings.Join(env, " "), "secret") {
-		t.Fatal("direct mode retained proxy", err)
+	env = (UpdateProxy{Direct: true}).acmeUpdateEnv(env)
+	if strings.Contains(strings.Join(env, " "), "secret") {
+		t.Fatal("direct mode retained proxy")
 	}
 	if err := SaveUpdateProxy(UpdateProxy{}); err != nil {
 		t.Fatal(err)

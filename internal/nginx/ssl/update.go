@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	configproxy "snail_tool/internal/configuration/proxy"
 	"snail_tool/internal/storage"
 	"snail_tool/internal/tempguard"
 )
@@ -26,15 +25,10 @@ var (
 	autoUpdateBinary       = func() (string, error) { return serverBinaryForCron("自动更新") }
 )
 
-var updateProxyURL = configproxy.UpdateProxyURL
-
-func (p UpdateProxy) acmeUpdateEnv(base []string) ([]string, error) {
-	proxyURL, err := p.resolve()
-	if err != nil {
-		return nil, err
-	}
+func (p UpdateProxy) acmeUpdateEnv(base []string) []string {
+	proxyURL := p.resolve()
 	if proxyURL == "" && !p.Direct {
-		return base, nil
+		return base
 	}
 	env := make([]string, 0, len(base)+4)
 	for _, item := range base {
@@ -52,14 +46,14 @@ func (p UpdateProxy) acmeUpdateEnv(base []string) ([]string, error) {
 		env = append(env, item)
 	}
 	if p.Direct {
-		return append(env, "NO_PROXY=*", "no_proxy=*"), nil
+		return append(env, "NO_PROXY=*", "no_proxy=*")
 	}
 	return append(env,
 		"http_proxy="+proxyURL,
 		"https_proxy="+proxyURL,
 		"HTTP_PROXY="+proxyURL,
 		"HTTPS_PROXY="+proxyURL,
-	), nil
+	)
 }
 
 func acmeUpdateHTTPClient(proxyURL string) (*http.Client, error) {
