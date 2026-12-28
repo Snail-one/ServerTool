@@ -217,31 +217,9 @@ func downloadAcmeArchive(staging, commit string) (string, error) {
 	}
 	archiveURL := acmeArchiveURL + commit + ".tar.gz"
 	log.Info("正在下载 acme.sh 源码归档：" + archiveURL)
-	req, err := http.NewRequest(http.MethodGet, archiveURL, nil)
+	archive, err := getAcmeSource(context.Background(), "下载 acme.sh 归档", archiveURL, maxAcmeArchiveSize)
 	if err != nil {
 		return "", err
-	}
-	client, err := acmeUpdateHTTPClient()
-	if err != nil {
-		return "", err
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("下载 acme.sh 失败: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("下载 acme.sh 失败: HTTP %s", resp.Status)
-	}
-	if resp.ContentLength > maxAcmeArchiveSize {
-		return "", fmt.Errorf("acme.sh 归档超过大小限制")
-	}
-	archive, err := io.ReadAll(io.LimitReader(resp.Body, maxAcmeArchiveSize+1))
-	if err != nil {
-		return "", fmt.Errorf("下载 acme.sh 失败: %w", err)
-	}
-	if len(archive) > maxAcmeArchiveSize {
-		return "", fmt.Errorf("acme.sh 归档超过大小限制")
 	}
 	log.Info(fmt.Sprintf("源码归档下载完成（%d 字节），正在解压并安装 acme.sh", len(archive)))
 	return extractAcmeArchive(archive, staging)

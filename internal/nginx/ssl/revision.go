@@ -6,9 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"io/fs"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,28 +39,16 @@ func remoteCommit(ctx context.Context, git string) (string, error) {
 		}
 		return checkedCommit(fields[0])
 	}
-	client, err := acmeUpdateHTTPClient()
+	data, err := getAcmeSource(ctx, "查询 acme.sh 远程提交", acmeRefURL+acmeRepoBranch, 64<<10)
 	if err != nil {
 		return "", err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, acmeRefURL+acmeRepoBranch, nil)
-	if err != nil {
-		return "", err
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("查询 acme.sh 远程提交失败：%w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("查询 acme.sh 远程提交失败：HTTP %s", resp.Status)
 	}
 	var ref struct {
 		Object struct {
 			SHA string `json:"sha"`
 		} `json:"object"`
 	}
-	if err = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&ref); err != nil {
+	if err = json.Unmarshal(data, &ref); err != nil {
 		return "", fmt.Errorf("解析 acme.sh 远程提交失败：%w", err)
 	}
 	return checkedCommit(ref.Object.SHA)

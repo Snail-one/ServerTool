@@ -91,7 +91,7 @@ func TestAcmeUpdateProxyHandling(t *testing.T) {
 	previous := acmeHTTPClient
 	acmeHTTPClient = defaultAcmeHTTPClient
 	t.Cleanup(func() { acmeHTTPClient = previous })
-	client, err := acmeUpdateHTTPClient()
+	client, err := acmeUpdateHTTPClient(updateProxyURL())
 	if err != nil {
 		t.Fatal(err)
 	}

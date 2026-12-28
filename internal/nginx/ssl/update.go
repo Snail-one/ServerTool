@@ -65,8 +65,7 @@ func acmeUpdateEnv(base []string) []string {
 	)
 }
 
-func acmeUpdateHTTPClient() (*http.Client, error) {
-	proxyURL := updateProxyURL()
+func acmeUpdateHTTPClient(proxyURL string) (*http.Client, error) {
 	if proxyURL == "" || acmeHTTPClient != defaultAcmeHTTPClient {
 		return acmeHTTPClient, nil
 	}
@@ -76,6 +75,13 @@ func acmeUpdateHTTPClient() (*http.Client, error) {
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = http.ProxyURL(parsed)
+	// HTTPS CONNECT failures otherwise surface as generic transport errors.
+	transport.OnProxyConnectResponse = func(_ context.Context, _ *url.URL, _ *http.Request, resp *http.Response) error {
+		if resp.StatusCode != http.StatusOK && !retryHTTPStatus(resp.StatusCode) {
+			return fmt.Errorf("%w：HTTP %d", errProxyRejected, resp.StatusCode)
+		}
+		return nil
+	}
 	return &http.Client{Timeout: acmeHTTPClient.Timeout, Transport: transport}, nil
 }
 
