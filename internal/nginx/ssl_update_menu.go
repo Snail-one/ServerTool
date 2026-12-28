@@ -48,7 +48,8 @@ func autoUpdateSettings(v *ui.UI) error {
 		}
 		groups := []common.MenuGroup{
 			{Title: "更新计划", Items: []string{toggle, "设置执行时间"}, Hints: []string{"仅控制 acme.sh 程序更新", schedule.String() + " · 服务器本地时间"}},
-			{Title: "执行与连接", Items: []string{"立即检查并更新", "自动更新代理配置"}, Hints: []string{"检查最新提交，按需安装", updateProxyField().Value}},
+			{Title: "网络设置", Items: []string{"自动更新代理配置"}, Hints: []string{updateProxyField().Value}},
+			{Title: "手动操作", Items: []string{"立即检查并更新"}, Hints: []string{"检查最新提交，按需安装"}},
 		}
 		choice, err := common.PickGroupsPage(v, groups, func() {
 			ui.StartPage("Nginx", "SSL 证书管理", "更多配置", "自动更新配置")
@@ -64,14 +65,14 @@ func autoUpdateSettings(v *ui.UI) error {
 		case 1:
 			ui.RunAction(v, "设置执行时间失败", func() error { return setUpdateSchedule(v) })
 		case 2:
+			ui.RunAction(v, "设置更新代理失败", func() error { return autoUpdateProxySettings(v) })
+		case 3:
 			ui.RunAction(v, "更新 acme.sh 失败", func() error {
 				if err := common.Confirm(v, "立即检查并按需更新 acme.sh？"); err != nil {
 					return err
 				}
 				return nginxsystem.UpdateAcme()
 			})
-		case 3:
-			ui.RunAction(v, "设置更新代理失败", func() error { return autoUpdateProxySettings(v) })
 		}
 	}
 	return ui.ErrReturnToMenu
@@ -141,7 +142,7 @@ func autoUpdateProxySettings(v *ui.UI) error {
 			groups = append(groups, common.MenuGroup{Title: "源码归档重试", Items: []string{toggle}, Hints: []string{"API 查询与下载分别处理，Git 不降级"}})
 		}
 		choice, err := common.PickGroupsPage(v, groups, func() {
-			ui.StartPage("Nginx", "SSL 证书管理", "更多配置", "自动更新代理配置")
+			ui.StartPage("Nginx", "SSL 证书管理", "更多配置", "自动更新配置", "自动更新代理配置")
 			ui.PrintInfoCard("程序更新连接", updateProxyField(), ui.CardField{Label: "源码归档", Value: fallback})
 			fmt.Println()
 		})
@@ -205,7 +206,7 @@ func toggleCertificateProxy(v *ui.UI) error {
 	if err != nil {
 		return err
 	}
-	ui.StartPage("Nginx", "SSL 证书管理", "更多配置", "证书代理开关")
+	ui.StartPage("Nginx", "SSL 证书管理", "更多配置", "自动续签配置", "证书代理配置")
 	ui.PrintInfoCard("证书代理", certificateProxyField(),
 		ui.CardField{Label: "适用范围", Value: "证书申请、续签和 DNS API 验证"},
 		ui.CardField{Label: "连接方式", Value: "代理失败时不自动直连，不改变程序更新设置"})

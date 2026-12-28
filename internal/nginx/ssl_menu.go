@@ -132,7 +132,7 @@ func sslMoreSettings(v *ui.UI) error {
 		case "2":
 			ui.RunAction(v, "设置默认邮箱失败", func() error { return setDefaultEmail(v) })
 		case "3":
-			ui.RunAction(v, "切换自动续签失败", func() error { return toggleRenewal(v) })
+			ui.RunAction(v, "自动续签配置失败", func() error { return autoRenewalSettings(v) })
 		case "4":
 			ui.RunAction(v, "自动更新配置失败", func() error { return autoUpdateSettings(v) })
 		case "5":
@@ -155,10 +155,6 @@ func sslMoreSettings(v *ui.UI) error {
 			})
 		case "7":
 			ui.RunAction(v, "读取续签记录失败", showRenewals)
-		case "8":
-			ui.RunAction(v, "自动更新代理配置失败", func() error { return autoUpdateProxySettings(v) })
-		case "9":
-			ui.RunAction(v, "切换证书代理失败", func() error { return toggleCertificateProxy(v) })
 		}
 	}
 	return ui.ErrReturnToMenu
@@ -213,12 +209,9 @@ func sslMoreChoice(v *ui.UI, cronInstalled bool) (string, error) {
 	} else if email == "" {
 		email = "未设置"
 	}
-	renew := "启用全部自动续签"
-	renewHint := "每天 03:23 检查所有 acme.sh 证书"
-	if enabled, _, err := ssl.RenewalStatus(); err != nil {
-		renew, renewHint = "自动续签", "任务读取失败"
-	} else if enabled {
-		renew = "关闭全部自动续签"
+	renewHint := "任务读取失败"
+	if enabled, exists, err := ssl.RenewalStatus(); err == nil {
+		renewHint = sslRenewalField(enabled, exists).Value + " · 每天 03:23 · 证书代理" + certificateProxyField().Value
 	}
 	updateHint := "acme.sh · " + sslAutoUpdateField().Value
 	if schedule, err := ssl.AutoUpdateSchedule(); err == nil {
@@ -230,9 +223,8 @@ func sslMoreChoice(v *ui.UI, cronInstalled bool) (string, error) {
 	}
 	groups := []common.MenuGroup{
 		{Title: "程序与账户", Items: []string{program, "默认账户邮箱"}, Hints: []string{source, email}},
-		{Title: "定时任务", Items: []string{renew, "自动更新配置", cron}, Hints: []string{renewHint, updateHint, cronHint}},
+		{Title: "定时任务", Items: []string{"自动续签配置", "自动更新配置", cron}, Hints: []string{renewHint, updateHint, cronHint}},
 		{Title: "续签维护", Items: []string{"立即检查续签", "续签检查记录"}, Hints: []string{"检查证书并重试未完成的部署动作", "最近 30 次手动和定时检查"}},
-		{Title: "代理设置", Items: []string{"自动更新代理配置", "证书代理开关"}, Hints: []string{updateProxyField().Value + " · acme.sh 程序更新", certificateProxyField().Value + " · 申请、续签和 DNS API 验证"}},
 	}
 	index, err := common.PickGroupsPage(v, groups, func() { ui.StartPage("Nginx", "SSL 证书管理", "更多配置") })
 	if err != nil {
@@ -1158,12 +1150,45 @@ func toggleAcmeAutoUpdate(v *ui.UI) error {
 	return nil
 }
 
+func autoRenewalSettings(v *ui.UI) error {
+	for !v.InputEnded() {
+		enabled, exists, err := ssl.RenewalStatus()
+		if err != nil {
+			return err
+		}
+		toggle := "开启自动续签"
+		if enabled {
+			toggle = "关闭自动续签"
+		}
+		groups := []common.MenuGroup{{
+			Title: "续签设置",
+			Items: []string{toggle, "证书代理配置"},
+			Hints: []string{"每天 03:23 检查所有 acme.sh 证书", certificateProxyField().Value + " · 申请、续签和 DNS API 验证"},
+		}}
+		choice, err := common.PickGroupsPage(v, groups, func() {
+			ui.StartPage("Nginx", "SSL 证书管理", "更多配置", "自动续签配置")
+			ui.PrintInfoCard("证书续签", sslRenewalField(enabled, exists), sslCronField(cronAvailable()))
+			fmt.Println()
+		})
+		if err != nil {
+			return err
+		}
+		switch choice {
+		case 0:
+			ui.RunAction(v, "切换自动续签失败", func() error { return toggleRenewal(v) })
+		case 1:
+			ui.RunAction(v, "切换证书代理失败", func() error { return toggleCertificateProxy(v) })
+		}
+	}
+	return ui.ErrReturnToMenu
+}
+
 func toggleRenewal(v *ui.UI) error {
 	enabled, cronExists, err := ssl.RenewalStatus()
 	if err != nil {
 		return err
 	}
-	ui.StartPage("Nginx", "SSL 证书管理", "更多配置", "自动续签")
+	ui.StartPage("Nginx", "SSL 证书管理", "更多配置", "自动续签配置", "任务开关")
 	ui.PrintInfoCard("自动续签",
 		sslRenewalField(enabled, cronExists),
 		ui.CardField{Label: "检查时间", Value: "每天 03:23 · 服务器本地时间"},

@@ -239,8 +239,8 @@ func TestSSLMoreChoiceSupportsConfigShortcuts(t *testing.T) {
 		{"2\n", false, "2"},
 		{"3\n", false, "3"},
 		{"4\n", true, "4"},
-		{"8\n", true, "8"},
-		{"8\n", false, "8"},
+		{"8\n6\n", true, "6"},
+		{"9\n7\n", false, "7"},
 		{"5\n", false, "5"},
 		{"5\n", true, "5"},
 		{"x\n2\n", false, "2"},
@@ -451,7 +451,7 @@ func TestAutoUpdateMenus(t *testing.T) {
 	if enabled, _, err := ssl.AutoUpdateStatus(); err != nil || enabled {
 		t.Fatal("scheduling enabled inactive job")
 	}
-	if err := autoUpdateProxySettings(scriptedUI(t, "2\nhttp://admin:secret@localhost:1234\ny\n\n4\ny\n\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
+	if err := sslMoreSettings(scriptedUI(t, "4\n3\n2\nhttp://admin:secret@localhost:1234\ny\n\n4\ny\n\nq\nq\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
 		t.Fatal(err)
 	}
 	if p, err := ssl.ReadUpdateProxy(); err != nil || !p.DisableFallback || p.URL == "" {
@@ -475,12 +475,7 @@ func TestAutoUpdateMenus(t *testing.T) {
 }
 
 func TestCertificateProxySwitch(t *testing.T) {
-	old := ssl.AcmeUpdateStatePath
-	ssl.AcmeUpdateStatePath = filepath.Join(t.TempDir(), "state.json")
-	t.Cleanup(func() { ssl.AcmeUpdateStatePath = old })
-	if choice, err := sslMoreChoice(scriptedUI(t, "9\n"), false); err != nil || choice != "9" {
-		t.Fatal(choice, err)
-	}
+	isolateSSLMenu(t)
 	update := ssl.UpdateProxy{URL: "http://admin:secret@localhost:7890"}
 	if err := ssl.SaveUpdateProxy(update); err != nil {
 		t.Fatal(err)
@@ -488,7 +483,7 @@ func TestCertificateProxySwitch(t *testing.T) {
 	if field := certificateProxyField(); field.Value != "已关闭" {
 		t.Fatal(field.Value)
 	}
-	if err := toggleCertificateProxy(scriptedUI(t, "1\ny\n")); err != nil {
+	if err := sslMoreSettings(scriptedUI(t, "3\n2\n1\ny\n\nq\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
 		t.Fatal(err)
 	}
 	if addr, err := ssl.CertificateProxy(); err != nil || addr != update.URL {
@@ -521,9 +516,10 @@ func TestSSLMenuGroupingAndReturn(t *testing.T) {
 		run    func(*ui.UI) error
 		labels []string
 	}{
-		{"installed", func(v *ui.UI) error { _, err := sslMoreChoice(v, true); return err }, []string{"程序与账户", "1   安装 acme.sh", "2   默认账户邮箱", "定时任务", "3   启用全部自动续签", "4   自动更新配置", "5   查看定时任务", "续签维护", "6   立即检查续签", "7   续签检查记录", "代理设置", "8   自动更新代理配置", "9   证书代理开关"}},
+		{"installed", func(v *ui.UI) error { _, err := sslMoreChoice(v, true); return err }, []string{"程序与账户", "1   安装 acme.sh", "2   默认账户邮箱", "定时任务", "3   自动续签配置", "4   自动更新配置", "5   查看定时任务", "续签维护", "6   立即检查续签", "7   续签检查记录"}},
 		{"missing", func(v *ui.UI) error { _, err := sslMoreChoice(v, false); return err }, []string{"定时任务", "5   安装 cron", "续签维护", "6   立即检查续签"}},
-		{"updates", autoUpdateSettings, []string{"更新计划", "1   开启自动更新", "2   设置执行时间", "执行与连接", "3   立即检查并更新", "4   自动更新代理配置"}},
+		{"renewals", autoRenewalSettings, []string{"续签设置", "1   开启自动续签", "2   证书代理配置"}},
+		{"updates", autoUpdateSettings, []string{"更新计划", "1   开启自动更新", "2   设置执行时间", "网络设置", "3   自动更新代理配置", "手动操作", "4   立即检查并更新"}},
 		{"proxy", autoUpdateProxySettings, []string{"连接方式", "1   跟随现有配置", "2   设置专用代理", "3   仅直连", "源码归档重试", "4   禁止直连重试"}},
 		{"schedule", setUpdateSchedule, []string{"每周执行", "1   周一", "7   周日", "每天执行", "8   每天"}},
 	} {
