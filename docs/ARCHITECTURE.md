@@ -24,6 +24,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 | --- | --- |
 | `internal/app` | 主菜单、启动检测；`startup/` 保存本次启动耗时和结果，`status/` 探测用户环境、SSH、UPS、容器、Go 和 Node.js 状态 |
 | `internal/ui`、`internal/input`、`internal/log` | 终端界面、颜色与进度、输入校验、日志输出 |
+| `internal/shared/` | 跨业务模块复用的功能组件。`timezone/` 为 APT 自动更新、SSL 自动续签和 acme.sh 自动更新提供时区查询、校验、模糊搜索和分页选择 |
 | `internal/system` | root 检查、`SUDO_USER` 目标用户解析、命令封装；`packagemanager/` 识别并查询 apt/dnf/yum/pacman/zypper/apk |
 | `internal/storage` | `/var/lib/snailtool` 路径、原子文件写入、符号链接和挂载点检查、备份与保留策略、托管文件哈希、配置区块标记 |
 | `internal/tempguard` | 临时文件保护锁，避免并发安装/清理与中断残留清理冲突 |
@@ -294,7 +295,8 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 | SSH | `/usr/sbin/sshd`、`ssh-keygen`、`systemctl`、`nft`、`ss`、`vim`/`vi`/`nano` | 读取/校验生效配置，验证公钥，重载 ssh/sshd，切换端口时更新防火墙，查看和编辑 `authorized_keys` |
 | 配置管理 | `vim`/`vi`/`nano`、`bash`、包管理器 | 编辑公钥文件，校验 `~/.bashrc` 中的代理环境变量，安装 bash-completion 和 vim |
 | 常用工具 | 系统包管理器 | 安装 curl、wget、tmux、btop、unzip、jq、ripgrep、tree 等；开发环境另可安装 gcc / g++ / make 编译工具 |
-| APT 自动更新 | `apt-config`、`apt-get`、`unattended-upgrade`、`systemctl`、`timedatectl`、`systemd-analyze`、`python3` | 读取/校验 APT 策略、安装自动更新包、启动定时器、读取时区和校验日历表达式及包名正则 |
+| 共享时区选择 | `timedatectl`（可选） | `zones.go` 优先调用 `list-timezones`，失败或无有效结果时遍历 `/usr/share/zoneinfo`。两条路径均校验名称和 TZif 文件头。`system.go` 依次查询 `timedatectl show`、`/etc/localtime` 链接和 `/etc/timezone`。仅查询，不修改系统时区 |
+| APT 自动更新 | `apt-config`、`apt-get`、`unattended-upgrade`、`systemctl`、`systemd-analyze`、`python3` | 读取/校验 APT 策略、安装自动更新包、启动定时器、读取时区和校验日历表达式及包名正则 |
 | Swap | `fallocate`、`mkswap`、`swapon`、`swapoff`、`blkid`、`chattr` | 分配、格式化、启用/停用、识别 Swap；btrfs 上设置 `+C` |
 | UPS（NUT） | 包管理器、`dpkg-query`、`rpm`、`pacman`、`systemctl`、`lsusb`、`upsc` | 安装 NUT、管理 `nut-driver@ups`/`nut-server`/`nut-monitor`、列出 USB 设备、验证 UPS 通信 |
 | 容器管理 | `docker`、`dockerd`、`podman`、`docker compose`/`docker-compose`、`podman compose`/`podman-compose`、`systemctl`、`journalctl`、`gpg`、`dpkg`、`uname`、`runuser`、`groupdel`、`sh` | 容器、镜像、网络、卷、Compose 项目、日志和资源清理；Docker 官方脚本安装通过 `sh` 执行下载脚本；Podman 完全卸载通过 `runuser` 清理用户数据 |

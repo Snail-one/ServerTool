@@ -1,6 +1,7 @@
 package timezone
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -27,7 +28,28 @@ func Supported(name string) bool {
 	return err == nil && n == 4 && string(header[:]) == "TZif"
 }
 
-func Available() ([]string, error) {
+// Available prefers timedatectl and falls back to the installed TZif files.
+func (s Source) Available() ([]string, error) {
+	if s.Query != nil {
+		if out, err := s.Query("timedatectl", "list-timezones"); err == nil {
+			var zones []string
+			seen := map[string]bool{}
+			for line := range strings.SplitSeq(out, "\n") {
+				zone := strings.TrimSpace(line)
+				if !seen[zone] && Supported(zone) {
+					zones = append(zones, zone)
+					seen[zone] = true
+				}
+			}
+			if len(zones) > 0 {
+				return zones, nil
+			}
+		}
+	}
+	return installedZones()
+}
+
+func installedZones() ([]string, error) {
 	var zones []string
 	err := filepath.WalkDir(Root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -45,5 +67,11 @@ func Available() ([]string, error) {
 		}
 		return nil
 	})
-	return zones, err
+	if err != nil {
+		return nil, fmt.Errorf("读取服务器时区失败: %w", err)
+	}
+	if len(zones) == 0 {
+		return nil, fmt.Errorf("服务器没有可用时区，请检查 tzdata")
+	}
+	return zones, nil
 }

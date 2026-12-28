@@ -2,114 +2,37 @@ package unattended
 
 import (
 	"fmt"
-	"os"
 	"strings"
 
-	"snail_tool/internal/timezone"
+	"snail_tool/internal/shared/timezone"
 	"snail_tool/internal/ui"
 )
 
+func (service manager) zoneSource() timezone.Source {
+	if service.exists == nil || !service.exists("timedatectl") {
+		return timezone.Source{}
+	}
+	return timezone.Source{Query: service.query}
+}
+
 func (service manager) timezones() ([]string, string, error) {
-	if !service.exists("timedatectl") {
-		return nil, "", fmt.Errorf("选择时区需要 timedatectl")
-	}
-	listed, err := service.query("timedatectl", "list-timezones")
+	source := service.zoneSource()
+	zones, err := source.Available()
 	if err != nil {
-		return nil, "", fmt.Errorf("读取系统时区列表失败: %w", err)
+		return nil, "", err
 	}
-	zones := parseTimezones(listed)
-	if len(zones) == 0 {
-		return nil, "", fmt.Errorf("系统没有可用时区")
-	}
-	output, err := service.query("timedatectl", "show", "-p", "Timezone", "--value")
-	if err != nil {
-		return nil, "", fmt.Errorf("读取当前系统时区失败: %w", err)
-	}
-	system := parseTimezoneValue(output)
+	system := source.Current()
 	if system == "" {
 		return nil, "", fmt.Errorf("无法确定当前系统时区")
 	}
-	return orderTimezones(zones, system), system, nil
-}
-
-func parseTimezones(output string) []string {
-	var zones []string
-	seen := map[string]struct{}{}
-	for _, line := range strings.Split(output, "\n") {
-		zone := strings.TrimSpace(line)
-		if zone == "" {
-			continue
-		}
-		if _, ok := seen[zone]; ok {
-			continue
-		}
-		seen[zone] = struct{}{}
-		zones = append(zones, zone)
-	}
-	return zones
+	return timezone.SystemFirst(zones, system), system, nil
 }
 
 func (service manager) systemTimezone() string {
-	if service.exists != nil && service.exists("timedatectl") && service.query != nil {
-		output, err := service.query("timedatectl", "show", "-p", "Timezone", "--value")
-		if err == nil {
-			if zone := parseTimezoneValue(output); zone != "" {
-				return zone
-			}
-		}
-	}
-	if zone := timezoneFromLocaltime(); zone != "" {
+	if zone := service.zoneSource().Current(); zone != "" {
 		return zone
 	}
 	return "未知"
-}
-
-func timezoneFromLocaltime() string {
-	if data, err := os.ReadFile("/etc/timezone"); err == nil {
-		if zone := strings.TrimSpace(string(data)); validTimezoneName(zone) {
-			return zone
-		}
-	}
-	target, err := os.Readlink("/etc/localtime")
-	if err != nil {
-		return ""
-	}
-	const marker = "zoneinfo/"
-	index := strings.LastIndex(target, marker)
-	if index < 0 {
-		return ""
-	}
-	if zone := target[index+len(marker):]; validTimezoneName(zone) {
-		return zone
-	}
-	return ""
-}
-
-func validTimezoneName(zone string) bool {
-	return zone != "" && !strings.ContainsAny(zone, " \t")
-}
-
-func parseTimezoneValue(output string) string {
-	output = strings.TrimSpace(output)
-	if value, ok := strings.CutPrefix(output, "Timezone="); ok {
-		return strings.TrimSpace(value)
-	}
-	return output
-}
-
-// orderTimezones puts the system timezone first and keeps the remaining order.
-func orderTimezones(zones []string, system string) []string {
-	ordered := make([]string, 0, len(zones)+1)
-	if system != "" {
-		ordered = append(ordered, system)
-	}
-	for _, zone := range zones {
-		if zone == "" || zone == system {
-			continue
-		}
-		ordered = append(ordered, zone)
-	}
-	return ordered
 }
 
 func zoneSet(zones []string) map[string]struct{} {

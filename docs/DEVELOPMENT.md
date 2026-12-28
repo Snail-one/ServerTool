@@ -6,7 +6,9 @@
 
 - 主菜单模块放在 `internal/<module>/`，模块根目录负责菜单入口和流程编排，子功能放独立子目录。
 - 公共基础设施放在 `internal/ui`、`internal/system`、`internal/storage`、`internal/input`、`internal/log` 等目录，不放入业务菜单专属逻辑。
-- 同一功能被多个页面复用时，抽取到模块内的公共子目录，例如 `internal/nginx/common`、`internal/nginx/config`、`internal/network/nettool`、`internal/firewall/internal/rules`。
+- 跨业务模块复用的功能按职责放在 `internal/shared/<功能名>/`。共享包可以调用基础设施，由业务模块传入所需参数和回调，避免反向依赖业务包。
+- 例如 `internal/shared/timezone` 通过 `Source.Available()` 获取可选时区，`Source.Current()` 读取系统时区，`Pick()` 提供带模糊搜索和分页的选择器。调用方提供页面标题，负责解释选择结果、确认修改和写入自己的定时任务。复用逻辑的测试放在共享包中，业务流程测试留在对应模块。
+- 同一模块内多个页面复用功能时，抽取到模块内的公共子目录，例如 `internal/nginx/common`、`internal/nginx/config`、`internal/network/nettool`、`internal/firewall/internal/rules`。
 - 功能目录与菜单入口对应后，新增工具时优先在对应模块下新增子目录，并在模块菜单中注册入口。
 - 测试文件与实现文件放在同一目录，模板和测试夹具放在所验证实现附近。
 

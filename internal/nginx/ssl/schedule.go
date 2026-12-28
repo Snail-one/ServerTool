@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"snail_tool/internal/nginx/common"
+	"snail_tool/internal/shared/timezone"
 	"snail_tool/internal/storage"
-	"snail_tool/internal/timezone"
 )
 
 // Day is 1 (Monday) through 7 (Sunday), or 8 for every day.

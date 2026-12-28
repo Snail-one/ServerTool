@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"snail_tool/internal/timezone"
+	"snail_tool/internal/shared/timezone"
 )
 
 func TestRenewalSchedule(t *testing.T) {

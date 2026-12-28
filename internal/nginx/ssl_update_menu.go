@@ -2,13 +2,15 @@ package nginx
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	configproxy "snail_tool/internal/configuration/proxy"
 	"snail_tool/internal/nginx/common"
 	"snail_tool/internal/nginx/ssl"
 	nginxsystem "snail_tool/internal/nginx/system"
-	"snail_tool/internal/timezone"
+	"snail_tool/internal/shared/timezone"
+	"snail_tool/internal/system/packagemanager"
 	"snail_tool/internal/ui"
 )
 
@@ -129,14 +131,20 @@ func askScheduleTime(v *ui.UI, s ssl.UpdateSchedule, menu scheduleMenu) error {
 }
 
 func pickScheduleZone(v *ui.UI, s ssl.UpdateSchedule, menu scheduleMenu) error {
-	zones, err := timezone.Available()
+	source := timezone.Source{Query: packagemanager.QueryOutput}
+	zones, err := source.Available()
 	if err != nil {
 		return err
 	}
 	const local = "跟随服务器"
+	current := source.Current()
+	// timedatectl may omit a valid alias saved from the zoneinfo list.
+	if s.Zone != "" && timezone.Supported(s.Zone) && !slices.Contains(zones, s.Zone) {
+		zones = append([]string{s.Zone}, zones...)
+	}
 	zone, err := timezone.Pick(v, append([]string{local}, zones...), local, s.Zone, func(title string) {
 		ui.StartPage("Nginx", "SSL 证书管理", "更多配置", string(menu), title)
-		fmt.Println("服务器当前时间", time.Now().Format("2006-01-02 15:04 MST -07:00"))
+		fmt.Println("服务器当前时间", current, time.Now().Format("2006-01-02 15:04 MST -07:00"))
 		fmt.Println("仅修改当前任务的时区，保留原定钟点。输入 shang 模糊搜索，输入“跟随”恢复默认。")
 	})
 	if err != nil {
