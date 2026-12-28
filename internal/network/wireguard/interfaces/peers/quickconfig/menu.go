@@ -61,7 +61,7 @@ func Run(view *ui.UI, name string, profile Profile, endpointValid func(string) b
 			fmt.Println("  暂无对端")
 		}
 		fmt.Println()
-		ui.MenuSection("操作")
+		ui.MenuSection("快捷操作")
 		ui.MenuShortcutHint("e", "设置本机端点", "可选，使用另一端能访问的主机名或 IP 和端口")
 		ui.MenuExit("0/q", "返回对端列表")
 		choice, err := view.Ask("粘贴对端配置，或选择上述操作：")

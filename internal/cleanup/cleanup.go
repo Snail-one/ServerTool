@@ -70,8 +70,6 @@ func runMenu(view *ui.UI, account *system.Account, steps []cleanupStep) error {
 			}
 			ui.MenuOptionHint(strconv.Itoa(index+1), "清理 "+step.label, hint)
 		}
-		ui.MenuOptionHint("j", "清理 Node.js 环境配置", nodeStep.detail)
-		ui.MenuOptionHint("n", "清理 Nginx 配置", nginxStep.detail)
 		fmt.Println()
 		ui.MenuSection("备份与数据")
 		ui.MenuOptionHint(backupChoice, "清理备份", "按模块 / 全部")
@@ -80,6 +78,10 @@ func runMenu(view *ui.UI, account *system.Account, steps []cleanupStep) error {
 		fmt.Println()
 		ui.MenuSection("其他清理")
 		ui.MenuOptionHint(tempChoice, "清理中断临时文件", "清理本工具残留，包括 Swap 临时文件")
+		fmt.Println()
+		ui.MenuSection("快捷操作")
+		ui.MenuShortcutHint("j", "清理 Node.js 环境配置", nodeStep.detail)
+		ui.MenuShortcutHint("n", "清理 Nginx 配置", nginxStep.detail)
 		ui.MenuExit("0/q", "返回")
 
 		choice, err := view.AskRequired("请选择：")

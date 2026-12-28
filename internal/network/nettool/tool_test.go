@@ -263,3 +263,49 @@ func captureStdout(t *testing.T, run func()) string {
 	}
 	return string(data)
 }
+
+func TestDrawSeparatesNumericAndShortcutActions(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	output := captureStdout(t, func() {
+		draw(testTool, Status{
+			Installed: true,
+			Path:      "/usr/bin/demo",
+			Version:   "demo 1.0",
+			Manager:   "apt-get",
+			Packages:  []string{"demo-pkg"},
+		})
+	})
+	toolIndex := strings.Index(output, "工具操作")
+	shortcutIndex := strings.Index(output, "快捷操作")
+	if toolIndex < 0 || shortcutIndex < 0 || shortcutIndex < toolIndex {
+		t.Fatalf("menu sections missing or misordered:\n%s", output)
+	}
+	toolSection := output[toolIndex:shortcutIndex]
+	shortcutSection := output[shortcutIndex:]
+	if !strings.Contains(toolSection, "开始抓包") || strings.Contains(toolSection, "重新检测") {
+		t.Fatalf("numeric actions should only contain 开始抓包:\n%s", output)
+	}
+	if strings.Contains(toolSection, "刷新状态") || !strings.Contains(shortcutSection, "刷新状态") {
+		t.Fatalf("refresh shortcut should be in 快捷操作:\n%s", output)
+	}
+}
+
+func TestRunRefreshesStatusWithShortcut(t *testing.T) {
+	restoreDependencies(t)
+	commandExists = func(name string) bool { return name == "demo" || name == "apt-get" }
+	versionCalls := 0
+	programOutput = func(name string, args ...string) (string, error) {
+		if name == "demo" && reflect.DeepEqual(args, []string{"--version"}) {
+			versionCalls++
+			return "demo version 1.2.3\n", nil
+		}
+		return "", nil
+	}
+	view := newUIWithInput(t, "r\nq\n")
+	if err := Run(view, testTool); !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatalf("Run() error = %v", err)
+	}
+	if versionCalls != 2 {
+		t.Fatalf("version calls = %d, want 2", versionCalls)
+	}
+}

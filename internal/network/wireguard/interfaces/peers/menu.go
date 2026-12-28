@@ -41,7 +41,7 @@ func Run(view *ui.UI, name string, load func() (Snapshot, error), quickConfig fu
 			ui.MenuOptionHint(strconv.Itoa(i+1), fmt.Sprintf("对端 %d", i+1), addresses)
 		}
 		fmt.Println()
-		ui.MenuSection("操作")
+		ui.MenuSection("快捷操作")
 		ui.MenuShortcutHint("g", "快速配置", "复制本机配置或粘贴对端配置")
 		ui.MenuExit("0/q", "返回接口菜单")
 		var choice string

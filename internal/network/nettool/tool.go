@@ -151,11 +151,7 @@ func Run(view *ui.UI, tool Tool) error {
 				})
 			}
 			status = inspect(tool)
-		case "2":
-			if !status.Installed {
-				invalid = true
-				continue
-			}
+		case "r":
 			status = inspect(tool)
 		default:
 			invalid = true
@@ -195,10 +191,16 @@ func draw(tool Tool, status Status) {
 	ui.MenuSection("工具操作")
 	if status.Installed {
 		ui.MenuOptionHint("1", "开始抓包", tool.captureHint())
-		ui.MenuOptionHint("2", "重新检测工具", "重新读取程序路径和版本")
 	} else {
 		ui.MenuOptionHint("1", "安装 "+tool.Label, "使用系统软件源安装 "+packageValue)
 	}
+	fmt.Println()
+	ui.MenuSection("快捷操作")
+	refreshHint := "重新检测 " + tool.Label + " 是否已安装"
+	if status.Installed {
+		refreshHint = "重新读取程序路径和版本"
+	}
+	ui.MenuShortcutHint("r", "刷新状态", refreshHint)
 	ui.MenuExit("0/q", "返回网络管理")
 }
 

@@ -166,6 +166,8 @@ func RegenerateSelection(v *ui.UI, rows []SiteRow) ([]int, error) {
 		return nil, fmt.Errorf("暂无独立反向代理站点")
 	}
 	PrintSites(shown)
+	fmt.Println()
+	ui.MenuSection("快捷操作")
 	ui.MenuShortcutHint("a", "全部选择", "跳过含自定义指令或无法识别的站点")
 	ui.MenuExit("0/q", "返回")
 	raw, err := v.AskRequired("请选择站点（例如 1,3-5）：")

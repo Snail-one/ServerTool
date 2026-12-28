@@ -120,12 +120,12 @@ func (c console) editActions(name string) error {
 		}
 		showActions(name, draft)
 		fmt.Println()
-		ui.MenuSection("动作操作")
-		ui.MenuOptionHint("a", "添加动作", "选择重载服务、重启容器或执行命令")
-		ui.MenuOptionHint("d", "删除动作（可多选）", "从列表中选择要移除的动作")
-		ui.MenuOptionHint("m", "调整顺序", "输入原序号和新序号，例如 3,1")
-		ui.MenuOptionHint("t", "实际测试当前列表", "立即以 root 执行自定义动作列表")
-		ui.MenuOptionHint("s", "保存", "保存动作并在部署或续签后执行")
+		ui.MenuSection("快捷操作")
+		ui.MenuShortcutHint("a", "添加动作", "选择重载服务、重启容器或执行命令")
+		ui.MenuShortcutHint("d", "删除动作（可多选）", "从列表中选择要移除的动作")
+		ui.MenuShortcutHint("m", "调整顺序", "输入原序号和新序号，例如 3,1")
+		ui.MenuShortcutHint("t", "实际测试当前列表", "立即以 root 执行自定义动作列表")
+		ui.MenuShortcutHint("s", "保存", "保存动作并在部署或续签后执行")
 		ui.MenuExit("0/q", "放弃修改并返回")
 		if invalid {
 			ui.InvalidChoice()

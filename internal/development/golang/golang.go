@@ -170,13 +170,13 @@ func selectRelease(view *ui.UI, releases []release, arch string) (release, error
 		}
 		if page+1 < pageCount || page > 0 {
 			fmt.Println()
-			ui.MenuSection("翻页")
+			ui.MenuSection("快捷操作")
 		}
 		if page+1 < pageCount {
-			ui.MenuOptionHint("n", "下一页", "查看下一页版本")
+			ui.MenuShortcutHint("n", "下一页", "查看下一页版本")
 		}
 		if page > 0 {
-			ui.MenuOptionHint("p", "上一页", "返回上一页版本")
+			ui.MenuShortcutHint("p", "上一页", "返回上一页版本")
 		}
 		ui.MenuExit("0/q", "返回")
 

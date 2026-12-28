@@ -90,6 +90,7 @@ func sslManagement(v *ui.UI) error {
 				ui.MenuOption(strconv.Itoa(index+1), strings.Join(parts, "  "))
 			}
 			fmt.Println()
+			ui.MenuSection("快捷操作")
 			ui.MenuShortcutHint("a", "申请 acme.sh 证书", "HTTP-01 或 DNS API 验证，泛域名请选 DNS")
 			ui.MenuShortcutHint("i", "导入已有证书", "从已有证书链和私钥导入统一证书库")
 			ui.MenuShortcutHint("m", "更多配置", "自动续签、默认邮箱、acme.sh 与 cron")

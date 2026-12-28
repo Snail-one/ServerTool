@@ -90,7 +90,7 @@ func Run(view *ui.UI) error {
 			ui.MenuOptionStatusHint(strconv.Itoa(i+1), profile.name, ui.SoftwareBadge(state, profile.active), detail)
 		}
 		fmt.Println()
-		ui.MenuSection("操作")
+		ui.MenuSection("快捷操作")
 		if tools.wg {
 			ui.MenuShortcutHint("n", "新建配置", "支持手动填写隧道地址")
 		}
@@ -100,7 +100,7 @@ func Run(view *ui.UI) error {
 		if tools.wg || tools.quick {
 			ui.MenuShortcutHint("u", "卸载 WireGuard 工具", "停止接口并关闭自启，保留配置")
 		}
-		ui.MenuOptionHint("r", "刷新状态", "重新检测工具、接口和配置状态")
+		ui.MenuShortcutHint("r", "刷新状态", "重新检测工具、接口和配置状态")
 		ui.MenuExit("0/q", "返回网络管理")
 
 		if invalidChoice {

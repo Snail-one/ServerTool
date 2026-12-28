@@ -61,7 +61,7 @@ func TestShowMenuIncludesVersionAndStatus(t *testing.T) {
 	systemIndex := strings.Index(output, "系统管理\n\n  4   配置管理\n  5   系统工具\n  6   网络管理")
 	if commonIndex < 0 || appIndex < 0 || systemIndex < 0 || !(commonIndex < appIndex && appIndex < systemIndex) ||
 		!strings.Contains(output, "开发工具\n\n  7   开发环境") ||
-		!strings.Contains(output, "]\n\n  c   清理配置") {
+		!strings.Contains(output, "快捷操作\n\n  c   清理配置") {
 		t.Fatalf("主菜单分类标题与分组显示异常：\n%s", output)
 	}
 	if strings.Contains(output, "-- ") {

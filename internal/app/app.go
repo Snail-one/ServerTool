@@ -208,6 +208,7 @@ func showMenu(status status.Status) {
 	}
 	ui.MenuOptionStatus("7", "开发环境", badges)
 	fmt.Println()
+	ui.MenuSection("快捷操作")
 	ui.MenuShortcutHint("c", "清理配置", "")
 	ui.MenuExit("0/q", "退出（Ctrl+C）")
 }
