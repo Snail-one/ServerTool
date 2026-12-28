@@ -237,7 +237,8 @@ func showCertificateJobs() error {
 	ui.PrintInfoCard("证书续签", sslRenewalField(enabled, exists), ui.CardField{Label: "检查时间", Value: renewalTime()}, certificateProxyField())
 	fmt.Println()
 	ui.PrintInfoCard("acme.sh 程序更新", sslAutoUpdateField(),
-		ui.CardField{Label: "执行时间", Value: schedule.String()},
+		ui.CardField{Label: "执行时间", Value: scheduleTimeLabel(schedule)},
+		ui.CardField{Label: "时区", Value: schedule.ZoneLabel()},
 		ui.CardField{Label: "任务文件", Value: ssl.AcmeUpdateCronPath}, updateProxyField())
 	return nil
 }
@@ -280,7 +281,7 @@ func sslAcmeField() ui.CardField {
 	return ui.CardField{Label: "acme.sh", Value: status, Detail: detail}
 }
 
-func sslAutoUpdateField() ui.CardField {
+func autoUpdateStatusField() ui.CardField {
 	enabled, exists, err := ssl.AutoUpdateStatus()
 	schedule, _ := ssl.AutoUpdateSchedule()
 	field := ui.CardField{Label: "自动更新"}
@@ -292,14 +293,14 @@ func sslAutoUpdateField() ui.CardField {
 	switch {
 	case enabled:
 		field.Value = "已配置"
-		field.Detail = ssl.AcmeUpdateCronPath + " · " + schedule.String()
+		field.Detail = ssl.AcmeUpdateCronPath + " · " + scheduleTimeLabel(schedule)
 	case exists:
 		field.Value = "已关闭"
 		field.Detail = ssl.AcmeUpdateCronPath + " · 已停用或配置异常"
 	default:
 		field.Value = "未开启"
 	}
-	state, ok, stateErr := ssl.ReadAutoUpdateState()
+	state, _, _ := ssl.ReadAutoUpdateState()
 	last, _ := time.Parse(time.RFC3339, state.Time)
 	if enabled && overdue(ssl.AcmeUpdateCronPath, last, schedule.AlertAfter()) {
 		field.Value = "超过 8 天无更新记录"
@@ -307,13 +308,18 @@ func sslAutoUpdateField() ui.CardField {
 			field.Value = "超过 36 小时无更新记录"
 		}
 	}
-	if stateErr != nil {
-		field.Detail = "记录读取失败：" + stateErr.Error()
+	return field
+}
+
+func autoUpdateResult() (when, detail string, ok bool, err error) {
+	state, exists, readErr := ssl.ReadAutoUpdateState()
+	if readErr != nil {
+		return "", "", false, readErr
 	}
-	if stateErr != nil || !ok {
-		return field
+	if !exists {
+		return "", "", false, nil
 	}
-	when := state.Time
+	when = state.Time
 	if parsed, parseErr := time.Parse(time.RFC3339, state.Time); parseErr == nil {
 		when = parsed.Local().Format("2006-01-02 15:04")
 	}
@@ -323,20 +329,56 @@ func sslAutoUpdateField() ui.CardField {
 		if state.Skipped {
 			result = "已是最新"
 		}
-		field.Detail = "上次 " + when + " · " + result + " · v" + version
+		detail = result
+		if version != "" {
+			detail += " · v" + version
+		}
 		if len(state.Commit) >= 12 {
-			field.Detail += " · " + state.Commit[:12]
+			detail += " · " + state.Commit[:12]
 		}
 		if state.Method != "" {
-			field.Detail += "（" + state.Method + "）"
+			detail += "（" + state.Method + "）"
 		}
-		return field
+		return when, detail, true, nil
 	}
 	message := state.Error
 	if message == "" {
 		message = "未知错误"
 	}
-	field.Detail = "上次 " + when + " · 失败：" + message
+	return when, "失败：" + message, true, nil
+}
+
+func autoUpdateLastField() ui.CardField {
+	field := ui.CardField{Label: "上次更新", Value: "暂无记录"}
+	when, detail, ok, err := autoUpdateResult()
+	if err != nil {
+		field.Value = "读取失败"
+		field.Detail = err.Error()
+		return field
+	}
+	if !ok {
+		return field
+	}
+	if when == "" {
+		field.Value = "时间未知"
+	} else {
+		field.Value = when
+	}
+	field.Detail = detail
+	return field
+}
+
+func sslAutoUpdateField() ui.CardField {
+	field := autoUpdateStatusField()
+	when, detail, ok, err := autoUpdateResult()
+	if err != nil {
+		field.Detail = "记录读取失败：" + err.Error()
+		return field
+	}
+	if !ok {
+		return field
+	}
+	field.Detail = "上次 " + when + " · " + detail
 	return field
 }
 
@@ -1162,7 +1204,7 @@ func autoRenewalSettings(v *ui.UI) error {
 			return err
 		}
 		groups := []common.MenuGroup{
-			{Title: "续签计划", Items: []string{toggle, "设置检查时间", "选择时区"}, Hints: []string{"每天检查所有 acme.sh 证书，按需续签", schedule.String(), schedule.ZoneLabel()}},
+			{Title: "续签计划", Items: []string{toggle, "设置检查时间", "选择时区"}, Hints: []string{"每天检查所有 acme.sh 证书，按需续签", scheduleTimeLabel(schedule), schedule.ZoneLabel()}},
 			{Title: "网络设置", Items: []string{"证书代理配置"}, Hints: []string{certificateProxyField().Value + " · 申请、续签和 DNS API 验证"}},
 			{Title: "手动操作", Items: []string{"立即检查续签", "续签检查记录"}, Hints: []string{"检查证书并重试未完成的部署动作", "最近 30 次手动和定时检查"}},
 		}

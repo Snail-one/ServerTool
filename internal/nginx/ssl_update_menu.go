@@ -3,6 +3,7 @@ package nginx
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	configproxy "snail_tool/internal/configuration/proxy"
@@ -50,13 +51,19 @@ func autoUpdateSettings(v *ui.UI) error {
 			toggle = "关闭自动更新"
 		}
 		groups := []common.MenuGroup{
-			{Title: "更新计划", Items: []string{toggle, "设置执行时间", "选择时区"}, Hints: []string{"仅控制 acme.sh 程序更新", schedule.String(), schedule.ZoneLabel()}},
+			{Title: "更新计划", Items: []string{toggle, "设置执行时间", "选择时区"}, Hints: []string{"仅控制 acme.sh 程序更新", scheduleTimeLabel(schedule), schedule.ZoneLabel()}},
 			{Title: "网络设置", Items: []string{"自动更新代理配置"}, Hints: []string{updateProxyField().Value}},
 			{Title: "手动操作", Items: []string{"立即检查并更新"}, Hints: []string{"检查最新提交，按需安装"}},
 		}
 		choice, err := common.PickGroupsPage(v, groups, func() {
 			ui.StartPage("Nginx", "SSL 证书管理", "更多配置", "自动更新配置")
-			ui.PrintInfoCard("acme.sh 程序更新", sslAutoUpdateField(), sslCronField(cronAvailable()))
+			ui.PrintInfoCard("acme.sh 程序更新",
+				autoUpdateStatusField(),
+				ui.CardField{Label: "执行时间", Value: scheduleTimeLabel(schedule)},
+				ui.CardField{Label: "时区", Value: schedule.ZoneLabel()},
+				autoUpdateLastField(),
+				sslCronField(cronAvailable()),
+			)
 			fmt.Println()
 		})
 		if err != nil {
@@ -100,6 +107,14 @@ func setUpdateSchedule(v *ui.UI) error {
 	}
 	s.Day = day + 1
 	return askScheduleTime(v, s, updateMenu)
+}
+
+func scheduleTimeLabel(schedule ssl.UpdateSchedule) string {
+	label := schedule.String()
+	if schedule.Zone != "" {
+		label = strings.TrimSuffix(label, " · "+schedule.Zone)
+	}
+	return label
 }
 
 type scheduleMenu string

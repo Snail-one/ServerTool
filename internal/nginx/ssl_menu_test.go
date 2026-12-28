@@ -75,6 +75,9 @@ func TestAutoUpdateFieldShowsLastResult(t *testing.T) {
 	if field.Value != "未开启" || !strings.Contains(field.Detail, "成功 · v3.2.0") || !strings.Contains(field.Detail, "git 仓库") {
 		t.Fatalf("success field = %+v", field)
 	}
+	if last := autoUpdateLastField(); last.Value == "" || !strings.Contains(last.Detail, "成功 · v3.2.0") || !strings.Contains(last.Detail, "git 仓库") {
+		t.Fatalf("last update field = %+v", last)
+	}
 	if err := ssl.WriteAutoUpdateState(ssl.AutoUpdateState{Success: true, Version: "3.2.0", Skipped: true, Commit: strings.Repeat("a", 40)}); err != nil {
 		t.Fatal(err)
 	}
@@ -575,5 +578,56 @@ func TestCertificateScheduleZones(t *testing.T) {
 	}
 	if got := renewalTime(); got != "每天 05:45" {
 		t.Fatal(got)
+	}
+}
+
+func TestAutoUpdateLastFieldWithoutRecord(t *testing.T) {
+	previousState := ssl.AcmeUpdateStatePath
+	ssl.AcmeUpdateStatePath = filepath.Join(t.TempDir(), "state.json")
+	t.Cleanup(func() { ssl.AcmeUpdateStatePath = previousState })
+	if field := autoUpdateLastField(); field.Value != "暂无记录" || field.Detail != "" {
+		t.Fatalf("last update field = %+v", field)
+	}
+}
+
+func TestScheduleTimeLabelOmitsSeparateZone(t *testing.T) {
+	schedule := ssl.UpdateSchedule{Day: 7, Hour: 4, Minute: 17, Zone: "UTC"}
+	if got := scheduleTimeLabel(schedule); got != "每周日 04:17" {
+		t.Fatalf("scheduleTimeLabel = %q", got)
+	}
+	if schedule.String() != "每周日 04:17 · UTC" {
+		t.Fatalf("schedule.String = %q", schedule.String())
+	}
+}
+
+func TestAutoUpdateCardShowsScheduleAndLastUpdate(t *testing.T) {
+	isolateSSLMenu(t)
+	if err := ssl.WriteAutoUpdateState(ssl.AutoUpdateState{Time: "2026-12-27T04:17:00Z", Method: "git 仓库", Success: true, Version: "v3.2.0"}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := os.CreateTemp(t.TempDir(), "menu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdout
+	os.Stdout = out
+	defer func() { os.Stdout = old; out.Close() }()
+	if err := autoUpdateSettings(scriptedUI(t, "q\n")); !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(out.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{
+		"执行时间：每周日 04:17",
+		"时区：跟随服务器",
+		"上次更新：",
+		"成功 · v3.2.0",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q in card:\n%s", want, text)
+		}
 	}
 }
