@@ -79,10 +79,10 @@ func Expiry(path string) string {
 	if e != nil {
 		return e.Error()
 	}
-	return expiryLabel(end, time.Now())
+	return ExpiryLabel(end, time.Now())
 }
 
-func expiryLabel(end, now time.Time) string {
+func ExpiryLabel(end, now time.Time) string {
 	left := end.Sub(now)
 	date := end.Local().Format("2006-01-02 15:04")
 	const day = 24 * time.Hour

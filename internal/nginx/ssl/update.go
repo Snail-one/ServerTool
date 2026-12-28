@@ -59,6 +59,10 @@ func acmeUpdateHTTPClient(proxyURL string) (*http.Client, error) {
 	if proxyURL == "" || acmeHTTPClient != defaultAcmeHTTPClient {
 		return acmeHTTPClient, nil
 	}
+	return explicitProxyClient(proxyURL)
+}
+
+func explicitProxyClient(proxyURL string) (*http.Client, error) {
 	parsed, err := url.Parse(proxyURL)
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 		return nil, fmt.Errorf("配置的更新代理地址无效")

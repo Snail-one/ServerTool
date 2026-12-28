@@ -48,3 +48,22 @@ func LogRenewal(result error) error {
 	}
 	return storage.AtomicWriteFile(filepath.Join(Root, "renewals.json"), data, storage.AtomicWriteOptions{Mode: 0600, ForceMode: true})
 }
+
+// RecordRenewal updates one certificate without writing to the certificate store.
+func (cert *Certificate) RecordRenewal(now int64, changed bool, cronErr, failure error) {
+	if changed {
+		cert.RenewedAt = now
+	}
+	cert.CheckedAt = now
+	// A batch error cannot identify which unchanged domains failed.
+	// Preserve their previous status and report the error in run history.
+	if failure != nil {
+		cert.RenewFailed = true
+		cert.Failures++
+		cert.LastError = BriefError(failure)
+	} else if changed || cronErr == nil {
+		cert.RenewFailed = false
+		cert.Failures = 0
+		cert.LastError = ""
+	}
+}

@@ -95,6 +95,7 @@ func sslManagement(v *ui.UI) error {
 			ui.MenuShortcutHint("i", "导入已有证书", "从已有证书链和私钥导入统一证书库")
 			fmt.Println()
 			ui.MenuSection("设置与维护")
+			ui.MenuShortcutHint("t", "测试与诊断", "独立测试证书、模拟续签、TLS 重载与代理检测")
 			ui.MenuShortcutHint("m", "更多配置", "账户、定时任务、续签维护与代理")
 			ui.MenuExit("0/q", "返回")
 		}
@@ -112,6 +113,8 @@ func sslManagement(v *ui.UI) error {
 			ui.RunAction(v, "申请证书失败", func() error { return issueCertificate(v) })
 		case "i":
 			ui.RunAction(v, "导入证书失败", func() error { return importCertificate(v) })
+		case "t":
+			ui.RunAction(v, "证书诊断失败", func() error { return certificateDiagnostics(v) })
 		case "m":
 			ui.RunAction(v, "更多配置失败", func() error { return sslMoreSettings(v) })
 		}
@@ -170,7 +173,7 @@ func sslMenuChoiceWithPage(v *ui.UI, certCount int, draw func()) (string, error)
 		}
 		choice := strings.ToLower(strings.TrimSpace(raw))
 		switch choice {
-		case "a", "i", "m":
+		case "a", "i", "m", "t":
 			return choice, nil
 		}
 		if index, convErr := strconv.Atoi(choice); convErr == nil && index >= 1 && index <= certCount {

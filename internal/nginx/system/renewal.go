@@ -126,21 +126,9 @@ func recordRenewalOutcome(certs []ssl.Certificate, before map[string]string, cro
 				trackingErr = errors.Join(trackingErr, fmt.Errorf("%s 读取部署后证书指纹失败：%w", cert.Domain, err))
 			} else if old != after {
 				changed = true
-				cert.RenewedAt = now
 			}
 		}
-		cert.CheckedAt = now
-		// A batch error cannot identify which unchanged domains failed.
-		// Preserve their previous status and report the error in run history.
-		if failure != nil {
-			cert.RenewFailed = true
-			cert.Failures++
-			cert.LastError = ssl.BriefError(failure)
-		} else if changed || cronErr == nil {
-			cert.RenewFailed = false
-			cert.Failures = 0
-			cert.LastError = ""
-		}
+		cert.RecordRenewal(now, changed, cronErr, failure)
 		if err := ssl.WriteMeta(cert); err != nil {
 			trackingErr = errors.Join(trackingErr, fmt.Errorf("记录 %s 续签状态失败：%w", cert.Domain, err))
 		}

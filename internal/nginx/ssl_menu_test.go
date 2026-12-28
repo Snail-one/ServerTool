@@ -191,6 +191,7 @@ func TestSSLMenuChoiceMatchesCertificateListAndShortcuts(t *testing.T) {
 		{"a\n", 0, "a"},
 		{"i\n", 0, "i"},
 		{"m\n", 0, "m"},
+		{"T\n", 0, "t"},
 		{"3\na\n", 2, "a"},
 	} {
 		got, err := sslMenuChoice(scriptedUI(t, tc.answers), tc.certCount)
@@ -204,7 +205,7 @@ func TestSSLMenuChoiceMatchesCertificateListAndShortcuts(t *testing.T) {
 	}{
 		{"1\nq\n", 0},
 		{"3\nq\n", 2},
-		{"t\nq\n", 0},
+		{"x\nq\n", 0},
 		{"e\nq\n", 0},
 		{"u\nq\n", 0},
 		{"c\nq\n", 0},
@@ -518,6 +519,7 @@ func TestSSLMenuGroupingAndReturn(t *testing.T) {
 	}{
 		{"installed", func(v *ui.UI) error { _, err := sslMoreChoice(v, true); return err }, []string{"程序与账户", "1   安装 acme.sh", "2   默认账户邮箱", "定时任务", "3   自动续签配置", "4   自动更新配置", "5   查看定时任务"}},
 		{"missing", func(v *ui.UI) error { _, err := sslMoreChoice(v, false); return err }, []string{"定时任务", "5   安装 cron"}},
+		{"diagnostics", certificateDiagnostics, []string{"测试证书", "1   生成本地测试证书", "2   模拟证书申请", "3   模拟证书即将过期", "续签与部署", "4   模拟证书续签成功", "5   模拟证书续签失败", "6   测试证书部署与重载", "网络与维护", "7   测试代理连通性", "8   清理测试数据", "9   查看测试记录"}},
 		{"renewals", autoRenewalSettings, []string{"续签计划", "1   开启自动续签", "2   设置检查时间", "3   选择时区", "网络设置", "4   证书代理配置", "手动操作", "5   立即检查续签", "6   续签检查记录"}},
 		{"updates", autoUpdateSettings, []string{"更新计划", "1   开启自动更新", "2   设置执行时间", "3   选择时区", "网络设置", "4   自动更新代理配置", "手动操作", "5   立即检查并更新"}},
 		{"proxy", autoUpdateProxySettings, []string{"连接方式", "1   跟随现有配置", "2   设置专用代理", "3   仅直连", "源码归档重试", "4   禁止直连重试"}},
