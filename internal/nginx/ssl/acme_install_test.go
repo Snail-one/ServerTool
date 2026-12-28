@@ -106,6 +106,9 @@ func TestAcmeVersionReadsScriptVersion(t *testing.T) {
 }
 
 func TestInstallAcmeFromArchiveDownloadsOfficialArchiveAndPreservesConfig(t *testing.T) {
+	oldState := AcmeUpdateStatePath
+	AcmeUpdateStatePath = filepath.Join(t.TempDir(), "state.json")
+	t.Cleanup(func() { AcmeUpdateStatePath = oldState })
 	downloads := mockArchive(t, testAcmeArchive(t), testCommit)
 	old := AcmeHome
 	AcmeHome = t.TempDir()

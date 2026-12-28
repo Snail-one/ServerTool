@@ -225,6 +225,8 @@ func TestSSLMoreChoiceSupportsConfigShortcuts(t *testing.T) {
 		{"2\n", false, "2"},
 		{"3\n", false, "3"},
 		{"4\n", true, "4"},
+		{"8\n", true, "8"},
+		{"8\n", false, "8"},
 		{"5\n", false, "5"},
 		{"x\n2\n", false, "2"},
 	} {
@@ -410,5 +412,43 @@ func TestWildcardUsesDNSWithoutNginx(t *testing.T) {
 	}
 	if text := string(data); !strings.Contains(text, "-d *.example.org") || !strings.Contains(text, "-d example.org") || !strings.Contains(text, "--dns dns_cf") || strings.Contains(text, "--webroot") {
 		t.Fatal(text)
+	}
+}
+
+func TestAutoUpdateMenus(t *testing.T) {
+	oldHome, oldPath, oldState := ssl.AcmeHome, ssl.AcmeUpdateCronPath, ssl.AcmeUpdateStatePath
+	ssl.AcmeHome = t.TempDir()
+	ssl.AcmeUpdateCronPath = filepath.Join(t.TempDir(), "cron")
+	ssl.AcmeUpdateStatePath = filepath.Join(t.TempDir(), "state")
+	t.Cleanup(func() { ssl.AcmeHome, ssl.AcmeUpdateCronPath, ssl.AcmeUpdateStatePath = oldHome, oldPath, oldState })
+	if err := autoUpdateSettings(scriptedUI(t, "2\n8\n25:00\n02:30\ny\n\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatal(err)
+	}
+	if got, err := ssl.AutoUpdateSchedule(); err != nil || got.String() != "每天 02:30" {
+		t.Fatal(got, err)
+	}
+	if enabled, _, err := ssl.AutoUpdateStatus(); err != nil || enabled {
+		t.Fatal("scheduling enabled inactive job")
+	}
+	if err := autoUpdateProxySettings(scriptedUI(t, "2\nhttp://admin:secret@localhost:1234\ny\n\n4\ny\n\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatal(err)
+	}
+	if p, err := ssl.ReadUpdateProxy(); err != nil || !p.DisableFallback || p.URL == "" {
+		t.Fatal("dedicated proxy settings missing", err)
+	}
+	if field := updateProxyField(); field.Value != "专用代理" || strings.Contains(field.Detail, "secret") {
+		t.Fatal("incorrect proxy display")
+	}
+	if err := autoUpdateProxySettings(scriptedUI(t, "3\ny\n\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatal(err)
+	}
+	if p, err := ssl.ReadUpdateProxy(); err != nil || !p.Direct || p.URL != "" {
+		t.Fatal("direct selection failed", err)
+	}
+	if err := autoUpdateProxySettings(scriptedUI(t, "1\ny\n\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatal(err)
+	}
+	if field := updateProxyField(); field.Value != "跟随现有配置" {
+		t.Fatal(field.Value)
 	}
 }

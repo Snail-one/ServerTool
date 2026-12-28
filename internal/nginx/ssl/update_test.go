@@ -1,6 +1,7 @@
 package ssl
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,9 @@ import (
 func setupAcmeUpdateTest(t *testing.T) (home string) {
 	t.Helper()
 	home = t.TempDir()
+	previousState := AcmeUpdateStatePath
+	AcmeUpdateStatePath = filepath.Join(t.TempDir(), "state.json")
+	t.Cleanup(func() { AcmeUpdateStatePath = previousState })
 	if err := os.Chmod(home, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +80,10 @@ func TestAcmeUpdateProxyHandling(t *testing.T) {
 	t.Setenv("http_proxy", "")
 	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:7890")
 	t.Setenv("https_proxy", "")
-	env := acmeUpdateEnv([]string{"KEEP=1", "http_proxy=http://old:1", "HTTPS_PROXY=http://old:2"})
+	env, err := (UpdateProxy{}).acmeUpdateEnv([]string{"KEEP=1", "http_proxy=http://old:1", "HTTPS_PROXY=http://old:2"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	values := map[string]string{}
 	for _, item := range env {
 		name, value, ok := strings.Cut(item, "=")
@@ -91,7 +98,11 @@ func TestAcmeUpdateProxyHandling(t *testing.T) {
 	previous := acmeHTTPClient
 	acmeHTTPClient = defaultAcmeHTTPClient
 	t.Cleanup(func() { acmeHTTPClient = previous })
-	client, err := acmeUpdateHTTPClient(updateProxyURL())
+	proxy, err := updateProxyURL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := acmeUpdateHTTPClient(proxy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,5 +299,98 @@ func TestInvalidCommitNeverDownloads(t *testing.T) {
 	}
 	if !strings.Contains(string(mustReadFile(t, filepath.Join(home, "acme.sh"))), "3.1.0") {
 		t.Fatal("changed installation")
+	}
+}
+
+func TestUpdateProxyReadFailureStopsNetwork(t *testing.T) {
+	setupAcmeUpdateTest(t)
+	downloads := mockArchive(t, testAcmeArchive(t), testCommit)
+	previous := updateProxyURL
+	t.Cleanup(func() { updateProxyURL = previous })
+	failure := errors.New("invalid shared proxy")
+	updateProxyURL = func() (string, error) { return "", failure }
+	if _, err := UpdateAcme(); !errors.Is(err, failure) || downloads.Load() != 0 {
+		t.Fatal("archive update ignored proxy failure", err)
+	}
+	if env, err := (UpdateProxy{}).acmeUpdateEnv(nil); !errors.Is(err, failure) || env != nil {
+		t.Fatal("git environment ignored proxy failure", err)
+	}
+}
+
+func TestAutoUpdateSchedulePersistsWhileDisabled(t *testing.T) {
+	setupAcmeUpdateTest(t)
+	oldPath, oldBin := AcmeUpdateCronPath, autoUpdateBinary
+	AcmeUpdateCronPath = filepath.Join(t.TempDir(), "job")
+	autoUpdateBinary = func() (string, error) { return "/usr/bin/snail", nil }
+	t.Cleanup(func() { AcmeUpdateCronPath, autoUpdateBinary = oldPath, oldBin })
+	daily := UpdateSchedule{Day: 8, Hour: 0, Minute: 5}
+	weekly := UpdateSchedule{Day: 3, Hour: 23, Minute: 59}
+	check := func(want UpdateSchedule, enabled bool) {
+		t.Helper()
+		got, err := AutoUpdateSchedule()
+		if err != nil || got != want {
+			t.Fatal(got, err)
+		}
+		active, exists, err := AutoUpdateStatus()
+		if err != nil || active != enabled || !exists {
+			t.Fatal(active, exists, err)
+		}
+		if content := string(mustReadFile(t, AcmeUpdateCronPath)); strings.Contains(content, "root /usr/bin/snail update-acme") != enabled {
+			t.Fatal(content)
+		}
+	}
+	if err := SaveUpdateSchedule(daily); err != nil {
+		t.Fatal(err)
+	}
+	check(daily, false)
+	if err := EnableAutoUpdate(); err != nil {
+		t.Fatal(err)
+	}
+	check(daily, true)
+	if err := SaveUpdateSchedule(weekly); err != nil {
+		t.Fatal(err)
+	}
+	check(weekly, true)
+	if err := DisableAutoUpdate(); err != nil {
+		t.Fatal(err)
+	}
+	check(weekly, false)
+	if err := EnableAutoUpdate(); err != nil {
+		t.Fatal(err)
+	}
+	check(weekly, true)
+	if err := SaveUpdateSchedule(UpdateSchedule{Day: 1, Hour: 24}); err == nil {
+		t.Fatal("invalid time accepted")
+	}
+	check(weekly, true)
+}
+
+func TestUpdateProxyOverride(t *testing.T) {
+	setupAcmeUpdateTest(t)
+	const addr = "http://admin:secret@localhost:8888"
+	p := UpdateProxy{URL: addr, DisableFallback: true}
+	if err := SaveUpdateProxy(p); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := os.Stat(updateProxyFile()); err != nil || st.Mode().Perm() != 0600 {
+		t.Fatal(st, err)
+	}
+	got, err := ReadUpdateProxy()
+	if err != nil || got != p {
+		t.Fatal(err)
+	}
+	env, err := got.acmeUpdateEnv([]string{"ALL_PROXY=old", "HTTPS_PROXY=old", "NO_PROXY=*"})
+	if err != nil || strings.Contains(strings.Join(env, " "), "old") || !strings.Contains(strings.Join(env, " "), "HTTPS_PROXY="+addr) {
+		t.Fatal("custom proxy did not override environment", err)
+	}
+	env, err = (UpdateProxy{Direct: true}).acmeUpdateEnv(env)
+	if err != nil || strings.Contains(strings.Join(env, " "), "secret") {
+		t.Fatal("direct mode retained proxy", err)
+	}
+	if err := SaveUpdateProxy(UpdateProxy{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(updateProxyFile()); !os.IsNotExist(err) {
+		t.Fatal("proxy file remained", err)
 	}
 }

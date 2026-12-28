@@ -131,12 +131,12 @@ func GitAvailable() bool {
 	return err == nil
 }
 
-func syncAcmeGit(ctx context.Context, git, dir, ref string) error {
-	if err := runAcmeGit(ctx, git, dir, "init", "-q"); err != nil {
+func (p UpdateProxy) syncAcmeGit(ctx context.Context, git, dir, ref string) error {
+	if err := p.runAcmeGit(ctx, git, dir, "init", "-q"); err != nil {
 		return err
 	}
-	_ = runAcmeGit(ctx, git, dir, "remote", "remove", "origin")
-	if err := runAcmeGit(ctx, git, dir, "remote", "add", "origin", acmeRepoURL); err != nil {
+	_ = p.runAcmeGit(ctx, git, dir, "remote", "remove", "origin")
+	if err := p.runAcmeGit(ctx, git, dir, "remote", "add", "origin", acmeRepoURL); err != nil {
 		return err
 	}
 	label := ref + " 分支"
@@ -145,11 +145,11 @@ func syncAcmeGit(ctx context.Context, git, dir, ref string) error {
 	}
 	log.Info("正在通过 git 获取 acme.sh 官方仓库 " + label)
 	log.Info("执行：git -C " + dir + " fetch --depth 1 origin " + ref)
-	if err := runAcmeGit(ctx, git, dir, "fetch", "--depth", "1", "origin", ref); err != nil {
+	if err := p.runAcmeGit(ctx, git, dir, "fetch", "--depth", "1", "origin", ref); err != nil {
 		return err
 	}
 	log.Info("执行：git -C " + dir + " checkout -q -f -B " + acmeRepoBranch + " FETCH_HEAD")
-	if err := runAcmeGit(ctx, git, dir, "checkout", "-q", "-f", "-B", acmeRepoBranch, "FETCH_HEAD"); err != nil {
+	if err := p.runAcmeGit(ctx, git, dir, "checkout", "-q", "-f", "-B", acmeRepoBranch, "FETCH_HEAD"); err != nil {
 		return err
 	}
 	script := filepath.Join(dir, "acme.sh")
@@ -180,7 +180,7 @@ func InstallAcme() error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), acmeGitTimeout)
 	defer cancel()
-	if err := syncAcmeGit(ctx, git, AcmeHome, acmeRepoBranch); err != nil {
+	if err := (UpdateProxy{}).syncAcmeGit(ctx, git, AcmeHome, acmeRepoBranch); err != nil {
 		return err
 	}
 	out, err := exec.CommandContext(ctx, git, "-C", AcmeHome, "rev-parse", "HEAD").Output()
@@ -194,10 +194,14 @@ func InstallAcme() error {
 	return saveRevision(sha)
 }
 
-func runAcmeGit(ctx context.Context, git, dir string, args ...string) error {
+func (p UpdateProxy) runAcmeGit(ctx context.Context, git, dir string, args ...string) error {
 	full := append([]string{"-C", dir, "-c", "core.hooksPath=/dev/null"}, args...)
 	cmd := exec.CommandContext(ctx, git, full...)
-	cmd.Env = acmeUpdateEnv(append(os.Environ(), "GIT_TERMINAL_PROMPT=0"))
+	env, err := p.acmeUpdateEnv(append(os.Environ(), "GIT_TERMINAL_PROMPT=0"))
+	if err != nil {
+		return err
+	}
+	cmd.Env = env
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		return nil
@@ -211,13 +215,13 @@ func runAcmeGit(ctx context.Context, git, dir string, args ...string) error {
 	return fmt.Errorf("git %s 失败：%w", args[0], err)
 }
 
-func downloadAcmeArchive(staging, commit string) (string, error) {
+func (p UpdateProxy) downloadAcmeArchive(staging, commit string) (string, error) {
 	if commit == "" {
 		commit = "refs/heads/" + acmeRepoBranch
 	}
 	archiveURL := acmeArchiveURL + commit + ".tar.gz"
 	log.Info("正在下载 acme.sh 源码归档：" + archiveURL)
-	archive, err := getAcmeSource(context.Background(), "下载 acme.sh 归档", archiveURL, maxAcmeArchiveSize)
+	archive, err := p.getAcmeSource(context.Background(), "下载 acme.sh 归档", archiveURL, maxAcmeArchiveSize)
 	if err != nil {
 		return "", err
 	}
@@ -239,8 +243,8 @@ func InstallAcmeFromArchive() error {
 	}
 	defer os.RemoveAll(staging)
 	// Manual installation remains available when the GitHub API is unavailable.
-	commit, lookupErr := remoteCommit(context.Background(), "")
-	root, err := downloadAcmeArchive(staging, commit)
+	commit, lookupErr := (UpdateProxy{}).remoteCommit(context.Background(), "")
+	root, err := (UpdateProxy{}).downloadAcmeArchive(staging, commit)
 	if err != nil {
 		return err
 	}

@@ -193,6 +193,8 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 | `/var/lib/snailtool/certs/` | 统一证书库根目录 |
 | `/var/lib/snailtool/certs/<域名>/` | 单个域名的 `fullchain.pem`、`privkey.pem`、`meta.json`、`deployment.json`、`after-install.sh`；泛域名目录名把 `*.` 转为 `_wildcard.`；`meta.json` 记录来源、证书提供商和续签检查时间、确认续签时间、失败标记、连续失败次数及错误摘要 |
 | `/var/lib/snailtool/certs/renewals.json` | 最近 30 次续签检查的完成时间和错误摘要，包含手动执行，权限 0600 |
+| `/var/lib/snailtool/update-proxy.json` | acme.sh 程序更新使用的共享代理，含最后配置用户名和代理 URL，权限 0600。清理该用户的代理时同步删除 |
+| `/var/lib/snailtool/acme-update-proxy.json` | 自动更新专用代理、直连模式与源码归档重试偏好，权限 0600。在「更多配置 → 8」管理，默认跟随现有配置。仅 `update-acme` 与菜单立即检查读取此文件 |
 | `/var/lib/snailtool/acme-update.json` | 记录上次自动更新 acme.sh 的时间、方式、版本和失败原因；随 `/var/lib/snailtool/` 整体删除 |
 | `/var/lib/snailtool-acme/` | root 安装的 acme.sh 与插件。独立系统账户 `snail-acme` 管理 `state/` 下的账户、DNS 凭据及待部署文件 |
 | `/var/lib/snailtool-acme-webroot/` | 系统和容器 Nginx 的 HTTP-01 验证目录，容器内只读挂载为 `/var/lib/nginx/snail-acme` |
@@ -233,7 +235,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 | `/etc/apt/sources.list.d/`、`/etc/apt/keyrings/` | Docker 安装写入 `docker.sources`、`docker.asc`；卸载删除对应文件；中断临时文件清理扫描这些目录 |
 | `/etc/yum.repos.d/`、`/etc/pki/rpm-gpg/` | RPM 系发行版安装 Docker 时写入 `docker-ce.repo`、`docker-ce.asc`；卸载删除；临时文件清理扫描 |
 | `/etc/nut/` | 管理 `nut.conf`、`ups.conf`、`upsd.conf`、`upsd.users`、`upsmon.conf`、`upssched.conf` 的 UPS 配置和首次备份/恢复；临时文件清理扫描 |
-| `/etc/cron.d/` | 写入、禁用 `snailtool-nginx-acme`（每天 03:23 由 root 调用已安装的 ServerTool 执行 `renew-certificates`）和 `snailtool-acme-update`（每周日 04:17 由 root 执行 `update-acme`）；停用后保留带禁用标记的文件 |
+| `/etc/cron.d/` | 写入、禁用 `snailtool-nginx-acme`（每天 03:23 由 root 调用已安装的 ServerTool 执行 `renew-certificates`）和 `snailtool-acme-update`（默认每周日 04:17，可按天或按周设置，由 root 执行 `update-acme`）；停用后保留带禁用标记的文件 |
 | `/etc/nginx/` | 系统 Nginx 配置根目录；主配置实际路径以 `nginx -V` 的 `--conf-path` 为准（默认 `/etc/nginx/nginx.conf`）；读取 `conf.d/`、`sites-enabled/`、`sites-available/`、`http.d/` 中的已有配置 |
 | `<Nginx 主配置目录>/snailtool/http/`、`<Nginx 主配置目录>/snailtool/stream/` | 系统 Nginx 托管站点和 TCP/UDP 转发配置目录；停用文件以 `.conf.off` 结尾 |
 | `/etc/wireguard/` | 读取/创建/编辑/删除接口配置 `<接口名>.conf`，修改前备份到数据目录；卸载工具时保留 |
@@ -391,7 +393,7 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 
 - 在 SSL 证书管理中安装 acme.sh 时，ServerTool 使用 `useradd` 创建禁止登录的系统账户 `snail-acme`。签发和续签子进程清空附加组，不需要 sudo 或 Docker 权限。程序目录与账户状态目录分别通过 `--home` 和 `--config-home` 指定。
 - `sudo snail renew-certificates` 运行一次正常续签检查。每轮调用一次 `acme.sh --cron`，由 acme.sh 决定续签时机。ServerTool 对比部署前后叶证书指纹，变化时记录续签时间。仅调整下次续签时间不会被判定为失败。整批执行错误写入检查记录，能定位到域名的部署或重载失败另记入证书详情。定时任务使用启用时的 ServerTool 绝对路径，移动程序后需重新启用。服务器需运行 cron 或 crond。手动调用外部 acme.sh 不会触发 ServerTool 的部署流程。
-- `sudo snail update-acme` 在证书管理锁内执行一次受控程序更新：有 `.git` 且系统有 git 时使用 git 仓库，否则下载官方源码归档；先查询 master 的提交 SHA，与 `/var/lib/snailtool-acme/.snailtool-revision` 中的安装记录比对，同时核对本地程序和插件的 SHA-256 摘要。两项均匹配则跳过下载和替换。缺少安装记录或内容不匹配时，按查询到的提交获取源码并暂存，校验后替换程序文件，失败时尝试恢复旧版本和安装记录。账户和证书状态目录不计入摘要。更新过程检测 ServerTool 代理配置以及调用者/进程代理环境变量，并将其用于 git 和源码归档下载。源码归档的提交查询和下载各自选择代理，网络故障时每步最多直连重试一次，重试使用独立的 HTTP Transport，不修改环境变量。存在 `/var/lib/snailtool-acme/.no-direct-fallback` 时禁止直连重试。结果写入 `/var/lib/snailtool/acme-update.json`。自动更新由 `/etc/cron.d/snailtool-acme-update` 在每周日 04:17 调用，不使用 `AUTO_UPGRADE` 或 acme.sh 自带升级；关闭自动更新可在“更多配置”操作，或手动删除该 cron 文件。清理全部配置不会自动删除 `/etc/cron.d/snailtool-acme-update`，但会随数据目录删除 `acme-update.json`。
+- `sudo snail update-acme` 在证书管理锁内执行一次受控程序更新：有 `.git` 且系统有 git 时使用 git 仓库，否则下载官方源码归档；先查询 master 的提交 SHA，与 `/var/lib/snailtool-acme/.snailtool-revision` 中的安装记录比对，同时核对本地程序和插件的 SHA-256 摘要。两项均匹配则跳过下载和替换。缺少安装记录或内容不匹配时，按查询到的提交获取源码并暂存，校验后替换程序文件，失败时尝试恢复旧版本和安装记录。账户和证书状态目录不计入摘要。更新过程检测 ServerTool 代理配置以及调用者/进程代理环境变量，并将其用于 git 和源码归档下载。源码归档的提交查询和下载各自选择代理，网络故障时每步最多直连重试一次，重试使用独立的 HTTP Transport，不修改环境变量。存在 `/var/lib/snailtool-acme/.no-direct-fallback` 时禁止直连重试。结果写入 `/var/lib/snailtool/acme-update.json`。自动更新由 `/etc/cron.d/snailtool-acme-update` 按所选时间调用，默认每周日 04:17，不使用 `AUTO_UPGRADE` 或 acme.sh 自带升级；关闭自动更新可在“更多配置”操作，或手动删除该 cron 文件。清理全部配置不会自动删除 `/etc/cron.d/snailtool-acme-update`，但会随数据目录删除 `acme-update.json`。
 - root 只从工作目录读取已登记域名的暂存证书和私钥。先校验域名和密钥，再更新统一证书库和一组可选的宿主机部署路径。证书详情按 `p` 配置路径，切换路径会保留旧文件。导入证书仅在手动更新时部署。
 - 每轮部署完成后，按启用的配置中直接引用的证书路径识别系统 Nginx 和挂载托管配置及证书库的运行中容器。默认先检查配置，再平滑重载。外部服务可在证书续签后动作菜单中添加。自定义脚本和命令以 root 执行，只应填写管理员控制的内容。
 - 以服务名或容器引擎和名称去重，显式重启优先。自定义脚本与命令按各证书分别执行。发生写入错误时尝试回滚该证书的文件。动作失败时保留已部署证书和 `pending.json`，下一轮跳过已经成功的动作。无变化且无待处理动作时跳过重载。

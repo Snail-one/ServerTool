@@ -14,13 +14,11 @@ import (
 
 	configproxy "snail_tool/internal/configuration/proxy"
 	"snail_tool/internal/storage"
-	"snail_tool/internal/system"
 	"snail_tool/internal/tempguard"
 )
 
 const (
 	autoUpdateCronMarker = "# ServerTool acme.sh auto update\n"
-	autoUpdateSchedule   = "17 4 * * 0"
 )
 
 var (
@@ -28,41 +26,40 @@ var (
 	autoUpdateBinary       = func() (string, error) { return serverBinaryForCron("自动更新") }
 )
 
-func updateProxyURL() string {
-	account, err := system.CurrentTargetUser()
-	if err == nil {
-		if proxyURL, ok := configproxy.CurrentProxyURL(account); ok {
-			return proxyURL
-		}
-	}
-	for _, name := range []string{"http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY"} {
-		if value := strings.TrimSpace(os.Getenv(name)); value != "" {
-			return value
-		}
-	}
-	return ""
-}
+var updateProxyURL = configproxy.UpdateProxyURL
 
-func acmeUpdateEnv(base []string) []string {
-	proxyURL := updateProxyURL()
-	if proxyURL == "" {
-		return base
+func (p UpdateProxy) acmeUpdateEnv(base []string) ([]string, error) {
+	proxyURL, err := p.resolve()
+	if err != nil {
+		return nil, err
+	}
+	if proxyURL == "" && !p.Direct {
+		return base, nil
 	}
 	env := make([]string, 0, len(base)+4)
 	for _, item := range base {
 		name, _, _ := strings.Cut(item, "=")
+		if p.Direct || p.URL != "" {
+			switch strings.ToLower(name) {
+			case "all_proxy", "no_proxy":
+				continue
+			}
+		}
 		switch strings.ToLower(name) {
 		case "http_proxy", "https_proxy":
 			continue
 		}
 		env = append(env, item)
 	}
+	if p.Direct {
+		return append(env, "NO_PROXY=*", "no_proxy=*"), nil
+	}
 	return append(env,
 		"http_proxy="+proxyURL,
 		"https_proxy="+proxyURL,
 		"HTTP_PROXY="+proxyURL,
 		"HTTPS_PROXY="+proxyURL,
-	)
+	), nil
 }
 
 func acmeUpdateHTTPClient(proxyURL string) (*http.Client, error) {
@@ -85,7 +82,7 @@ func acmeUpdateHTTPClient(proxyURL string) (*http.Client, error) {
 	return &http.Client{Timeout: acmeHTTPClient.Timeout, Transport: transport}, nil
 }
 
-// AutoUpdateStatus reports whether the weekly acme.sh program update task is enabled.
+// AutoUpdateStatus reports whether the scheduled acme.sh program update task is enabled.
 func AutoUpdateStatus() (enabled, exists bool, err error) {
 	data, present, err := storage.ReadRegularFile(AcmeUpdateCronPath)
 	if err != nil {
@@ -94,27 +91,24 @@ func AutoUpdateStatus() (enabled, exists bool, err error) {
 	if !present {
 		return false, false, nil
 	}
-	if string(data) == autoUpdateCronDisabled {
-		return false, true, nil
-	}
-	return validCronJob(string(data), autoUpdateCronMarker, autoUpdateSchedule, "update-acme"), true, nil
+	schedule := parseUpdateSchedule(string(data))
+	return validCronJob(string(data), autoUpdateCronMarker, schedule.cron(), "update-acme"), true, nil
 }
 
 func EnableAutoUpdate() error {
-	if _, err := AcmeBinary(); err != nil {
-		return err
-	}
-	bin, err := autoUpdateBinary()
+	s, err := AutoUpdateSchedule()
 	if err != nil {
 		return err
 	}
-	job := autoUpdateCronMarker + "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n" +
-		fmt.Sprintf("%s root %s update-acme\n", autoUpdateSchedule, bin)
-	return storage.AtomicWriteFile(AcmeUpdateCronPath, []byte(job), storage.AtomicWriteOptions{Mode: 0644, ForceMode: true})
+	return writeUpdateJob(s, true)
 }
 
 func DisableAutoUpdate() error {
-	return storage.AtomicWriteFile(AcmeUpdateCronPath, []byte(autoUpdateCronDisabled), storage.AtomicWriteOptions{Mode: 0644, ForceMode: true})
+	s, err := AutoUpdateSchedule()
+	if err != nil {
+		return err
+	}
+	return writeUpdateJob(s, false)
 }
 
 type AutoUpdateState struct {
@@ -171,7 +165,11 @@ func UpdateAcme() (state AutoUpdateState, err error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), acmeGitTimeout)
 	defer cancel()
-	commit, err := remoteCommit(ctx, git)
+	route, err := ReadUpdateProxy()
+	if err != nil {
+		return state, err
+	}
+	commit, err := route.remoteCommit(ctx, git)
 	if err != nil {
 		return state, err
 	}
@@ -203,9 +201,9 @@ func UpdateAcme() (state AutoUpdateState, err error) {
 	defer os.RemoveAll(staging)
 	root := staging
 	if git != "" {
-		err = syncAcmeGit(ctx, git, staging, commit)
+		err = route.syncAcmeGit(ctx, git, staging, commit)
 	} else {
-		root, err = downloadAcmeArchive(staging, commit)
+		root, err = route.downloadAcmeArchive(staging, commit)
 	}
 	if err != nil {
 		return state, err

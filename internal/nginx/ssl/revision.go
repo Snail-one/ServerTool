@@ -24,11 +24,15 @@ func checkedCommit(value string) (string, error) {
 	return strings.ToLower(value), nil
 }
 
-func remoteCommit(ctx context.Context, git string) (string, error) {
+func (p UpdateProxy) remoteCommit(ctx context.Context, git string) (string, error) {
 	if git != "" {
 		ref := "refs/heads/" + acmeRepoBranch
 		cmd := exec.CommandContext(ctx, git, "ls-remote", "--exit-code", "--refs", acmeRepoURL, ref)
-		cmd.Env = acmeUpdateEnv(append(os.Environ(), "GIT_TERMINAL_PROMPT=0"))
+		env, err := p.acmeUpdateEnv(append(os.Environ(), "GIT_TERMINAL_PROMPT=0"))
+		if err != nil {
+			return "", err
+		}
+		cmd.Env = env
 		out, err := cmd.Output()
 		if err != nil {
 			return "", fmt.Errorf("查询 acme.sh 远程提交失败：%w", err)
@@ -39,7 +43,7 @@ func remoteCommit(ctx context.Context, git string) (string, error) {
 		}
 		return checkedCommit(fields[0])
 	}
-	data, err := getAcmeSource(ctx, "查询 acme.sh 远程提交", acmeRefURL+acmeRepoBranch, 64<<10)
+	data, err := p.getAcmeSource(ctx, "查询 acme.sh 远程提交", acmeRefURL+acmeRepoBranch, 64<<10)
 	if err != nil {
 		return "", err
 	}

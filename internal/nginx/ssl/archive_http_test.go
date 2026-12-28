@@ -24,6 +24,9 @@ func TestArchiveProxyRetryPerRequest(t *testing.T) {
 		{"both proxied", 200, 200, false, false, "proxy-api proxy-download"},
 		{"fallback disabled", 502, 200, true, true, "proxy-api"},
 		{"API rate limit", 429, 200, false, true, "proxy-api"},
+		{"direct override", 502, 502, false, false, "direct-api direct-download"},
+		{"custom proxy", 502, 200, false, false, "proxy-api direct-api proxy-download"},
+		{"menu disabled fallback", 502, 200, false, true, "proxy-api"},
 		{"access denied", 403, 200, false, true, "proxy-api"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -74,6 +77,25 @@ func TestArchiveProxyRetryPerRequest(t *testing.T) {
 			oldRef, oldArchive := acmeRefURL, acmeArchiveURL
 			acmeRefURL, acmeArchiveURL = origin.URL+"/ref/", origin.URL+"/archive/"
 			defer func() { acmeRefURL, acmeArchiveURL = oldRef, oldArchive }()
+			envProxy := proxy.URL
+			var settings UpdateProxy
+			switch tc.name {
+			case "direct override":
+				settings.Direct = true
+			case "custom proxy":
+				settings.URL = proxy.URL
+				envProxy = "http://127.0.0.1:1"
+				for _, key := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
+					t.Setenv(key, envProxy)
+				}
+			case "menu disabled fallback":
+				settings.DisableFallback = true
+			}
+			if settings != (UpdateProxy{}) {
+				if err := SaveUpdateProxy(settings); err != nil {
+					t.Fatal(err)
+				}
+			}
 			state, err := UpdateAcme()
 			if (err != nil) != tc.fail {
 				t.Fatalf("state %+v, err %v", state, err)
@@ -81,7 +103,7 @@ func TestArchiveProxyRetryPerRequest(t *testing.T) {
 			if !tc.fail && state.Commit != testCommit {
 				t.Fatal(state)
 			}
-			if updateProxyURL() != proxy.URL {
+			if got, e := updateProxyURL(); e != nil || got != envProxy {
 				t.Fatal("proxy changed")
 			}
 			mu.Lock()
@@ -106,7 +128,7 @@ func TestProxyConnectRejectionDoesNotRetry(t *testing.T) {
 	for _, key := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
 		t.Setenv(key, proxy.URL)
 	}
-	_, err := getAcmeSource(t.Context(), "测试", "https://127.0.0.1:1/", 1024)
+	_, err := (UpdateProxy{}).getAcmeSource(t.Context(), "测试", "https://127.0.0.1:1/", 1024)
 	if err == nil || !strings.Contains(err.Error(), "407") || strings.Contains(err.Error(), "直连") {
 		t.Fatal(err)
 	}

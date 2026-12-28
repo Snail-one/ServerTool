@@ -194,7 +194,7 @@ func allCleanupSteps() []cleanupStep {
 		{name: "Vim", label: "Vim 配置", run: vim.Cleanup},
 		{name: "Bash", label: "Bash 配置", run: bash.Cleanup},
 		{name: "tmux", label: "tmux 配置", run: commontmux.Cleanup, detail: "移除托管配置块；已有 tmux 会话保持当前设置"},
-		{name: "代理", label: "HTTP/HTTPS 代理配置", run: proxy.Cleanup},
+		{name: "代理", label: "HTTP/HTTPS 代理配置", run: proxy.Cleanup, detail: "同时移除当前用户保存的 acme.sh 更新代理"},
 		{name: "UPS", label: "UPS 配置", run: ups.Cleanup, detail: "停用相关 NUT 服务，恢复首次备份或移除可识别的工具配置"},
 		{name: "Docker", label: "Docker 配置", run: dockerconfig.Cleanup, detail: "移除日志轮转、服务代理及目标用户的构建与容器代理；服务配置清理可能重启 Docker 并影响容器"},
 		{name: "Go 环境", label: "Go 环境配置", run: goenvironment.CleanupEnvironment, detail: "移除托管 PATH 和命令链接，保留已安装 Go 版本"},

@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 
 	"snail_tool/internal/log"
 )
@@ -21,11 +19,17 @@ func retryHTTPStatus(code int) bool {
 
 // Select the route independently for every GET. A failed API proxy must
 // never change how the subsequent archive download starts.
-func getAcmeSource(ctx context.Context, operation, address string, limit int64) ([]byte, error) {
-	proxy := updateProxyURL()
+func (p UpdateProxy) getAcmeSource(ctx context.Context, operation, address string, limit int64) ([]byte, error) {
+	proxy, err := p.resolve()
+	if err != nil {
+		return nil, err
+	}
 	client, err := acmeUpdateHTTPClient(proxy)
 	if err != nil {
 		return nil, err
+	}
+	if p.Direct {
+		client = directClient(client)
 	}
 	data, retry, err := readAcmeSource(ctx, client, address, limit)
 	if err == nil {
@@ -34,13 +38,11 @@ func getAcmeSource(ctx context.Context, operation, address string, limit int64) 
 	if proxy == "" || client == acmeHTTPClient || !retry || ctx.Err() != nil {
 		return nil, fmt.Errorf("%s失败：%w", operation, err)
 	}
-	if _, statErr := os.Lstat(filepath.Join(AcmeHome, ".no-direct-fallback")); !os.IsNotExist(statErr) {
+	if p.DisableFallback || FallbackBlocked() {
 		return nil, fmt.Errorf("%s失败，已禁用直连重试：%w", operation, err)
 	}
 	log.Warn(operation + "代理请求失败，本次请求将直连重试一次")
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = nil // Do not inherit HTTP(S)_PROXY from the environment.
-	direct := &http.Client{Timeout: client.Timeout, Transport: transport}
+	direct := directClient(client)
 	data, _, directErr := readAcmeSource(ctx, direct, address, limit)
 	if directErr != nil {
 		return nil, fmt.Errorf("%s失败，代理请求：%w，直连重试：%w", operation, err, directErr)
@@ -76,4 +78,10 @@ func readAcmeSource(ctx context.Context, client *http.Client, address string, li
 		return nil, false, fmt.Errorf("响应超过大小限制")
 	}
 	return data, false, nil
+}
+
+func directClient(client *http.Client) *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	return &http.Client{Timeout: client.Timeout, Transport: transport}
 }
