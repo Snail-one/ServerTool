@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"snail_tool/internal/ui"
@@ -153,5 +154,59 @@ func TestDisableService(t *testing.T) {
 	}
 	if !reflect.DeepEqual(calls, [][]string{{"systemctl", "disable", "--now", "vnstat"}}) {
 		t.Fatalf("service calls = %v", calls)
+	}
+}
+
+func captureStdout(t *testing.T, run func()) string {
+	t.Helper()
+	file, err := os.CreateTemp(t.TempDir(), "stdout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := os.Stdout
+	os.Stdout = file
+	defer func() { os.Stdout = previous }()
+	run()
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(file.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestDrawSeparatesNumericAndShortcutActions(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	output := captureStdout(t, func() {
+		draw(Status{
+			Installed:      true,
+			Path:           "/usr/bin/vnstat",
+			Version:        "vnStat 2.13",
+			Systemd:        true,
+			ServiceActive:  true,
+			ServiceEnabled: false,
+		})
+	})
+	toolIndex := strings.Index(output, "工具操作")
+	shortcutIndex := strings.Index(output, "快捷操作")
+	if toolIndex < 0 || shortcutIndex < 0 || shortcutIndex < toolIndex {
+		t.Fatalf("menu sections missing or misordered:\n%s", output)
+	}
+	toolSection := output[toolIndex:shortcutIndex]
+	shortcutSection := output[shortcutIndex:]
+	for _, item := range []string{"查看流量", "重新检测工具"} {
+		if !strings.Contains(toolSection, item) {
+			t.Fatalf("numeric action %q missing from 工具操作:\n%s", item, output)
+		}
+	}
+	for _, item := range []string{"启用并启动 vnStat 服务", "停止并禁用 vnStat 服务"} {
+		if strings.Contains(toolSection, item) {
+			t.Fatalf("shortcut %q should not be in 工具操作:\n%s", item, output)
+		}
+		if !strings.Contains(shortcutSection, item) {
+			t.Fatalf("shortcut %q missing from 快捷操作:\n%s", item, output)
+		}
 	}
 }

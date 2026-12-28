@@ -170,14 +170,20 @@ func draw(status Status) {
 	if status.Installed {
 		ui.MenuOptionHint("1", "查看流量", "执行 vnstat 查看流量概览")
 		ui.MenuOptionHint("2", "重新检测工具", "重新读取程序路径、版本和服务状态")
-		if status.Systemd && !(status.ServiceActive && status.ServiceEnabled) {
-			ui.MenuOptionHint("e", "启用并启动 vnStat 服务", "执行 systemctl enable --now vnstat")
-		}
-		if status.Systemd && (status.ServiceActive || status.ServiceEnabled) {
-			ui.MenuOptionHint("x", "停止并禁用 vnStat 服务", "执行 systemctl disable --now vnstat，保留数据库")
-		}
 	} else {
 		ui.MenuOptionHint("1", "安装 vnStat", "使用系统软件源安装 "+vnstatPackage)
+	}
+	canEnableService := status.Installed && status.Systemd && !(status.ServiceActive && status.ServiceEnabled)
+	canDisableService := status.Installed && status.Systemd && (status.ServiceActive || status.ServiceEnabled)
+	if canEnableService || canDisableService {
+		fmt.Println()
+		ui.MenuSection("快捷操作")
+		if canEnableService {
+			ui.MenuShortcutHint("e", "启用并启动 vnStat 服务", "执行 systemctl enable --now vnstat")
+		}
+		if canDisableService {
+			ui.MenuShortcutHint("x", "停止并禁用 vnStat 服务", "执行 systemctl disable --now vnstat，保留数据库")
+		}
 	}
 	ui.MenuExit("0/q", "返回网络管理")
 }
