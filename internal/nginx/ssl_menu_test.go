@@ -215,7 +215,21 @@ func TestSSLMenuChoiceMatchesCertificateListAndShortcuts(t *testing.T) {
 	}
 }
 
+func isolateSSLMenu(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	home, cron, update, state := ssl.AcmeHome, ssl.CronPath, ssl.AcmeUpdateCronPath, ssl.AcmeUpdateStatePath
+	ssl.AcmeHome = dir
+	ssl.CronPath = filepath.Join(dir, "renew.cron")
+	ssl.AcmeUpdateCronPath = filepath.Join(dir, "update.cron")
+	ssl.AcmeUpdateStatePath = filepath.Join(dir, "state.json")
+	t.Cleanup(func() {
+		ssl.AcmeHome, ssl.CronPath, ssl.AcmeUpdateCronPath, ssl.AcmeUpdateStatePath = home, cron, update, state
+	})
+}
+
 func TestSSLMoreChoiceSupportsConfigShortcuts(t *testing.T) {
+	isolateSSLMenu(t)
 	for _, tc := range []struct {
 		answers       string
 		cronInstalled bool
@@ -228,6 +242,7 @@ func TestSSLMoreChoiceSupportsConfigShortcuts(t *testing.T) {
 		{"8\n", true, "8"},
 		{"8\n", false, "8"},
 		{"5\n", false, "5"},
+		{"5\n", true, "5"},
 		{"x\n2\n", false, "2"},
 	} {
 		got, err := sslMoreChoice(scriptedUI(t, tc.answers), tc.cronInstalled)
@@ -239,7 +254,7 @@ func TestSSLMoreChoiceSupportsConfigShortcuts(t *testing.T) {
 		answers       string
 		cronInstalled bool
 	}{
-		{"5\nq\n", true},
+		{"10\nq\n", true},
 		{"q\n", false},
 	} {
 		if _, err := sslMoreChoice(scriptedUI(t, tc.answers), tc.cronInstalled); !errors.Is(err, ui.ErrReturnToMenu) {
@@ -496,5 +511,45 @@ func TestCertificateProxySwitch(t *testing.T) {
 	}
 	if got, err := ssl.ReadUpdateProxy(); err != nil || got != update {
 		t.Fatal("changed acme.sh update settings", err)
+	}
+}
+
+func TestSSLMenuGroupingAndReturn(t *testing.T) {
+	isolateSSLMenu(t)
+	for _, tc := range []struct {
+		name   string
+		run    func(*ui.UI) error
+		labels []string
+	}{
+		{"installed", func(v *ui.UI) error { _, err := sslMoreChoice(v, true); return err }, []string{"程序与账户", "1   安装 acme.sh", "2   默认账户邮箱", "定时任务", "3   启用全部自动续签", "4   自动更新配置", "5   查看定时任务", "续签维护", "6   立即检查续签", "7   续签检查记录", "代理设置", "8   自动更新代理配置", "9   证书代理开关"}},
+		{"missing", func(v *ui.UI) error { _, err := sslMoreChoice(v, false); return err }, []string{"定时任务", "5   安装 cron", "续签维护", "6   立即检查续签"}},
+		{"updates", autoUpdateSettings, []string{"更新计划", "1   开启自动更新", "2   设置执行时间", "执行与连接", "3   立即检查并更新", "4   自动更新代理配置"}},
+		{"proxy", autoUpdateProxySettings, []string{"连接方式", "1   跟随现有配置", "2   设置专用代理", "3   仅直连", "源码归档重试", "4   禁止直连重试"}},
+		{"schedule", setUpdateSchedule, []string{"每周执行", "1   周一", "7   周日", "每天执行", "8   每天"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := os.CreateTemp(t.TempDir(), "menu")
+			if err != nil {
+				t.Fatal(err)
+			}
+			old := os.Stdout
+			os.Stdout = out
+			defer func() { os.Stdout = old; out.Close() }()
+			if err := tc.run(scriptedUI(t, "q\n")); !errors.Is(err, ui.ErrReturnToMenu) {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(out.Name())
+			if err != nil {
+				t.Fatal(err)
+			}
+			remaining := string(data)
+			for _, label := range append(tc.labels, "0/q 返回") {
+				_, rest, ok := strings.Cut(remaining, label)
+				if !ok {
+					t.Fatalf("missing or misplaced %q in menu: %s", label, data)
+				}
+				remaining = rest
+			}
+		})
 	}
 }

@@ -87,7 +87,8 @@ func showRenewals() error {
 	if err != nil {
 		return err
 	}
-	ui.MenuSection("最近 30 次续签检查（含手动执行）")
+	ui.StartPage("Nginx", "SSL 证书管理", "更多配置", "续签检查记录")
+	ui.MenuSection("最近 30 次检查 · 含手动和定时任务")
 	if len(runs) == 0 {
 		fmt.Println("暂无记录")
 	}

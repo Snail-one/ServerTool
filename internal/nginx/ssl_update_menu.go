@@ -2,7 +2,6 @@ package nginx
 
 import (
 	"fmt"
-	"strconv"
 	"time"
 
 	configproxy "snail_tool/internal/configuration/proxy"
@@ -47,35 +46,31 @@ func autoUpdateSettings(v *ui.UI) error {
 		if enabled {
 			toggle = "关闭自动更新"
 		}
-		choice, err := ui.AskMenuChoice(v, "请选择", "", map[string]string{"1": "toggle", "2": "schedule", "3": "run", "4": "proxy"}, func() {
+		groups := []common.MenuGroup{
+			{Title: "更新计划", Items: []string{toggle, "设置执行时间"}, Hints: []string{"仅控制 acme.sh 程序更新", schedule.String() + " · 服务器本地时间"}},
+			{Title: "执行与连接", Items: []string{"立即检查并更新", "自动更新代理配置"}, Hints: []string{"检查最新提交，按需安装", updateProxyField().Value}},
+		}
+		choice, err := common.PickGroupsPage(v, groups, func() {
 			ui.StartPage("Nginx", "SSL 证书管理", "更多配置", "自动更新配置")
-			ui.PrintInfoCard("acme.sh 程序更新", sslAutoUpdateField(),
-				ui.CardField{Label: "执行时间", Value: schedule.String(), Detail: "服务器本地时间"},
-				updateProxyField(), sslCronField(cronAvailable()),
-				ui.CardField{Label: "任务文件", Value: ssl.AcmeUpdateCronPath})
+			ui.PrintInfoCard("acme.sh 程序更新", sslAutoUpdateField(), sslCronField(cronAvailable()))
 			fmt.Println()
-			ui.MenuOptionHint("1", toggle, "仅影响 acme.sh 程序更新")
-			ui.MenuOptionHint("2", "设置执行时间", "每天或每周指定时间执行")
-			ui.MenuOptionHint("3", "立即检查并更新", "有新提交或本地文件变化时安装")
-			ui.MenuOption("4", "自动更新代理配置")
-			ui.MenuExit("0/q", "返回")
 		})
 		if err != nil {
 			return err
 		}
 		switch choice {
-		case "toggle":
+		case 0:
 			ui.RunAction(v, "切换自动更新失败", func() error { return toggleAcmeAutoUpdate(v) })
-		case "schedule":
+		case 1:
 			ui.RunAction(v, "设置执行时间失败", func() error { return setUpdateSchedule(v) })
-		case "run":
+		case 2:
 			ui.RunAction(v, "更新 acme.sh 失败", func() error {
 				if err := common.Confirm(v, "立即检查并按需更新 acme.sh？"); err != nil {
 					return err
 				}
 				return nginxsystem.UpdateAcme()
 			})
-		case "proxy":
+		case 3:
 			ui.RunAction(v, "设置更新代理失败", func() error { return autoUpdateProxySettings(v) })
 		}
 	}
@@ -83,11 +78,19 @@ func autoUpdateSettings(v *ui.UI) error {
 }
 
 func setUpdateSchedule(v *ui.UI) error {
-	day, err := ui.AskChoice(v, "请选择执行周期（1 到 7 对应周一至周日，8 每天，0/q 返回）", "", map[string]string{"1": "1", "2": "2", "3": "3", "4": "4", "5": "5", "6": "6", "7": "7", "8": "8"})
+	groups := []common.MenuGroup{
+		{Title: "每周执行", Items: []string{"周一", "周二", "周三", "周四", "周五", "周六", "周日"}},
+		{Title: "每天执行", Items: []string{"每天"}},
+	}
+	day, err := common.PickGroupsPage(v, groups, func() {
+		ui.StartPage("Nginx", "SSL 证书管理", "更多配置", "自动更新配置", "执行周期")
+	})
 	if err != nil {
 		return err
 	}
-	d, _ := strconv.Atoi(day)
+	d := day + 1
+	fmt.Println()
+	ui.MenuSection("执行时间")
 	for {
 		value, err := v.AskRequired("请输入服务器本地时间（HH:MM，例如 04:17，0/q 返回）：")
 		if err != nil {
@@ -131,23 +134,16 @@ func autoUpdateProxySettings(v *ui.UI) error {
 			fallback = "禁止直连重试"
 			toggle = "允许直连重试"
 		}
-		choices := map[string]string{"1": "inherit", "2": "custom", "3": "direct"}
-		if !blocked && !p.Direct && readErr == nil {
-			choices["4"] = "fallback"
+		groups := []common.MenuGroup{
+			{Title: "连接方式", Items: []string{"跟随现有配置", "设置专用代理", "仅直连"}, Hints: []string{"使用环境变量或任务用户的 .bashrc", "单独设置 acme.sh 更新代理", "忽略代理环境变量"}},
 		}
-		choice, err := ui.AskMenuChoice(v, "请选择", "", choices, func() {
+		if !blocked && !p.Direct && readErr == nil {
+			groups = append(groups, common.MenuGroup{Title: "源码归档重试", Items: []string{toggle}, Hints: []string{"API 查询与下载分别处理，Git 不降级"}})
+		}
+		choice, err := common.PickGroupsPage(v, groups, func() {
 			ui.StartPage("Nginx", "SSL 证书管理", "更多配置", "自动更新代理配置")
-			ui.PrintInfoCard("自动更新代理配置", updateProxyField(),
-				ui.CardField{Label: "源码归档", Value: fallback, Detail: "使用代理时，API 查询和下载分别重试，Git 不自动降级"},
-				ui.CardField{Label: "适用范围", Value: "定时更新与立即检查，不影响手动安装或证书续签"})
+			ui.PrintInfoCard("程序更新连接", updateProxyField(), ui.CardField{Label: "源码归档", Value: fallback})
 			fmt.Println()
-			ui.MenuOptionHint("1", "跟随现有配置", "清除专用地址，使用任务环境或用户的 .bashrc")
-			ui.MenuOptionHint("2", "设置专用代理", "仅用于 acme.sh 程序更新")
-			ui.MenuOptionHint("3", "仅直连", "清除专用地址并忽略代理环境变量")
-			if choices["4"] != "" {
-				ui.MenuOptionHint("4", toggle, "仅影响源码归档模式")
-			}
-			ui.MenuExit("0/q", "返回")
 		})
 		if err != nil {
 			return err
@@ -158,11 +154,11 @@ func autoUpdateProxySettings(v *ui.UI) error {
 			}
 			var question string
 			switch choice {
-			case "inherit":
+			case 0:
 				p.URL = ""
 				p.Direct = false
 				question = "清除专用地址并跟随现有代理配置？"
-			case "custom":
+			case 1:
 				value, err := configproxy.PromptURL(v.AskSecret, "请输入代理地址（输入隐藏，支持 http:// 或 https://，含端口，0/q 返回）：")
 				if err != nil {
 					return err
@@ -170,11 +166,11 @@ func autoUpdateProxySettings(v *ui.UI) error {
 				p.URL = value
 				p.Direct = false
 				question = "使用专用代理 " + configproxy.MaskProxyURL(value) + "？"
-			case "direct":
+			case 2:
 				p.URL = ""
 				p.Direct = true
 				question = "清除专用地址，更新时仅使用直连？"
-			case "fallback":
+			case 3:
 				p.DisableFallback = !p.DisableFallback
 				question = "源码归档模式下" + toggle + "？"
 			}
@@ -224,8 +220,10 @@ func toggleCertificateProxy(v *ui.UI) error {
 		return nil
 	}
 	if suggested := ssl.SuggestedCertificateProxy(); suggested != "" {
-		ui.MenuOptionHint("1", "使用当前更新代理地址", configproxy.MaskProxyURL(suggested)+" · 独立保存，不跟随之后的修改")
-		ui.MenuOption("2", "输入其他代理地址")
+		fmt.Println()
+		ui.MenuSection("代理地址来源")
+		ui.MenuOptionHint("1", "复用更新代理地址", configproxy.MaskProxyURL(suggested)+" · 独立保存")
+		ui.MenuOptionHint("2", "输入其他代理地址", "仅用于证书申请与续签")
 		ui.MenuExit("0/q", "返回")
 		choice, err := ui.AskChoice(v, "请选择", "", map[string]string{"1": "reuse", "2": "custom"})
 		if err != nil {
