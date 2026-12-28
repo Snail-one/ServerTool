@@ -91,7 +91,7 @@ func AutoUpdateStatus() (enabled, exists bool, err error) {
 	if string(data) == autoUpdateCronDisabled {
 		return false, true, nil
 	}
-	return strings.HasPrefix(string(data), autoUpdateCronMarker), true, nil
+	return validCronJob(string(data), autoUpdateCronMarker, autoUpdateSchedule, "update-acme"), true, nil
 }
 
 func EnableAutoUpdate() error {

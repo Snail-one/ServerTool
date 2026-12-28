@@ -501,7 +501,26 @@ func RenewalStatus() (enabled bool, exists bool, err error) {
 	if string(data) == disabledCron {
 		return false, true, nil
 	}
-	return strings.HasPrefix(string(data), cronMarker), true, nil
+	return validCronJob(string(data), cronMarker, "23 3 * * *", "renew-certificates"), true, nil
+}
+
+func validCronJob(data, marker, schedule, command string) bool {
+	if !strings.HasPrefix(data, marker) || !strings.HasSuffix(data, "\n") {
+		return false
+	}
+	jobs := 0
+	for line := range strings.SplitSeq(data, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "PATH=") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) != 8 || strings.Join(fields[:5], " ") != schedule || fields[5] != "root" || !common.PathOK(fields[6]) || fields[7] != command {
+			return false
+		}
+		jobs++
+	}
+	return jobs == 1
 }
 
 func serverBinaryForCron(requirement string) (string, error) {

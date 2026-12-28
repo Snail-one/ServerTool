@@ -78,3 +78,26 @@ func TestHasRenewalRecord(t *testing.T) {
 		}
 	}
 }
+
+func TestNextRenewalPrefersOwnECCSchedule(t *testing.T) {
+	old := AcmeHome
+	AcmeHome = t.TempDir()
+	t.Cleanup(func() { AcmeHome = old })
+	for _, record := range []struct{ dir, name, when string }{
+		{"example.org", "example.org", "1900000000"},
+		{"alt.org_ecc", "alt.org", "1800000000"},
+		{"example.org_ecc", "example.org", "1700000000"},
+	} {
+		dir := filepath.Join(StateDir(), record.dir)
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, record.name+".conf"), []byte("Le_Alt='example.org'\nLe_NextRenewTime='"+record.when+"'\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next, ok, err := NextRenewalTime("example.org")
+	if err != nil || !ok || next.Unix() != 1700000000 {
+		t.Fatal(next, ok, err)
+	}
+}

@@ -142,6 +142,7 @@ func NextRenewalTime(domain string) (time.Time, bool, error) {
 		return time.Time{}, false, err
 	}
 	var next time.Time
+	best := 0
 	for _, dir := range dirs {
 		if dir.Type()&os.ModeSymlink != 0 {
 			return time.Time{}, false, fmt.Errorf("无法核对软链接续签目录")
@@ -158,6 +159,13 @@ func NextRenewalTime(domain string) (time.Time, bool, error) {
 			continue
 		}
 		matched := strings.EqualFold(domain, base)
+		rank := 1
+		if matched {
+			rank = 2
+			if strings.HasSuffix(dir.Name(), "_ecc") {
+				rank = 3
+			}
+		}
 		var unixText, text string
 		for _, line := range strings.Split(string(data), "\n") {
 			key, value, ok := accountKeyLine(line)
@@ -184,7 +192,16 @@ func NextRenewalTime(domain string) (time.Time, bool, error) {
 		if !matched {
 			continue
 		}
-		if parsed, ok := parseAcmeRenewTime(unixText, text); ok && (next.IsZero() || parsed.After(next)) {
+		// ServerTool issues ECC certificates. Prefer their own schedule over
+		// overlapping RSA or SAN entries, even when the ECC time is missing.
+		if rank < best {
+			continue
+		}
+		if rank > best {
+			best = rank
+			next = time.Time{}
+		}
+		if parsed, ok := parseAcmeRenewTime(unixText, text); ok && (next.IsZero() || parsed.Before(next)) {
 			next = parsed
 		}
 	}

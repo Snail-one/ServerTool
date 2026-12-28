@@ -60,10 +60,7 @@ func ensureCronForRenewal(v *ui.UI) error {
 
 func sslManagement(v *ui.UI) error {
 	for !v.InputEnded() {
-		certs, err := ssl.List()
-		if err != nil {
-			return err
-		}
+		certs, listErr := ssl.ListAvailable()
 		enabled, cronExists, err := ssl.RenewalStatus()
 		if err != nil {
 			return err
@@ -74,6 +71,9 @@ func sslManagement(v *ui.UI) error {
 			ui.PrintInfoCard("SSL 证书管理", sslInfoFields(certs, enabled, cronExists, cronInstalled)...)
 			fmt.Println()
 			ui.MenuSection("证书列表")
+			if listErr != nil {
+				fmt.Println("已跳过异常证书：", listErr)
+			}
 			if len(certs) == 0 {
 				fmt.Println("  暂无证书")
 			}
@@ -161,12 +161,14 @@ func sslMoreSettings(v *ui.UI) error {
 				autoLabel = "关闭自动更新 acme.sh"
 				autoHint = "停用每周自动更新 acme.sh 任务"
 			case autoExists:
-				autoHint = "已手动关闭 · 重新开启每周自动更新 acme.sh"
+				autoHint = "已停用或配置异常 · 重新写入每周任务"
 			}
 			ui.MenuOptionHint("4", autoLabel, autoHint)
 			if !cronInstalled {
 				ui.MenuOptionHint("5", "安装 cron 自动续签依赖", "安装 cron / crond 作为自动续签及自动更新依赖")
 			}
+			ui.MenuOptionHint("6", "立即检查续签", "检查全部 acme.sh 证书并重试待执行的部署动作")
+			ui.MenuOptionHint("7", "续签检查记录", "最近 30 次执行结果")
 			ui.MenuExit("0/q", "返回")
 		}
 		choice, err := sslMoreChoiceWithPage(v, cronInstalled, draw)
@@ -185,6 +187,19 @@ func sslMoreSettings(v *ui.UI) error {
 			ui.RunAction(v, "切换自动续签失败", func() error { return toggleRenewal(v) })
 		case "4":
 			ui.RunAction(v, "切换自动更新失败", func() error { return toggleAcmeAutoUpdate(v) })
+		case "6":
+			ui.RunAction(v, "续签检查失败", func() error {
+				if err := common.Confirm(v, "立即检查所有 acme.sh 证书并执行待处理的部署及重载动作？"); err != nil {
+					return err
+				}
+				if err := nginxsystem.RenewCertificates(); err != nil {
+					return err
+				}
+				fmt.Println("续签检查完成")
+				return nil
+			})
+		case "7":
+			ui.RunAction(v, "读取续签记录失败", showRenewals)
 		case "5":
 			ui.RunAction(v, "安装 cron 失败", func() error { return ensureCronForRenewal(v) })
 		}
@@ -248,7 +263,7 @@ func sslMoreChoiceWithPage(v *ui.UI, cronInstalled bool, draw func()) (string, e
 		}
 		choice := strings.ToLower(strings.TrimSpace(raw))
 		switch choice {
-		case "1", "2", "3", "4":
+		case "1", "2", "3", "4", "6", "7":
 			return choice, nil
 		case "5":
 			if !cronInstalled {
@@ -264,10 +279,21 @@ func sslRenewalField(renewalEnabled, cronExists bool) ui.CardField {
 	renewalDetail := ssl.CronPath
 	switch {
 	case renewalEnabled:
-		renewal = "已启用"
+		renewal = "已配置"
 		renewalDetail = ssl.CronPath + " · 每天 03:23 · 所有 acme.sh 证书"
 	case cronExists:
-		renewalDetail = ssl.CronPath + " · 已手动关闭"
+		renewalDetail = ssl.CronPath + " · 已停用或配置异常"
+	}
+	runs, err := ssl.RenewalHistory()
+	var last time.Time
+	if err != nil {
+		renewalDetail += " · 记录读取失败：" + err.Error()
+	} else if len(runs) > 0 {
+		last = time.Unix(runs[0].Time, 0)
+		renewalDetail += " · 上次检查 " + runSummary(runs[0])
+	}
+	if renewalEnabled && overdue(ssl.CronPath, last, 36*time.Hour) {
+		renewal = "超过 36 小时无检查记录"
 	}
 	return ui.CardField{Label: "自动续签", Value: renewal, Detail: renewalDetail}
 }
@@ -304,15 +330,22 @@ func sslAutoUpdateField() ui.CardField {
 	}
 	switch {
 	case enabled:
-		field.Value = "已开启"
+		field.Value = "已配置"
 		field.Detail = ssl.AcmeUpdateCronPath + " · 每周日 04:17"
 	case exists:
 		field.Value = "已关闭"
-		field.Detail = ssl.AcmeUpdateCronPath + " · 已手动关闭"
+		field.Detail = ssl.AcmeUpdateCronPath + " · 已停用或配置异常"
 	default:
 		field.Value = "未开启"
 	}
 	state, ok, stateErr := ssl.ReadAutoUpdateState()
+	last, _ := time.Parse(time.RFC3339, state.Time)
+	if enabled && overdue(ssl.AcmeUpdateCronPath, last, 8*24*time.Hour) {
+		field.Value = "超过 8 天无更新记录"
+	}
+	if stateErr != nil {
+		field.Detail = "记录读取失败：" + stateErr.Error()
+	}
 	if stateErr != nil || !ok {
 		return field
 	}
@@ -340,7 +373,7 @@ func sslCronField(cronInstalled bool) ui.CardField {
 	if !cronInstalled {
 		return ui.CardField{Label: "cron", Value: "未安装", Detail: "按 m 进入更多配置安装"}
 	}
-	return ui.CardField{Label: "cron", Value: "已安装", Detail: "自动续签任务依赖"}
+	return ui.CardField{Label: "cron", Value: "已安装", Detail: cronHealth()}
 }
 
 func sslInfoFields(certs []ssl.Certificate, renewalEnabled, cronExists, cronInstalled bool) []ui.CardField {
@@ -754,6 +787,11 @@ func issueCertificate(v *ui.UI) error {
 			ui.CardField{Label: "证书", Value: ssl.CertPath(domainName)},
 			ui.CardField{Label: "私钥", Value: ssl.KeyPath(domainName)},
 		)
+		enabled, exists, err := ssl.RenewalStatus()
+		if err != nil {
+			return err
+		}
+		successFields = append(successFields, sslRenewalField(enabled, exists), sslCronField(cronAvailable()))
 		ui.PrintSuccessCard("证书申请完成", successFields...)
 		return nil
 	}
@@ -867,10 +905,13 @@ func certificateRenewalInfo(cert ssl.Certificate, renewalEnabled bool) (status, 
 		return "缺少续签记录", ""
 	}
 	next, ok, err := ssl.NextRenewalTime(cert.Domain)
-	if err == nil && ok {
+	if err != nil {
+		return "续签记录异常", ""
+	}
+	if ok {
 		return "自动续签", next.Local().Format("2006-01-02 15:04")
 	}
-	return "自动续签", "每天 03:23 检查"
+	return "续签时间缺失", "每天 03:23 检查"
 }
 
 func certificateDetail(v *ui.UI, cert ssl.Certificate) error {
@@ -897,6 +938,15 @@ certificateDetailLoop:
 				fields = append(fields, ui.CardField{Label: "续签时间", Value: renewalDetail})
 			}
 		}
+		if cert.CheckedAt > 0 {
+			fields = append(fields, ui.CardField{Label: "上次检查", Value: time.Unix(cert.CheckedAt, 0).Format("2006-01-02 15:04")})
+		}
+		if cert.RenewedAt > 0 {
+			fields = append(fields, ui.CardField{Label: "上次续签", Value: time.Unix(cert.RenewedAt, 0).Format("2006-01-02 15:04")})
+		}
+		if cert.Failures > 0 {
+			fields = append(fields, ui.CardField{Label: "连续失败", Value: fmt.Sprintf("%d 次", cert.Failures), Detail: cert.LastError})
+		}
 		fields = append(fields,
 			ui.CardField{Label: "有效期", Value: common.Expiry(cert.Cert)},
 			ui.CardField{Label: "证书", Value: cert.Cert},
@@ -912,6 +962,7 @@ certificateDetailLoop:
 		ui.MenuOptionHint("2", "续签后动作", "部署或续签后重载服务、容器或执行命令")
 		ui.MenuOptionHint("3", "部署路径", "同步到自定义证书链和私钥文件")
 		ui.MenuOptionHint("4", "删除证书", "仍被 Nginx 配置引用时拒绝删除")
+		ui.MenuOptionHint("5", "核对本机 HTTPS 证书", "通过 127.0.0.1:443 检查服务实际返回的证书")
 		ui.MenuExit("0/q", "返回")
 		if invalid {
 			ui.InvalidChoice()
@@ -946,6 +997,25 @@ certificateDetailLoop:
 			case "3":
 				ui.RunAction(v, "部署失败", func() error { return nginxsystem.ConfigureDeployment(v, cert) })
 				break
+			case "5":
+				ui.RunAction(v, "本机 HTTPS 核对失败", func() error {
+					host := cert.Domain
+					if strings.HasPrefix(host, "*.") {
+						var err error
+						host, err = v.AskRequired("请输入该证书覆盖的具体站点域名：")
+						if err != nil {
+							return err
+						}
+						if ui.IsReturnChoice(host) {
+							return ui.ErrReturnToMenu
+						}
+					}
+					if err := verifyLocalTLS(cert.Cert, host, "127.0.0.1:443"); err != nil {
+						return err
+					}
+					fmt.Println("本机 HTTPS 返回的证书与证书库一致，域名和有效期检查通过")
+					return nil
+				})
 			case "4":
 				removed := false
 				ui.RunAction(v, "删除证书失败", func() error {
@@ -1090,7 +1160,7 @@ func toggleAcmeAutoUpdate(v *ui.UI) error {
 	if err := ssl.EnableAutoUpdate(); err != nil {
 		return err
 	}
-	fmt.Println("已开启 acme.sh 自动更新，每周日 04:17 执行")
+	fmt.Println("已配置 acme.sh 自动更新，每周日 04:17 执行，cron", cronHealth())
 	return nil
 }
 
@@ -1124,6 +1194,6 @@ func toggleRenewal(v *ui.UI) error {
 	if err := ssl.EnableRenewal(); err != nil {
 		return err
 	}
-	fmt.Println("已配置自动续签，每天 03:23 检查所有 acme.sh 证书")
+	fmt.Println("已配置自动续签，每天 03:23 检查所有 acme.sh 证书，cron", cronHealth())
 	return nil
 }

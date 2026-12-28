@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -31,6 +32,11 @@ type Certificate struct {
 	Source      string `json:"source"`
 	Provider    string `json:"provider,omitempty"`
 	RenewFailed bool   `json:"renew_failed,omitempty"`
+	PendingLeaf string `json:"pending_leaf_sha256,omitempty"`
+	CheckedAt   int64  `json:"checked_at,omitempty"`
+	RenewedAt   int64  `json:"renewed_at,omitempty"`
+	Failures    int    `json:"consecutive_failures,omitempty"`
+	LastError   string `json:"last_error,omitempty"`
 	Cert        string `json:"-"`
 	Key         string `json:"-"`
 }
@@ -86,20 +92,15 @@ func readMeta(domainName string) (Certificate, error) {
 	if !exists {
 		return c, nil
 	}
-	var meta Certificate
-	if err := json.Unmarshal(data, &meta); err != nil {
+	if err := json.Unmarshal(data, &c); err != nil {
 		return c, err
 	}
-	if meta.Domain != "" {
-		c.Domain = meta.Domain
+	if c.Domain != domainName {
+		return c, fmt.Errorf("证书域名与目录不符")
 	}
-	if meta.Source != "" {
-		c.Source = meta.Source
+	if c.Source != "acme" && c.Source != "imported" {
+		return c, fmt.Errorf("证书来源无效")
 	}
-	if meta.Provider != "" {
-		c.Provider = meta.Provider
-	}
-	c.RenewFailed = meta.RenewFailed
 	return c, nil
 }
 
@@ -150,6 +151,16 @@ func KeyType(cert Certificate) string {
 }
 
 func List() ([]Certificate, error) {
+	certs, err := ListAvailable()
+	if err != nil {
+		return nil, err
+	}
+	return certs, nil
+}
+
+// ListAvailable returns usable entries alongside errors from isolated entries.
+func ListAvailable() ([]Certificate, error) {
+	var issues error
 	entries, err := os.ReadDir(Root)
 	if os.IsNotExist(err) {
 		return nil, nil
@@ -167,16 +178,20 @@ func List() ([]Certificate, error) {
 			continue
 		}
 		if !Has(domainName) {
+			if _, err := os.Lstat(metaPath(domainName)); !os.IsNotExist(err) {
+				issues = errors.Join(issues, fmt.Errorf("%s 缺少证书或私钥", domainName))
+			}
 			continue
 		}
 		cert, err := readMeta(domainName)
 		if err != nil {
-			return nil, err
+			issues = errors.Join(issues, fmt.Errorf("%s 元数据异常：%w", domainName, err))
+			continue
 		}
 		certs = append(certs, cert)
 	}
 	sort.Slice(certs, func(i, j int) bool { return certs[i].Domain < certs[j].Domain })
-	return certs, nil
+	return certs, issues
 }
 
 func Save(domainName string, certData, keyData []byte, source string) (Certificate, error) {

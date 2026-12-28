@@ -208,3 +208,23 @@ func TestUpdateAcmeUsesGitWhenRepoExists(t *testing.T) {
 		t.Fatalf("account.conf changed: %q", got)
 	}
 }
+
+func TestRenewalStatusRejectsIncompleteJob(t *testing.T) {
+	old := CronPath
+	CronPath = filepath.Join(t.TempDir(), "job")
+	t.Cleanup(func() { CronPath = old })
+	for _, tc := range []struct {
+		body    string
+		enabled bool
+	}{
+		{"", false}, {"# disabled\n", false}, {"23 3 * * * root /usr/bin/snail update-acme\n", false},
+		{"23 3 * * * root /usr/bin/snail renew-certificates\n", true},
+	} {
+		if err := os.WriteFile(CronPath, []byte(cronMarker+tc.body), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if enabled, exists, err := RenewalStatus(); err != nil || !exists || enabled != tc.enabled {
+			t.Fatal(tc, enabled, exists, err)
+		}
+	}
+}

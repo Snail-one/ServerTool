@@ -49,7 +49,7 @@ func TestSSLInfoFieldsShowAcmeAndRenewalStatus(t *testing.T) {
 	if fields[1].Value != "已安装" || fields[1].Detail == "" {
 		t.Fatalf("unexpected installed acme field: %+v", fields[1])
 	}
-	if fields[3].Value != "已启用" {
+	if fields[3].Value != "已配置" {
 		t.Fatalf("unexpected enabled renewal field: %+v", fields[3])
 	}
 	if fields[4].Value != "已安装" {
@@ -124,7 +124,7 @@ func TestCertificateRenewalLabel(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "example.org.conf"), []byte("Le_Domain='example.org'\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if got := certificateRenewalLabel(acmeCert, true); got != "自动续签" {
+	if got := certificateRenewalLabel(acmeCert, true); got != "续签时间缺失" {
 		t.Fatalf("enabled renewal label = %q", got)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "example.org.conf"), []byte("Le_Domain='example.org'\nLe_NextRenewTime='1800000000'\n"), 0600); err != nil {

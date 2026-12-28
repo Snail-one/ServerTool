@@ -190,3 +190,104 @@ func TestAutomaticReloadOnlyEnabledReference(t *testing.T) {
 		}
 	}
 }
+
+func TestIssuePreservesDisabledRenewal(t *testing.T) {
+	old := ssl.CronPath
+	ssl.CronPath = filepath.Join(t.TempDir(), "cron")
+	t.Cleanup(func() { ssl.CronPath = old })
+	if err := ssl.DisableRenewal(); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureRenewalJob(); err != nil {
+		t.Fatal(err)
+	}
+	if enabled, exists, err := ssl.RenewalStatus(); err != nil || !exists || enabled {
+		t.Fatal(enabled, exists, err)
+	}
+}
+
+func TestMissingRenewalRecordDoesNotClearFailure(t *testing.T) {
+	m := fixture(t)
+	name := "app.example.org"
+	chain, key := stagedTestPair(t, name)
+	c, err := ssl.Save(name, chain, key, "acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for count := 1; count <= 2; count++ {
+		if err := m.recordRenewalOutcome([]ssl.Certificate{c}, nil, nil, nil); err == nil {
+			t.Fatal("missing schedule accepted")
+		}
+		list, err := ssl.List()
+		if err != nil || len(list) != 1 {
+			t.Fatal(list, err)
+		}
+		c = list[0]
+		if !c.RenewFailed || c.Failures != count || c.LastError == "" || c.CheckedAt == 0 || c.RenewedAt != 0 {
+			t.Fatalf("%+v", c)
+		}
+	}
+}
+
+func TestRenewCertificatesContinuesAfterCorruptMetadata(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("fake worker must run without system account changes")
+	}
+	fixture(t)
+	t.Setenv("PATH", t.TempDir())
+	for _, name := range []string{"bad.example.org", "good.example.org"} {
+		chain, key := stagedTestPair(t, name)
+		if _, err := ssl.Save(name, chain, key, "acme"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(ssl.Dir("bad.example.org"), "meta.json"), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	name := "good.example.org"
+	stagedTestPair(t, name)
+	dir := filepath.Join(ssl.StateDir(), name+"_ecc")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name+".conf"), []byte("Le_NextRenewTime='1'\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	script := fmt.Sprintf("#!/bin/sh\n[ \"$5\" = --cron ] || exit 1\necho Le_NextRenewTime=%d > good.example.org_ecc/good.example.org.conf\n", time.Now().Add(time.Hour).Unix())
+	if err := os.WriteFile(filepath.Join(ssl.AcmeHome, "acme.sh"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := RenewCertificates(); err == nil || !strings.Contains(err.Error(), "bad.example.org") {
+		t.Fatalf("missing domain error: %v", err)
+	}
+	list, _ := ssl.ListAvailable()
+	if len(list) != 1 || list[0].RenewedAt == 0 || list[0].RenewFailed {
+		t.Fatalf("healthy entry skipped: %+v", list)
+	}
+	runs, err := ssl.RenewalHistory()
+	if err != nil || len(runs) != 1 || !strings.Contains(runs[0].Error, "bad.example.org") {
+		t.Fatal(runs, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name+".conf"), []byte("Le_NextRenewTime='1'\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := RenewCertificates(); err == nil || !strings.Contains(err.Error(), "证书未更换") {
+		t.Fatalf("unchanged leaf accepted: %v", err)
+	}
+	list, _ = ssl.ListAvailable()
+	if len(list) != 1 || !list[0].RenewFailed || list[0].Failures != 1 {
+		t.Fatal(list)
+	}
+
+	if err := RenewCertificates(); err == nil || !strings.Contains(err.Error(), "证书未更换") {
+		t.Fatalf("lost pending leaf: %v", err)
+	}
+	stagedTestPair(t, name)
+	if err := RenewCertificates(); err == nil || strings.Contains(err.Error(), "证书未更换") {
+		t.Fatal(err)
+	}
+	list, _ = ssl.ListAvailable()
+	if len(list) != 1 || list[0].PendingLeaf != "" || list[0].RenewFailed || list[0].Failures != 0 {
+		t.Fatal(list)
+	}
+}

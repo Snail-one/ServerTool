@@ -79,15 +79,28 @@ func Expiry(path string) string {
 	if e != nil {
 		return e.Error()
 	}
-	days := int(time.Until(end).Hours() / 24)
+	return expiryLabel(end, time.Now())
+}
+
+func expiryLabel(end, now time.Time) string {
+	left := end.Sub(now)
+	date := end.Local().Format("2006-01-02 15:04")
+	const day = 24 * time.Hour
 	state := "正常"
-	if days < 30 {
+	switch {
+	case left <= 0:
+		return "已过期  " + date
+	case left <= 7*day:
+		state = "紧急"
+	case left <= 14*day:
+		state = "需要关注"
+	case left <= 30*day:
 		state = "即将到期"
 	}
-	if time.Now().After(end) {
-		state = "已过期"
+	if left < day {
+		return fmt.Sprintf("%s  %s  不足 1 天", state, date)
 	}
-	return fmt.Sprintf("%s  %s  剩余 %d 天", state, end.Format("2006-01-02"), days)
+	return fmt.Sprintf("%s  %s  剩余 %d 天", state, date, left/day)
 }
 
 func ValidateCertData(name string, certPEM, keyPEM []byte) error {

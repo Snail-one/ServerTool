@@ -84,3 +84,45 @@ func TestImportListAndDeleteCertificate(t *testing.T) {
 		t.Fatal("certificate remained after delete")
 	}
 }
+
+func TestListAvailableIsolatesInvalidMetadata(t *testing.T) {
+	old := Root
+	Root = t.TempDir()
+	t.Cleanup(func() { Root = old })
+	for _, name := range []string{"bad.example.org", "ok.example.org"} {
+		chain, key := testCertificate(t, name)
+		if _, err := Save(name, chain, key, "acme"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, content := range []string{"{", `{"domain":"ok.example.org"}`} {
+		if err := os.WriteFile(metaPath("bad.example.org"), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		list, err := ListAvailable()
+		if err == nil || len(list) != 1 || list[0].Domain != "ok.example.org" {
+			t.Fatal(list, err)
+		}
+		if _, err := List(); err == nil {
+			t.Fatal("strict list accepted corrupt metadata")
+		}
+	}
+}
+
+func TestRenewalHistoryBounded(t *testing.T) {
+	old := Root
+	Root = t.TempDir()
+	t.Cleanup(func() { Root = old })
+	for range 31 {
+		if err := LogRenewal(nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := LogRenewal(os.ErrPermission); err != nil {
+		t.Fatal(err)
+	}
+	runs, err := RenewalHistory()
+	if err != nil || len(runs) != 30 || runs[0].Error == "" || runs[1].Error != "" {
+		t.Fatal(runs, err)
+	}
+}

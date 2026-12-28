@@ -3,6 +3,7 @@ package system
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
@@ -45,39 +46,72 @@ func IssueCertificate(o ssl.IssueOptions) error {
 		c := ssl.Certificate{Domain: strings.ToLower(strings.TrimSpace(o.Domain)), Provider: o.Provider, Source: "acme"}
 		err = m.deployRound([]ssl.Certificate{c})
 		if ssl.Has(c.Domain) {
-			if e := ssl.EnableRenewal(); e != nil {
-				err = errors.Join(err, fmt.Errorf("证书已部署，但启用自动续签失败：%w", e))
-			}
+			err = errors.Join(err, ensureRenewalJob())
 		}
 		return err
 	})
 }
 
+func ensureRenewalJob() error {
+	_, exists, err := ssl.RenewalStatus()
+	// A disabled file is an explicit user preference. Never replace it on issue.
+	if err != nil || exists {
+		return err
+	}
+	if err := ssl.EnableRenewal(); err != nil {
+		return fmt.Errorf("启用自动续签失败：%w", err)
+	}
+	return nil
+}
+
+// Compare the leaf DER so a PEM reformat or a new intermediate alone cannot
+// be mistaken for successful issuance.
+func leafFingerprint(path string) (string, error) {
+	data, exists, err := storage.ReadRegularFile(path)
+	if err != nil {
+		return "", err
+	}
+	block, _ := pem.Decode(data)
+	if !exists || block == nil || block.Type != "CERTIFICATE" {
+		return "", fmt.Errorf("证书文件无效：%s", path)
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(block.Bytes)), nil
+}
+
 func RenewCertificates() error {
-	return withCertificateLock(func() error {
+	return withCertificateLock(func() (result error) {
+		defer func() {
+			result = errors.Join(result, ssl.LogRenewal(result))
+		}()
 		m, err := detect()
 		if err != nil {
 			return err
 		}
-		certs, err := ssl.List()
-		if err != nil {
-			return err
-		}
+		certs, listErr := ssl.ListAvailable()
 		now := time.Now()
 		dueBefore := map[string]bool{}
-		for _, cert := range certs {
+		for i := range certs {
+			cert := &certs[i]
 			if cert.Source != "acme" {
+				continue
+			}
+			// Keep checking an unchanged leaf even if acme.sh advanced its schedule.
+			if cert.PendingLeaf != "" {
+				dueBefore[cert.Domain] = true
 				continue
 			}
 			if next, ok, err := ssl.NextRenewalTime(cert.Domain); err == nil && ok && !next.After(now) {
 				dueBefore[cert.Domain] = true
+				if digest, e := leafFingerprint(cert.Cert); e == nil {
+					cert.PendingLeaf = digest
+				}
 			}
 		}
 		// A failed authorization for one domain must not block other renewals.
 		cronErr := ssl.RunAcme(nil, "--cron")
 		deployFailures, deployErr := m.deployRoundErrors(certs)
 		trackingErr := m.recordRenewalOutcome(certs, dueBefore, cronErr, deployFailures)
-		return errors.Join(cronErr, deployErr, trackingErr)
+		return errors.Join(listErr, cronErr, deployErr, trackingErr)
 	})
 }
 
@@ -90,12 +124,14 @@ func (m manager) recordRenewalOutcome(certs []ssl.Certificate, dueBefore map[str
 		}
 		failure := deployFailures[cert.Domain]
 		fromDeploy := failure != nil
-		if failure == nil && dueBefore[cert.Domain] {
+		if failure == nil {
 			next, ok, err := ssl.NextRenewalTime(cert.Domain)
 			switch {
 			case err != nil:
 				failure = fmt.Errorf("读取续签时间失败：%w", err)
-			case !ok || !next.After(now):
+			case !ok:
+				failure = fmt.Errorf("缺少有效的下次续签时间")
+			case !next.After(now):
 				if cronErr != nil {
 					failure = cronErr
 				} else {
@@ -103,10 +139,31 @@ func (m manager) recordRenewalOutcome(certs []ssl.Certificate, dueBefore map[str
 				}
 			}
 		}
+		if failure == nil && cert.PendingLeaf != "" {
+			after, err := leafFingerprint(cert.Cert)
+			if err != nil {
+				failure = err
+			} else if after == cert.PendingLeaf {
+				failure = fmt.Errorf("已到续签时间，但证书未更换")
+			}
+		}
 		if failure != nil && !fromDeploy {
 			trackingErr = errors.Join(trackingErr, fmt.Errorf("%s 续签失败：%w", cert.Domain, failure))
 		}
-		if err := ssl.SetRenewFailed(cert.Domain, failure != nil); err != nil {
+		cert.CheckedAt = now.Unix()
+		cert.RenewFailed = failure != nil
+		if failure != nil {
+			cert.Failures++
+			cert.LastError = ssl.BriefError(failure)
+		} else {
+			cert.PendingLeaf = ""
+			cert.Failures = 0
+			cert.LastError = ""
+			if dueBefore[cert.Domain] {
+				cert.RenewedAt = now.Unix()
+			}
+		}
+		if err := ssl.WriteMeta(cert); err != nil {
 			trackingErr = errors.Join(trackingErr, fmt.Errorf("记录 %s 续签状态失败：%w", cert.Domain, err))
 		}
 	}
