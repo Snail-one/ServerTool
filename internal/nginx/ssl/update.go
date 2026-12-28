@@ -21,8 +21,7 @@ const (
 )
 
 var (
-	autoUpdateCronDisabled = autoUpdateCronMarker + "# disabled\n"
-	autoUpdateBinary       = func() (string, error) { return serverBinaryForCron("自动更新") }
+	autoUpdateBinary = func() (string, error) { return serverBinaryForCron("自动更新") }
 )
 
 func (p UpdateProxy) acmeUpdateEnv(base []string) []string {
@@ -74,35 +73,6 @@ func acmeUpdateHTTPClient(proxyURL string) (*http.Client, error) {
 		return nil
 	}
 	return &http.Client{Timeout: acmeHTTPClient.Timeout, Transport: transport}, nil
-}
-
-// AutoUpdateStatus reports whether the scheduled acme.sh program update task is enabled.
-func AutoUpdateStatus() (enabled, exists bool, err error) {
-	data, present, err := storage.ReadRegularFile(AcmeUpdateCronPath)
-	if err != nil {
-		return false, false, err
-	}
-	if !present {
-		return false, false, nil
-	}
-	schedule := parseUpdateSchedule(string(data))
-	return validCronJob(string(data), autoUpdateCronMarker, schedule.cron(), "update-acme"), true, nil
-}
-
-func EnableAutoUpdate() error {
-	s, err := AutoUpdateSchedule()
-	if err != nil {
-		return err
-	}
-	return writeUpdateJob(s, true)
-}
-
-func DisableAutoUpdate() error {
-	s, err := AutoUpdateSchedule()
-	if err != nil {
-		return err
-	}
-	return writeUpdateJob(s, false)
 }
 
 type AutoUpdateState struct {

@@ -24,8 +24,7 @@ import (
 )
 
 const (
-	cronMarker   = "# ServerTool nginx acme.sh\n"
-	disabledCron = cronMarker + "# disabled\n"
+	cronMarker = "# ServerTool nginx acme.sh\n"
 
 	maxAcmeArchiveSize = 16 << 20
 	maxAcmeExtractSize = 64 << 20
@@ -495,39 +494,6 @@ func issuePrepared(domainName string, env, args []string) error {
 	return RunAcme(nil, "--install-cert", "-d", domainName, "--ecc", "--fullchain-file", stagePath(domainName, ".cer"), "--key-file", stagePath(domainName, ".key"), "--reloadcmd", ":")
 }
 
-func RenewalStatus() (enabled bool, exists bool, err error) {
-	data, present, err := storage.ReadRegularFile(CronPath)
-	if err != nil {
-		return false, false, err
-	}
-	if !present {
-		return false, false, nil
-	}
-	if string(data) == disabledCron {
-		return false, true, nil
-	}
-	return validCronJob(string(data), cronMarker, "23 3 * * *", "renew-certificates"), true, nil
-}
-
-func validCronJob(data, marker, schedule, command string) bool {
-	if !strings.HasPrefix(data, marker) || !strings.HasSuffix(data, "\n") {
-		return false
-	}
-	jobs := 0
-	for line := range strings.SplitSeq(data, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "PATH=") {
-			continue
-		}
-		fields := strings.Fields(line)
-		if len(fields) != 8 || strings.Join(fields[:5], " ") != schedule || fields[5] != "root" || !common.PathOK(fields[6]) || fields[7] != command {
-			return false
-		}
-		jobs++
-	}
-	return jobs == 1
-}
-
 func serverBinaryForCron(requirement string) (string, error) {
 	bin, err := os.Executable()
 	if err != nil {
@@ -548,25 +514,4 @@ func serverBinaryForCron(requirement string) (string, error) {
 		}
 	}
 	return bin, nil
-}
-
-func EnableRenewal() error {
-	_, err := AcmeBinary()
-	if err != nil {
-		return err
-	}
-	if _, err := prepareWorker(); err != nil {
-		return err
-	}
-	bin, err := serverBinaryForCron("自动续签")
-	if err != nil {
-		return err
-	}
-	job := cronMarker + "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n" +
-		fmt.Sprintf("23 3 * * * root %s renew-certificates\n", bin)
-	return storage.AtomicWriteFile(CronPath, []byte(job), storage.AtomicWriteOptions{Mode: 0644, ForceMode: true})
-}
-
-func DisableRenewal() error {
-	return storage.AtomicWriteFile(CronPath, []byte(disabledCron), storage.AtomicWriteOptions{Mode: 0644, ForceMode: true})
 }

@@ -239,8 +239,8 @@ func TestSSLMoreChoiceSupportsConfigShortcuts(t *testing.T) {
 		{"2\n", false, "2"},
 		{"3\n", false, "3"},
 		{"4\n", true, "4"},
-		{"8\n6\n", true, "6"},
-		{"9\n7\n", false, "7"},
+		{"6\n3\n", true, "3"},
+		{"7\n4\n", false, "4"},
 		{"5\n", false, "5"},
 		{"5\n", true, "5"},
 		{"x\n2\n", false, "2"},
@@ -451,7 +451,7 @@ func TestAutoUpdateMenus(t *testing.T) {
 	if enabled, _, err := ssl.AutoUpdateStatus(); err != nil || enabled {
 		t.Fatal("scheduling enabled inactive job")
 	}
-	if err := sslMoreSettings(scriptedUI(t, "4\n3\n2\nhttp://admin:secret@localhost:1234\ny\n\n4\ny\n\nq\nq\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
+	if err := sslMoreSettings(scriptedUI(t, "4\n4\n2\nhttp://admin:secret@localhost:1234\ny\n\n4\ny\n\nq\nq\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
 		t.Fatal(err)
 	}
 	if p, err := ssl.ReadUpdateProxy(); err != nil || !p.DisableFallback || p.URL == "" {
@@ -483,7 +483,7 @@ func TestCertificateProxySwitch(t *testing.T) {
 	if field := certificateProxyField(); field.Value != "已关闭" {
 		t.Fatal(field.Value)
 	}
-	if err := sslMoreSettings(scriptedUI(t, "3\n2\n1\ny\n\nq\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
+	if err := sslMoreSettings(scriptedUI(t, "3\n4\n1\ny\n\nq\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
 		t.Fatal(err)
 	}
 	if addr, err := ssl.CertificateProxy(); err != nil || addr != update.URL {
@@ -516,10 +516,10 @@ func TestSSLMenuGroupingAndReturn(t *testing.T) {
 		run    func(*ui.UI) error
 		labels []string
 	}{
-		{"installed", func(v *ui.UI) error { _, err := sslMoreChoice(v, true); return err }, []string{"程序与账户", "1   安装 acme.sh", "2   默认账户邮箱", "定时任务", "3   自动续签配置", "4   自动更新配置", "5   查看定时任务", "续签维护", "6   立即检查续签", "7   续签检查记录"}},
-		{"missing", func(v *ui.UI) error { _, err := sslMoreChoice(v, false); return err }, []string{"定时任务", "5   安装 cron", "续签维护", "6   立即检查续签"}},
-		{"renewals", autoRenewalSettings, []string{"续签设置", "1   开启自动续签", "2   证书代理配置"}},
-		{"updates", autoUpdateSettings, []string{"更新计划", "1   开启自动更新", "2   设置执行时间", "网络设置", "3   自动更新代理配置", "手动操作", "4   立即检查并更新"}},
+		{"installed", func(v *ui.UI) error { _, err := sslMoreChoice(v, true); return err }, []string{"程序与账户", "1   安装 acme.sh", "2   默认账户邮箱", "定时任务", "3   自动续签配置", "4   自动更新配置", "5   查看定时任务"}},
+		{"missing", func(v *ui.UI) error { _, err := sslMoreChoice(v, false); return err }, []string{"定时任务", "5   安装 cron"}},
+		{"renewals", autoRenewalSettings, []string{"续签计划", "1   开启自动续签", "2   设置检查时间", "3   选择时区", "网络设置", "4   证书代理配置", "手动操作", "5   立即检查续签", "6   续签检查记录"}},
+		{"updates", autoUpdateSettings, []string{"更新计划", "1   开启自动更新", "2   设置执行时间", "3   选择时区", "网络设置", "4   自动更新代理配置", "手动操作", "5   立即检查并更新"}},
 		{"proxy", autoUpdateProxySettings, []string{"连接方式", "1   跟随现有配置", "2   设置专用代理", "3   仅直连", "源码归档重试", "4   禁止直连重试"}},
 		{"schedule", setUpdateSchedule, []string{"每周执行", "1   周一", "7   周日", "每天执行", "8   每天"}},
 	} {
@@ -547,5 +547,31 @@ func TestSSLMenuGroupingAndReturn(t *testing.T) {
 				remaining = rest
 			}
 		})
+	}
+}
+
+func TestCertificateScheduleZones(t *testing.T) {
+	isolateSSLMenu(t)
+	if _, err := os.Stat("/usr/share/zoneinfo/Asia/Shanghai"); err != nil {
+		t.Skip("tzdata unavailable")
+	}
+	answers := "3\n3\nAsIa shangai\n\ny\n\n2\n24:10\n05:45\ny\n\nq\n4\n3\nUTC\n\ny\n\nq\nq\n"
+	if err := sslMoreSettings(scriptedUI(t, answers)); !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatal(err)
+	}
+	if got := renewalTime(); got != "每天 05:45 · Asia/Shanghai" {
+		t.Fatal(got)
+	}
+	if got, err := ssl.AutoUpdateSchedule(); err != nil || got.String() != "每周日 04:17 · UTC" {
+		t.Fatal(got, err)
+	}
+	if on, _, err := ssl.RenewalStatus(); on || err != nil {
+		t.Fatal(on, err)
+	}
+	if err := autoRenewalSettings(scriptedUI(t, "3\n跟随\n\ny\n\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatal(err)
+	}
+	if got := renewalTime(); got != "每天 05:45" {
+		t.Fatal(got)
 	}
 }

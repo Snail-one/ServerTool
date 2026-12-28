@@ -5,110 +5,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
-	"time"
 
 	configproxy "snail_tool/internal/configuration/proxy"
 	"snail_tool/internal/storage"
 	"snail_tool/internal/system"
 )
-
-// Day is 1 (Monday) through 7 (Sunday), or 8 for every day.
-type UpdateSchedule struct {
-	Day    int
-	Hour   int
-	Minute int
-}
-
-func (s UpdateSchedule) String() string {
-	if !s.valid() {
-		return "时间无效"
-	}
-	label := []string{"", "每周一", "每周二", "每周三", "每周四", "每周五", "每周六", "每周日", "每天"}[s.Day]
-	return fmt.Sprintf("%s %02d:%02d", label, s.Hour, s.Minute)
-}
-
-func (s UpdateSchedule) valid() bool {
-	return s.Day >= 1 && s.Day <= 8 && s.Hour >= 0 && s.Hour < 24 && s.Minute >= 0 && s.Minute < 60
-}
-
-func (s UpdateSchedule) cron() string {
-	day := "*"
-	if s.Day != 8 {
-		day = fmt.Sprint(s.Day % 7)
-	}
-	return fmt.Sprintf("%d %d * * %s", s.Minute, s.Hour, day)
-}
-
-func (s UpdateSchedule) AlertAfter() time.Duration {
-	if s.Day == 8 {
-		return 36 * time.Hour
-	}
-	return 8 * 24 * time.Hour
-}
-
-// Keep the schedule in the cron file, including while disabled. Existing
-// installations without a saved schedule retain the Sunday 04:17 default.
-func AutoUpdateSchedule() (UpdateSchedule, error) {
-	data, _, err := storage.ReadRegularFile(AcmeUpdateCronPath)
-	return parseUpdateSchedule(string(data)), err
-}
-
-func parseUpdateSchedule(data string) UpdateSchedule {
-	current := UpdateSchedule{Day: 7, Hour: 4, Minute: 17}
-	if !strings.HasPrefix(data, autoUpdateCronMarker) {
-		return current
-	}
-	for line := range strings.SplitSeq(data, "\n") {
-		line = strings.TrimPrefix(line, "# schedule ")
-		var s UpdateSchedule
-		var day string
-		if _, err := fmt.Sscanf(line, "%d %d * * %s", &s.Minute, &s.Hour, &day); err != nil {
-			continue
-		}
-		switch day {
-		case "*":
-			s.Day = 8
-		case "0":
-			s.Day = 7
-		case "1", "2", "3", "4", "5", "6":
-			s.Day = int(day[0] - '0')
-		default:
-			continue
-		}
-		if s.valid() {
-			return s
-		}
-	}
-	return current
-}
-
-func SaveUpdateSchedule(s UpdateSchedule) error {
-	enabled, _, err := AutoUpdateStatus()
-	if err != nil {
-		return err
-	}
-	return writeUpdateJob(s, enabled)
-}
-
-func writeUpdateJob(s UpdateSchedule, enabled bool) error {
-	if !s.valid() {
-		return fmt.Errorf("自动更新执行时间无效")
-	}
-	job := autoUpdateCronDisabled + "# schedule " + s.cron() + "\n"
-	if enabled {
-		if _, err := AcmeBinary(); err != nil {
-			return err
-		}
-		bin, err := autoUpdateBinary()
-		if err != nil {
-			return err
-		}
-		job = autoUpdateCronMarker + "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n" +
-			fmt.Sprintf("%s root %s update-acme\n", s.cron(), bin)
-	}
-	return storage.AtomicWriteFile(AcmeUpdateCronPath, []byte(job), storage.AtomicWriteOptions{Mode: 0644, ForceMode: true})
-}
 
 // The zero value inherits the normal installation proxy. Overrides are
 // loaded only by update-acme, never by manual installation or renewal.

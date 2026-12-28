@@ -8,6 +8,7 @@ import (
 	"snail_tool/internal/nginx/common"
 	"snail_tool/internal/nginx/ssl"
 	nginxsystem "snail_tool/internal/nginx/system"
+	"snail_tool/internal/timezone"
 	"snail_tool/internal/ui"
 )
 
@@ -47,7 +48,7 @@ func autoUpdateSettings(v *ui.UI) error {
 			toggle = "关闭自动更新"
 		}
 		groups := []common.MenuGroup{
-			{Title: "更新计划", Items: []string{toggle, "设置执行时间"}, Hints: []string{"仅控制 acme.sh 程序更新", schedule.String() + " · 服务器本地时间"}},
+			{Title: "更新计划", Items: []string{toggle, "设置执行时间", "选择时区"}, Hints: []string{"仅控制 acme.sh 程序更新", schedule.String(), schedule.ZoneLabel()}},
 			{Title: "网络设置", Items: []string{"自动更新代理配置"}, Hints: []string{updateProxyField().Value}},
 			{Title: "手动操作", Items: []string{"立即检查并更新"}, Hints: []string{"检查最新提交，按需安装"}},
 		}
@@ -65,8 +66,10 @@ func autoUpdateSettings(v *ui.UI) error {
 		case 1:
 			ui.RunAction(v, "设置执行时间失败", func() error { return setUpdateSchedule(v) })
 		case 2:
-			ui.RunAction(v, "设置更新代理失败", func() error { return autoUpdateProxySettings(v) })
+			ui.RunAction(v, "设置时区失败", func() error { return pickScheduleZone(v, schedule, updateMenu) })
 		case 3:
+			ui.RunAction(v, "设置更新代理失败", func() error { return autoUpdateProxySettings(v) })
+		case 4:
 			ui.RunAction(v, "更新 acme.sh 失败", func() error {
 				if err := common.Confirm(v, "立即检查并按需更新 acme.sh？"); err != nil {
 					return err
@@ -89,11 +92,26 @@ func setUpdateSchedule(v *ui.UI) error {
 	if err != nil {
 		return err
 	}
-	d := day + 1
+	s, err := ssl.AutoUpdateSchedule()
+	if err != nil {
+		return err
+	}
+	s.Day = day + 1
+	return askScheduleTime(v, s, updateMenu)
+}
+
+type scheduleMenu string
+
+const (
+	renewalMenu scheduleMenu = "自动续签配置"
+	updateMenu  scheduleMenu = "自动更新配置"
+)
+
+func askScheduleTime(v *ui.UI, s ssl.UpdateSchedule, menu scheduleMenu) error {
 	fmt.Println()
-	ui.MenuSection("执行时间")
+	ui.MenuSection("执行时间 · " + s.ZoneLabel())
 	for {
-		value, err := v.AskRequired("请输入服务器本地时间（HH:MM，例如 04:17，0/q 返回）：")
+		value, err := v.AskRequired("请输入时间（HH:MM，例如 04:17，0/q 返回）：")
 		if err != nil {
 			return err
 		}
@@ -105,19 +123,59 @@ func setUpdateSchedule(v *ui.UI) error {
 			fmt.Println("请输入 00:00 到 23:59 之间的时间")
 			continue
 		}
-		s := ssl.UpdateSchedule{Day: d, Hour: when.Hour(), Minute: when.Minute()}
-		if s.Hour == 3 && s.Minute == 23 {
-			fmt.Println("该时间与每日证书续签相同，两个任务共用一把锁，可能跳过其中一个。")
-		}
-		if err := common.Confirm(v, "将自动更新时间设为"+s.String()+"并保留当前开关状态？"); err != nil {
-			return err
-		}
-		if err := ssl.SaveUpdateSchedule(s); err != nil {
-			return err
-		}
-		fmt.Println("已保存自动更新时间", s)
-		return nil
+		s.Hour, s.Minute = when.Hour(), when.Minute()
+		return saveSchedule(v, s, menu)
 	}
+}
+
+func pickScheduleZone(v *ui.UI, s ssl.UpdateSchedule, menu scheduleMenu) error {
+	zones, err := timezone.Available()
+	if err != nil {
+		return err
+	}
+	const local = "跟随服务器"
+	zone, err := timezone.Pick(v, append([]string{local}, zones...), local, s.Zone, func(title string) {
+		ui.StartPage("Nginx", "SSL 证书管理", "更多配置", string(menu), title)
+		fmt.Println("服务器当前时间", time.Now().Format("2006-01-02 15:04 MST -07:00"))
+		fmt.Println("仅修改当前任务的时区，保留原定钟点。输入 shang 模糊搜索，输入“跟随”恢复默认。")
+	})
+	if err != nil {
+		return err
+	}
+	if zone == local {
+		zone = ""
+	}
+	s.Zone = zone
+	return saveSchedule(v, s, menu)
+}
+
+func saveSchedule(v *ui.UI, s ssl.UpdateSchedule, menu scheduleMenu) error {
+	other, save := ssl.RenewalSchedule, ssl.SaveUpdateSchedule
+	if menu == renewalMenu {
+		other, save = ssl.AutoUpdateSchedule, ssl.SaveRenewalSchedule
+		enabled, _, err := ssl.RenewalStatus()
+		if err != nil {
+			return err
+		}
+		if !enabled {
+			fmt.Println(ui.WarningText("自动续签当前未开启。保存后申请证书也会保留关闭状态，请在续签计划中手动开启。"))
+		}
+	}
+	if o, err := other(); err == nil && s.Zone == o.Zone && s.Hour == o.Hour && s.Minute == o.Minute {
+		fmt.Println("续签与程序更新在同一时间执行，两个任务共用一把锁，可能跳过其中一个。")
+	}
+	label := s.String()
+	if s.Zone == "" {
+		label += " · " + s.ZoneLabel()
+	}
+	if err := common.Confirm(v, "保存"+string(menu)+"（"+label+"）并保留当前开关状态？"); err != nil {
+		return err
+	}
+	if err := save(s); err != nil {
+		return err
+	}
+	fmt.Println("已保存"+string(menu), label)
+	return nil
 }
 
 func autoUpdateProxySettings(v *ui.UI) error {

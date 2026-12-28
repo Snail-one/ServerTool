@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"snail_tool/internal/timezone"
 	"snail_tool/internal/ui"
 )
 
@@ -135,17 +136,17 @@ func TestAskTimezoneDefaultsToMarkedSystemZone(t *testing.T) {
 
 func TestMatchTimezonesRanksFuzzyNames(t *testing.T) {
 	zones := []string{"America/Los_Angeles", "Asia/Ashgabat", "Asia/Shanghai", "Europe/Paris"}
-	got := matchTimezones(zones, "sha")
+	got := timezone.Match(zones, "sha")
 	if len(got) < 2 || got[0] != "Asia/Shanghai" || got[1] != "Asia/Ashgabat" {
 		t.Fatalf("sha = %v", got)
 	}
-	if found := matchTimezones(zones, "asia/sh"); len(found) == 0 || found[0] != "Asia/Shanghai" {
+	if found := timezone.Match(zones, "asia/sh"); len(found) == 0 || found[0] != "Asia/Shanghai" {
 		t.Fatalf("asia/sh = %v", found)
 	}
-	if found := matchTimezones(zones, "shangai"); len(found) != 1 || found[0] != "Asia/Shanghai" {
+	if found := timezone.Match(zones, "shangai"); len(found) != 1 || found[0] != "Asia/Shanghai" {
 		t.Fatalf("missing letter = %v", found)
 	}
-	if found := matchTimezones(zones, "zzz"); len(found) != 0 {
+	if found := timezone.Match(zones, "zzz"); len(found) != 0 {
 		t.Fatalf("unmatched = %v", found)
 	}
 }
@@ -222,7 +223,7 @@ func TestAskTimezoneKeepsListWhenSearchMisses(t *testing.T) {
 func TestAskTimezoneEnterUsesZoneTypedInCalendar(t *testing.T) {
 	t.Setenv("TERM", "dumb")
 	t.Setenv("NO_COLOR", "1")
-	zones := make([]string, timezonePageSize+1)
+	zones := make([]string, timezone.PageSize+1)
 	zones[0] = "America/Los_Angeles"
 	for index := 1; index < len(zones); index++ {
 		zones[index] = "Zone/Item" + strings.Repeat("x", index)
@@ -256,7 +257,7 @@ func TestAskTimezoneEnterUsesZoneTypedInCalendar(t *testing.T) {
 func TestAskTimezonePagesAndEnterStillUsesSystemZone(t *testing.T) {
 	t.Setenv("TERM", "dumb")
 	t.Setenv("NO_COLOR", "1")
-	zones := make([]string, timezonePageSize+1)
+	zones := make([]string, timezone.PageSize+1)
 	zones[0] = "America/Los_Angeles"
 	for index := 1; index < len(zones); index++ {
 		zones[index] = "Zone/Item" + strings.Repeat("x", index)
@@ -275,7 +276,7 @@ func TestAskTimezonePagesAndEnterStillUsesSystemZone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(text), "第 2/") || !strings.Contains(string(text), zones[timezonePageSize]) {
+	if !strings.Contains(string(text), "第 2/") || !strings.Contains(string(text), zones[timezone.PageSize]) {
 		t.Fatalf("second page was not shown: %s", text)
 	}
 }
