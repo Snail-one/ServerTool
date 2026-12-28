@@ -199,23 +199,69 @@ func sslMoreChoice(v *ui.UI, cronInstalled bool) (string, error) {
 	} else if email == "" {
 		email = "未设置"
 	}
+	certProxy := certificateProxyField()
+	renewEnabled, renewExists, renewErr := ssl.RenewalStatus()
+	renewSchedule, renewScheduleErr := ssl.RenewalSchedule()
+	renewCard := renewalBaseField(renewEnabled, renewExists)
 	renewHint := "任务读取失败"
-	if enabled, exists, err := ssl.RenewalStatus(); err == nil {
-		renewHint = sslRenewalField(enabled, exists).Value + " · " + renewalTime() + " · 证书代理" + certificateProxyField().Value
+	if renewErr != nil {
+		renewCard.Value = "检测失败"
+		renewCard.Detail = renewErr.Error()
+	} else {
+		renewHint = renewCard.Value + " · " + renewalTime() + " · 证书代理：" + certProxy.Value
 	}
+	renewPlan := ui.CardField{Label: "续签计划", Value: "读取失败"}
+	if renewScheduleErr != nil {
+		renewPlan.Detail = renewScheduleErr.Error()
+	} else {
+		renewPlan.Value = schedulePlanLabel(renewSchedule)
+	}
+	certProxyCard := certProxy
+	if certProxyCard.Detail == "" {
+		certProxyCard.Detail = "仅用于证书申请、续签和 DNS API 验证"
+	} else {
+		certProxyCard.Detail = "仅用于证书申请、续签和 DNS API 验证 · " + certProxyCard.Detail
+	}
+
+	updateSchedule, updateScheduleErr := ssl.AutoUpdateSchedule()
 	updateHint := "acme.sh · " + sslAutoUpdateField().Value
-	if schedule, err := ssl.AutoUpdateSchedule(); err == nil {
-		updateHint += " · " + schedule.String()
+	if updateScheduleErr == nil {
+		updateHint += " · " + updateSchedule.String()
 	}
+	updateCard := autoUpdateStatusField()
+	updatePlan := ui.CardField{Label: "更新计划", Value: "读取失败"}
+	if updateScheduleErr != nil {
+		updatePlan.Detail = updateScheduleErr.Error()
+	} else {
+		updatePlan.Value = schedulePlanLabel(updateSchedule)
+	}
+
 	cron, cronHint := "安装 cron", "自动续签和程序更新需要此服务"
+	cronCard := sslCronField(false)
+	cronCard.Detail = "启用自动续签或自动更新前需要安装"
 	if cronInstalled {
 		cron, cronHint = "查看定时任务", cronHealth()
+		cronCard = sslCronField(true)
 	}
 	groups := []common.MenuGroup{
 		{Title: "程序与账户", Items: []string{program, "默认账户邮箱"}, Hints: []string{source, email}},
 		{Title: "定时任务", Items: []string{"自动续签配置", "自动更新配置", cron}, Hints: []string{renewHint, updateHint, cronHint}},
 	}
-	index, err := common.PickGroupsPage(v, groups, func() { ui.StartPage("Nginx", "SSL 证书管理", "更多配置") })
+	index, err := common.PickGroupsPage(v, groups, func() {
+		ui.StartPage("Nginx", "SSL 证书管理", "更多配置")
+		ui.PrintInfoCard("证书与任务状态",
+			sslAcmeField(),
+			ui.CardField{Label: "默认账户邮箱", Value: email},
+			renewCard,
+			renewPlan,
+			certProxyCard,
+			updateCard,
+			updatePlan,
+			updateProxyField(),
+			cronCard,
+		)
+		fmt.Println()
+	})
 	if err != nil {
 		return "", err
 	}
@@ -243,28 +289,61 @@ func showCertificateJobs() error {
 	return nil
 }
 
-func sslRenewalField(renewalEnabled, cronExists bool) ui.CardField {
-	renewal := "未启用"
+func renewalBaseField(renewalEnabled, cronExists bool) ui.CardField {
+	renewal := "未开启"
 	renewalDetail := ssl.CronPath
 	switch {
 	case renewalEnabled:
-		renewal = "已配置"
-		renewalDetail = ssl.CronPath + " · " + renewalTime() + " · 所有 acme.sh 证书"
+		renewal = "已开启"
+		renewalDetail = ssl.CronPath + " · 所有 acme.sh 证书"
 	case cronExists:
+		renewal = "已关闭"
 		renewalDetail = ssl.CronPath + " · 已停用或配置异常"
 	}
 	runs, err := ssl.RenewalHistory()
 	var last time.Time
-	if err != nil {
-		renewalDetail += " · 记录读取失败：" + err.Error()
-	} else if len(runs) > 0 {
+	if err == nil && len(runs) > 0 {
 		last = time.Unix(runs[0].Time, 0)
-		renewalDetail += " · 上次检查 " + runSummary(runs[0])
 	}
 	if renewalEnabled && overdue(ssl.CronPath, last, 36*time.Hour) {
 		renewal = "超过 36 小时无检查记录"
 	}
 	return ui.CardField{Label: "自动续签", Value: renewal, Detail: renewalDetail}
+}
+
+func renewalLastField() ui.CardField {
+	field := ui.CardField{Label: "上次检查", Value: "暂无记录"}
+	runs, err := ssl.RenewalHistory()
+	if err != nil {
+		field.Value = "读取失败"
+		field.Detail = err.Error()
+		return field
+	}
+	if len(runs) == 0 {
+		return field
+	}
+	run := runs[0]
+	field.Value = time.Unix(run.Time, 0).Format("2006-01-02 15:04")
+	if run.Error != "" {
+		field.Detail = "失败 · " + run.Error
+	} else {
+		field.Detail = "成功"
+	}
+	return field
+}
+
+func sslRenewalField(renewalEnabled, cronExists bool) ui.CardField {
+	field := renewalBaseField(renewalEnabled, cronExists)
+	if renewalEnabled {
+		field.Detail = ssl.CronPath + " · " + renewalTime() + " · 所有 acme.sh 证书"
+	}
+	runs, err := ssl.RenewalHistory()
+	if err != nil {
+		field.Detail += " · 记录读取失败：" + err.Error()
+	} else if len(runs) > 0 {
+		field.Detail += " · 上次检查 " + runSummary(runs[0])
+	}
+	return field
 }
 
 func sslAcmeField() ui.CardField {
@@ -292,7 +371,7 @@ func autoUpdateStatusField() ui.CardField {
 	}
 	switch {
 	case enabled:
-		field.Value = "已配置"
+		field.Value = "已开启"
 		field.Detail = ssl.AcmeUpdateCronPath + " · " + scheduleTimeLabel(schedule)
 	case exists:
 		field.Value = "已关闭"
@@ -1210,7 +1289,12 @@ func autoRenewalSettings(v *ui.UI) error {
 		}
 		choice, err := common.PickGroupsPage(v, groups, func() {
 			ui.StartPage("Nginx", "SSL 证书管理", "更多配置", "自动续签配置")
-			ui.PrintInfoCard("证书续签", sslRenewalField(enabled, exists), sslCronField(cronAvailable()))
+			ui.PrintInfoCard("证书续签",
+				renewalBaseField(enabled, exists),
+				ui.CardField{Label: "续签计划", Value: schedulePlanLabel(schedule)},
+				renewalLastField(),
+				sslCronField(cronAvailable()),
+			)
 			fmt.Println()
 		})
 		if err != nil {

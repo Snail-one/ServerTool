@@ -34,7 +34,7 @@ func TestSSLInfoFieldsShowAcmeAndRenewalStatus(t *testing.T) {
 	if fields[2].Label != "自动更新" || fields[2].Value != "未开启" {
 		t.Fatalf("unexpected auto update field: %+v", fields[2])
 	}
-	if fields[3].Label != "自动续签" || fields[3].Value != "未启用" {
+	if fields[3].Label != "自动续签" || fields[3].Value != "未开启" {
 		t.Fatalf("unexpected renewal field: %+v", fields[3])
 	}
 	if fields[4].Label != "cron" || fields[4].Value != "未安装" || fields[4].Detail != "按 m 进入更多配置安装" {
@@ -49,7 +49,7 @@ func TestSSLInfoFieldsShowAcmeAndRenewalStatus(t *testing.T) {
 	if fields[1].Value != "已安装" || fields[1].Detail == "" {
 		t.Fatalf("unexpected installed acme field: %+v", fields[1])
 	}
-	if fields[3].Value != "已配置" {
+	if fields[3].Value != "已开启" {
 		t.Fatalf("unexpected enabled renewal field: %+v", fields[3])
 	}
 	if fields[4].Value != "已安装" {
@@ -621,13 +621,83 @@ func TestAutoUpdateCardShowsScheduleAndLastUpdate(t *testing.T) {
 	}
 	text := string(data)
 	for _, want := range []string{
-		"执行时间：每周日 04:17",
-		"时区：跟随服务器",
+		"更新计划：每周日 04:17（跟随服务器时区）",
 		"上次更新：",
 		"成功 · v3.2.0",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in card:\n%s", want, text)
+		}
+	}
+}
+
+func TestAutoRenewalCardShowsScheduleAndLastCheck(t *testing.T) {
+	isolateSSLMenu(t)
+	previousRoot := ssl.Root
+	ssl.Root = t.TempDir()
+	t.Cleanup(func() { ssl.Root = previousRoot })
+	if err := ssl.LogRenewal(nil); err != nil {
+		t.Fatal(err)
+	}
+	out, err := os.CreateTemp(t.TempDir(), "menu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdout
+	os.Stdout = out
+	defer func() { os.Stdout = old; out.Close() }()
+	if err := autoRenewalSettings(scriptedUI(t, "q\n")); !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(out.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{
+		"续签计划：每天 03:23（跟随服务器时区）",
+		"上次检查：",
+		"成功",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q in card:\n%s", want, text)
+		}
+	}
+}
+
+func TestSSLMoreChoiceShowsStatusCard(t *testing.T) {
+	isolateSSLMenu(t)
+	previousRoot := ssl.Root
+	ssl.Root = t.TempDir()
+	t.Cleanup(func() { ssl.Root = previousRoot })
+	out, err := os.CreateTemp(t.TempDir(), "menu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdout
+	os.Stdout = out
+	defer func() { os.Stdout = old; out.Close() }()
+	if _, err := sslMoreChoice(scriptedUI(t, "q\n"), true); !errors.Is(err, ui.ErrReturnToMenu) {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(out.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{
+		"证书与任务状态",
+		"默认账户邮箱：",
+		"自动续签：",
+		"续签计划：每天 03:23（跟随服务器时区）",
+		"证书代理：已关闭",
+		"自动更新：",
+		"更新计划：每周日 04:17（跟随服务器时区）",
+		"自动更新代理：跟随现有配置",
+		"cron：已安装",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q in status card:\n%s", want, text)
 		}
 	}
 }

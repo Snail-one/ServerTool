@@ -59,8 +59,7 @@ func autoUpdateSettings(v *ui.UI) error {
 			ui.StartPage("Nginx", "SSL 证书管理", "更多配置", "自动更新配置")
 			ui.PrintInfoCard("acme.sh 程序更新",
 				autoUpdateStatusField(),
-				ui.CardField{Label: "执行时间", Value: scheduleTimeLabel(schedule)},
-				ui.CardField{Label: "时区", Value: schedule.ZoneLabel()},
+				ui.CardField{Label: "更新计划", Value: schedulePlanLabel(schedule)},
 				autoUpdateLastField(),
 				sslCronField(cronAvailable()),
 			)
@@ -115,6 +114,14 @@ func scheduleTimeLabel(schedule ssl.UpdateSchedule) string {
 		label = strings.TrimSuffix(label, " · "+schedule.Zone)
 	}
 	return label
+}
+
+func schedulePlanLabel(schedule ssl.UpdateSchedule) string {
+	zone := "跟随服务器时区"
+	if schedule.Zone != "" {
+		zone = "时区：" + schedule.Zone
+	}
+	return scheduleTimeLabel(schedule) + "（" + zone + "）"
 }
 
 type scheduleMenu string
