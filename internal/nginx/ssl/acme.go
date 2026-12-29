@@ -418,12 +418,16 @@ func IssueWithOptions(options IssueOptions) error {
 	if err != nil {
 		return err
 	}
+	return issueWith(options, selected.Name, prepareWebroot, issuePrepared)
+}
+
+func issueWith(options IssueOptions, server string, prepare func(string) error, run func(string, []string, []string) error) error {
 	domainName := strings.ToLower(strings.TrimSpace(options.Domain))
 	if !common.Domain(strings.TrimPrefix(domainName, "*.")) {
 		return fmt.Errorf("域名无效")
 	}
 	base := strings.TrimPrefix(domainName, "*.")
-	args := []string{"--issue", "--server", selected.Name, "--keylength", "ec-256", "-d", domainName}
+	args := []string{"--issue", "--server", server, "--keylength", "ec-256", "-d", domainName}
 	var env []string
 	switch options.Method {
 	case "http":
@@ -437,7 +441,7 @@ func IssueWithOptions(options IssueOptions) error {
 		if !common.PathOK(root) {
 			return fmt.Errorf("HTTP-01 验证目录无效")
 		}
-		if err := prepareWebroot(root); err != nil {
+		if err := prepare(root); err != nil {
 			return err
 		}
 		args = append(args, "--webroot", root)
@@ -461,7 +465,7 @@ func IssueWithOptions(options IssueOptions) error {
 		return fmt.Errorf("不支持的验证方式")
 	}
 	args = append(args, "--accountemail", options.Email)
-	return issuePrepared(domainName, env, args)
+	return run(domainName, env, args)
 }
 
 // IssueWithProvider requests a certificate from the selected ACME provider

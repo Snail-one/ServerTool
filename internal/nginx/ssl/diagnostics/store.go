@@ -1,11 +1,13 @@
-// Package diagnostics exercises certificate handling without invoking acme.sh,
+// Package diagnostics exercises certificate handling without invoking
 // production hooks, cron, Nginx or the live certificate store.
 package diagnostics
 
 import (
+	"bytes"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
@@ -42,11 +44,14 @@ type Event struct {
 	Result string
 }
 type state struct {
+	Slot      int
 	Cert, Key []byte
 	Status    ssl.Certificate
 	Events    []Event
 }
 type Summary struct {
+	Domain                 string
+	Staging                bool
 	Expiry, Source, Serial string
 	Failures               int
 	Error                  string
@@ -60,10 +65,13 @@ func (s Store) read() (state, error) {
 		return state{}, err
 	}
 	var data state
-	if json.Unmarshal(raw, &data) != nil || data.Status.Domain != Domain || len(data.Cert) == 0 {
+	if json.Unmarshal(raw, &data) != nil || data.Slot < 0 || data.Slot > 2 || (data.Slot == 0 && data.Status.Domain != Domain && len(data.Cert) > 0) {
 		return state{}, errors.New("测试记录损坏，请清理测试数据后重试")
 	}
-	if err := common.ValidateCertData(Domain, data.Cert, data.Key); err != nil {
+	if len(data.Cert) == 0 && data.Slot == 0 {
+		return data, nil
+	}
+	if err := common.ValidateCertData(data.Status.Domain, data.Cert, data.Key); err != nil {
 		return state{}, fmt.Errorf("测试证书无效：%w", err)
 	}
 	return data, nil
@@ -72,7 +80,7 @@ func (s Store) read() (state, error) {
 func (s Store) Summary() (Summary, error) {
 	data, err := s.read()
 	if err != nil || len(data.Cert) == 0 {
-		return Summary{}, err
+		return Summary{Events: data.Events}, err
 	}
 	pair, err := tls.X509KeyPair(data.Cert, data.Key)
 	if err != nil {
@@ -84,7 +92,7 @@ func (s Store) Summary() (Summary, error) {
 	}
 	meta := data.Status
 	return Summary{
-		Source: meta.Source, Expiry: common.ExpiryLabel(leaf.NotAfter, time.Now()),
+		Domain: meta.Domain, Staging: data.Slot != 0, Source: meta.Source, Expiry: common.ExpiryLabel(leaf.NotAfter, time.Now()),
 		Serial: leaf.SerialNumber.Text(16), Failures: meta.Failures, Error: meta.LastError,
 		CheckedAt: meta.CheckedAt, RenewedAt: meta.RenewedAt, Events: data.Events,
 	}, nil
@@ -106,7 +114,13 @@ func (s Store) locked(fn func() error) error {
 }
 
 func (s Store) Clear() error {
-	return s.locked(func() error { return errors.Join(s.clearDeployment(), storage.RemoveRegularFile(s.path())) })
+	return s.locked(func() error {
+		var err error
+		if s.dir == Directory {
+			err = errors.Join(ssl.ClearStaging(1), ssl.ClearStaging(2))
+		}
+		return errors.Join(err, s.clearDeployment(), storage.RemoveRegularFile(s.path()))
+	})
 }
 
 func (s Store) Run(action Action) (string, error) {
@@ -116,9 +130,12 @@ func (s Store) Run(action Action) (string, error) {
 		if err != nil {
 			return err
 		}
+		if data.Slot != 0 && action != Reload {
+			return errors.New("请使用官方测试续签")
+		}
 		now := time.Now()
 		if len(data.Cert) == 0 && action != Generate && action != Issue {
-			return errors.New("请先生成本地测试证书或模拟申请")
+			return errors.New("请先使用选项 1 或 2 申请测试证书")
 		}
 		switch action {
 		case Generate, Issue, Expiring, Renew:
@@ -162,16 +179,86 @@ func (s Store) Run(action Action) (string, error) {
 		default:
 			return errors.New("未知测试操作")
 		}
-		data.Events = append([]Event{{Time: now.Unix(), Result: result}}, data.Events...)
-		data.Events = data.Events[:min(30, len(data.Events))]
-		raw, err := json.Marshal(data)
-		if err != nil {
-			return err
-		}
-		return storage.AtomicWriteFile(s.path(), raw, storage.AtomicWriteOptions{Mode: 0600, ForceMode: true})
+		return s.save(data, result)
 	})
 	if err != nil {
 		return "", err
 	}
 	return result, nil
+}
+
+func (s Store) save(data state, result string) error {
+	data.Events = append([]Event{{Time: time.Now().Unix(), Result: result}}, data.Events...)
+	data.Events = data.Events[:min(30, len(data.Events))]
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return err
+	}
+	return storage.AtomicWriteFile(s.path(), raw, storage.AtomicWriteOptions{Mode: 0600, ForceMode: true})
+}
+
+func (s Store) Staging(o ssl.IssueOptions, renew bool) error {
+	return s.staging(o, renew, ssl.StagingPair, ssl.ClearStaging)
+}
+
+func (s Store) staging(o ssl.IssueOptions, renew bool, request func(ssl.IssueOptions, int, bool) ([]byte, []byte, error), clear func(int) error) error {
+	return s.locked(func() error {
+		data, err := s.read()
+		if err != nil {
+			return err
+		}
+		old := data.Slot
+		slot := 1
+		if old == 1 {
+			slot = 2
+		}
+		action := "官方测试申请"
+		if renew {
+			if old == 0 || data.Status.Domain != o.Domain || data.Status.Source != o.Method {
+				return errors.New("请先申请官方测试证书，或重新确认当前证书")
+			}
+			slot = old
+			action = "官方测试续签"
+		}
+		cert, key, err := request(o, slot, renew)
+		if err == nil {
+			err = common.ValidateCertData(o.Domain, cert, key)
+		}
+		if err == nil && renew {
+			previous, _ := pem.Decode(data.Cert)
+			current, _ := pem.Decode(cert)
+			if previous == nil || current == nil || bytes.Equal(previous.Bytes, current.Bytes) {
+				err = errors.New("续签未换发新证书")
+			}
+		}
+		result := o.Domain + " · " + action
+		if renew {
+			var failure error
+			if err != nil {
+				failure = errors.New("测试续签失败")
+			}
+			data.Status.RecordRenewal(time.Now().Unix(), err == nil, nil, failure)
+		}
+		if err != nil {
+			var cleanup error
+			if !renew {
+				cleanup = clear(slot)
+			}
+			return errors.Join(err, cleanup, s.save(data, result+"失败"))
+		}
+		if !renew {
+			data.Status = ssl.Certificate{Domain: o.Domain, Source: o.Method}
+		}
+		data.Slot, data.Cert, data.Key = slot, cert, key
+		if err := s.save(data, result+"成功"); err != nil {
+			if !renew {
+				return errors.Join(err, clear(slot))
+			}
+			return err
+		}
+		if !renew && old != 0 {
+			return clear(old)
+		}
+		return nil
+	})
 }

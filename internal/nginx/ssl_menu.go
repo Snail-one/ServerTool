@@ -95,7 +95,7 @@ func sslManagement(v *ui.UI) error {
 			ui.MenuShortcutHint("i", "导入已有证书", "从已有证书链和私钥导入统一证书库")
 			fmt.Println()
 			ui.MenuSection("设置与维护")
-			ui.MenuShortcutHint("t", "测试与诊断", "独立测试证书、模拟续签、TLS 重载与代理检测")
+			ui.MenuShortcutHint("t", "测试与诊断", "官方测试申请与续签、TLS 重载与健康检查")
 			ui.MenuShortcutHint("m", "更多配置", "账户、定时任务、续签维护与代理")
 			ui.MenuExit("0/q", "返回")
 		}
@@ -732,137 +732,14 @@ func issueCertificate(v *ui.UI) error {
 			}
 			return err
 		}
-		ui.StartPage("Nginx", "SSL 证书管理", "申请 acme.sh 证书", "填写证书信息")
-		fields := []ui.CardField{
-			{Label: "证书提供商", Value: provider.Label},
-		}
-		if method == 1 {
-			fields = append(fields,
-				ui.CardField{Label: "验证方式", Value: "DNS API"},
-				ui.CardField{Label: "DNS 提供商", Value: dnsProvider.Label},
-				ui.CardField{Label: "acme.sh 插件", Value: dnsProvider.Script},
-			)
-		} else {
-			fields = append(fields, ui.CardField{Label: "验证方式", Value: "HTTP-01"})
-		}
-		ui.PrintInfoCard("申请信息", fields...)
-		fmt.Println()
-		domainName, email := "", defaultEmail
-		dnsValues := map[string]string{}
-		var steps []ui.PromptStep
-		steps = append(steps, ui.PromptStep{Run: func() error {
-			f := common.Form{V: v}
-			label := "域名（需有匹配的 HTTP 站点）"
-			if method == 1 {
-				label = "域名（如 *.example.com，将同时申请 example.com）"
-			}
-			domainName = strings.ToLower(strings.TrimSpace(f.Ask(label, domainName)))
-			if f.Err != nil {
-				return f.Err
-			}
-			if method == 0 && strings.HasPrefix(domainName, "*.") {
-				return fmt.Errorf("泛域名请使用 DNS API 验证")
-			}
-			if !common.Domain(strings.TrimPrefix(domainName, "*.")) {
-				return fmt.Errorf("域名无效")
-			}
-			return nil
-		}})
-		if method == 1 {
-			for _, field := range dnsProvider.Fields {
-				field := field
-				steps = append(steps, ui.PromptStep{Run: func() error {
-					label := field.Label
-					if field.Hint != "" {
-						label += "（" + field.Hint + "）"
-					}
-					if field.Secret {
-						value, err := v.AskSecret(label + "：")
-						if err != nil {
-							return err
-						}
-						value = strings.TrimSpace(value)
-						if value == "0" {
-							return ui.ErrReturnToMenu
-						}
-						if ui.IsReturnChoice(value) {
-							return ui.ErrCancelAction
-						}
-						if err := field.Validate(value); err != nil {
-							return err
-						}
-						dnsValues[field.Env] = value
-						return nil
-					}
-					if field.Optional {
-						label += "（可留空）"
-					}
-					f := common.Form{V: v}
-					value := strings.TrimSpace(f.Ask(label, dnsValues[field.Env]))
-					if f.Err != nil {
-						return f.Err
-					}
-					if err := field.Validate(value); err != nil {
-						return err
-					}
-					dnsValues[field.Env] = value
-					return nil
-				}})
-			}
-		}
-		steps = append(steps,
-			ui.PromptStep{Run: func() error {
-				f := common.Form{V: v}
-				label := provider.Label + " 账户邮箱"
-				if defaultEmail != "" {
-					label += "（留空使用默认邮箱）"
-				}
-				email = strings.TrimSpace(f.Ask(label, email))
-				if f.Err != nil {
-					return f.Err
-				}
-				if email == "" {
-					return fmt.Errorf("请填写账户邮箱，或先在 SSL 证书管理中设置默认邮箱")
-				}
-				if !ssl.ValidEmail(email) {
-					return fmt.Errorf("邮箱无效")
-				}
-				return nil
-			}},
-			ui.PromptStep{Run: func() error {
-				names := domainName
-				if base, ok := strings.CutPrefix(domainName, "*."); ok {
-					names += " 和 " + base
-				}
-				return common.Confirm(v, "同意 "+provider.Label+" 服务条款并为 "+names+" 签发证书？")
-			}},
-		)
-		err = common.RunSteps(steps...)
+		options, err := certificateForm(v, provider, method, dnsProvider, defaultEmail, false)
 		if errors.Is(err, ui.ErrReturnToMenu) {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		verify := "http"
-		if method == 1 {
-			verify = "dns"
-		}
-		options := ssl.IssueOptions{
-			Domain:   domainName,
-			Method:   verify,
-			Email:    email,
-			Provider: provider.Name,
-		}
-		if method == 1 {
-			options.DNSProvider = dnsProvider.Script
-			options.DNSValues = dnsValues
-		} else {
-			options.Webroot, err = prepareHTTP01(v, domainName)
-			if err != nil {
-				return err
-			}
-		}
+		domainName := options.Domain
 		if err := nginxsystem.IssueCertificate(options); err != nil {
 			return err
 		}
@@ -1364,4 +1241,154 @@ func toggleRenewal(v *ui.UI) error {
 	}
 	fmt.Println("已配置自动续签，"+renewalTime()+" 检查所有 acme.sh 证书，cron", cronHealth())
 	return nil
+}
+
+func certificateForm(v *ui.UI, provider ssl.Provider, method int, dnsProvider ssl.DNSProvider, defaultEmail string, staging bool) (ssl.IssueOptions, error) {
+	title := "申请 acme.sh 证书"
+	if staging {
+		title = "官方测试申请"
+	}
+	ui.StartPage("Nginx", "SSL 证书管理", title, "填写证书信息")
+	fields := []ui.CardField{
+		{Label: "证书提供商", Value: provider.Label},
+	}
+	if method == 1 {
+		fields = append(fields,
+			ui.CardField{Label: "验证方式", Value: "DNS API"},
+			ui.CardField{Label: "DNS 提供商", Value: dnsProvider.Label},
+			ui.CardField{Label: "acme.sh 插件", Value: dnsProvider.Script},
+		)
+	} else {
+		fields = append(fields, ui.CardField{Label: "验证方式", Value: "HTTP-01"})
+	}
+	ui.PrintInfoCard("申请信息", fields...)
+	fmt.Println()
+	domainName, email := "", defaultEmail
+	dnsValues := map[string]string{}
+	var steps []ui.PromptStep
+	steps = append(steps, ui.PromptStep{Run: func() error {
+		f := common.Form{V: v}
+		label := "域名（需有匹配的 HTTP 站点）"
+		if method == 1 {
+			label = "域名（如 *.example.com，将同时申请 example.com）"
+		}
+		domainName = strings.ToLower(strings.TrimSpace(f.Ask(label, domainName)))
+		if f.Err != nil {
+			return f.Err
+		}
+		if method == 0 && strings.HasPrefix(domainName, "*.") {
+			return fmt.Errorf("泛域名请使用 DNS API 验证")
+		}
+		if !common.Domain(strings.TrimPrefix(domainName, "*.")) {
+			return fmt.Errorf("域名无效")
+		}
+		return nil
+	}})
+	if method == 1 {
+		for _, field := range dnsProvider.Fields {
+			field := field
+			steps = append(steps, ui.PromptStep{Run: func() error {
+				label := field.Label
+				if field.Hint != "" {
+					label += "（" + field.Hint + "）"
+				}
+				if field.Secret {
+					value, err := v.AskSecret(label + "：")
+					if err != nil {
+						return err
+					}
+					value = strings.TrimSpace(value)
+					if value == "0" {
+						return ui.ErrReturnToMenu
+					}
+					if ui.IsReturnChoice(value) {
+						return ui.ErrCancelAction
+					}
+					if err := field.Validate(value); err != nil {
+						return err
+					}
+					dnsValues[field.Env] = value
+					return nil
+				}
+				if field.Optional {
+					label += "（可留空）"
+				}
+				f := common.Form{V: v}
+				value := strings.TrimSpace(f.Ask(label, dnsValues[field.Env]))
+				if f.Err != nil {
+					return f.Err
+				}
+				if err := field.Validate(value); err != nil {
+					return err
+				}
+				dnsValues[field.Env] = value
+				return nil
+			}})
+		}
+	}
+	steps = append(steps,
+		ui.PromptStep{Run: func() error {
+			f := common.Form{V: v}
+			label := provider.Label + " 账户邮箱"
+			if defaultEmail != "" {
+				label += "（留空使用默认邮箱）"
+			}
+			email = strings.TrimSpace(f.Ask(label, email))
+			if f.Err != nil {
+				return f.Err
+			}
+			if email == "" {
+				return fmt.Errorf("请填写账户邮箱，或先在 SSL 证书管理中设置默认邮箱")
+			}
+			if !ssl.ValidEmail(email) {
+				return fmt.Errorf("邮箱无效")
+			}
+			return nil
+		}},
+		ui.PromptStep{Run: func() error {
+			names := domainName
+			if base, ok := strings.CutPrefix(domainName, "*."); ok {
+				names += " 和 " + base
+			}
+			if staging {
+				effect := "将通过已有 HTTP-01 入口提供验证文件"
+				if method == 1 {
+					effect = "将通过 DNS API 增删 TXT 记录，测试目录可能保存 DNS 凭据供续签"
+				}
+				return common.Confirm(v, effect+"。同意 Let's Encrypt 服务条款并为 "+names+" 申请浏览器不信任的测试证书？成功后替换当前测试证书。")
+			}
+			return common.Confirm(v, "同意 "+provider.Label+" 服务条款并为 "+names+" 签发证书？")
+		}},
+	)
+	err := common.RunSteps(steps...)
+	if err != nil {
+		return ssl.IssueOptions{}, err
+	}
+	verify := "http"
+	if method == 1 {
+		verify = "dns"
+	}
+	options := ssl.IssueOptions{
+		Domain:   domainName,
+		Method:   verify,
+		Email:    email,
+		Provider: provider.Name,
+	}
+	if method == 1 {
+		options.DNSProvider = dnsProvider.Script
+		options.DNSValues = dnsValues
+	} else if staging {
+		for _, target := range http01Targets(v, domainName, false) {
+			if len(target.Edits) == 0 && target.Webroot == ssl.AcmeWebroot {
+				return options, nil
+			}
+		}
+		return ssl.IssueOptions{}, fmt.Errorf("未找到已配置的 HTTP-01 验证入口，请先配置站点或改用 DNS 验证")
+	} else {
+		options.Webroot, err = prepareHTTP01(v, domainName)
+		if err != nil {
+			return ssl.IssueOptions{}, err
+		}
+	}
+	return options, nil
 }

@@ -395,3 +395,6 @@ func (m manager) applyPendingErrors(names []string) (map[string]error, error) {
 	}
 	return failures, result
 }
+
+// WithACMEWorker serializes diagnostics with renewals and program updates.
+func WithACMEWorker(fn func() error) error { return withCertificateLock(fn) }

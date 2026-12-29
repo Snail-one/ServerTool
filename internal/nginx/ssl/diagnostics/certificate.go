@@ -11,6 +11,7 @@ import (
 	"errors"
 	"net"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"snail_tool/internal/storage"
@@ -127,6 +128,9 @@ func (s Store) clearDeployment() error {
 }
 
 func handshake(config *tls.Config, expected *x509.Certificate) error {
+	if len(expected.DNSNames) == 0 {
+		return errors.New("测试证书缺少域名")
+	}
 	left, right := net.Pipe()
 	defer left.Close()
 	defer right.Close()
@@ -135,7 +139,7 @@ func handshake(config *tls.Config, expected *x509.Certificate) error {
 	right.SetDeadline(deadline)
 	roots := x509.NewCertPool()
 	roots.AddCert(expected)
-	client := tls.Client(left, &tls.Config{ServerName: Domain, RootCAs: roots})
+	client := tls.Client(left, &tls.Config{ServerName: strings.Replace(expected.DNSNames[0], "*.", "snail-check.", 1), RootCAs: roots})
 	done := make(chan error, 1)
 	go func() {
 		err := tls.Server(right, config).Handshake()

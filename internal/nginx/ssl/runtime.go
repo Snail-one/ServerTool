@@ -24,6 +24,10 @@ func StateDir() string { return filepath.Join(AcmeHome, "state") }
 // Keep executable plugins and their parent under administrator control. Only
 // the account state and the HTTP challenge directory belong to the worker.
 func prepareWorker() (*storage.FileOwner, error) {
+	return prepareWorkerAt(StateDir())
+}
+
+func prepareWorkerAt(dir string) (*storage.FileOwner, error) {
 	if err := os.MkdirAll(AcmeHome, 0755); err != nil {
 		return nil, err
 	}
@@ -34,7 +38,7 @@ func prepareWorker() (*storage.FileOwner, error) {
 	if !info.IsDir() || int(info.Sys().(*syscall.Stat_t).Uid) != os.Geteuid() || (os.Geteuid() == 0 && info.Mode().Perm()&0022 != 0) {
 		return nil, fmt.Errorf("acme.sh 安装目录权限不安全")
 	}
-	if err := storage.EnsurePrivateDir(StateDir()); err != nil {
+	if err := storage.EnsurePrivateDir(dir); err != nil {
 		return nil, err
 	}
 	if os.Geteuid() != 0 {
@@ -59,16 +63,20 @@ func prepareWorker() (*storage.FileOwner, error) {
 	if err = os.Chmod(AcmeHome, 0755); err != nil {
 		return nil, err
 	}
-	return &storage.FileOwner{UID: uid, GID: gid}, os.Chown(StateDir(), uid, gid)
+	return &storage.FileOwner{UID: uid, GID: gid}, os.Chown(dir, uid, gid)
 }
 
 func prepareWebroot(root string) error {
-	if root != AcmeWebroot {
-		return fmt.Errorf("仅允许使用托管的 HTTP-01 目录")
-	}
 	owner, err := prepareWorker()
 	if err != nil {
 		return err
+	}
+	return prepareChallengeDir(root, owner)
+}
+
+func prepareChallengeDir(root string, owner *storage.FileOwner) error {
+	if root != AcmeWebroot {
+		return fmt.Errorf("仅允许使用托管的 HTTP-01 目录")
 	}
 	for _, dir := range []string{root, filepath.Join(root, ".well-known"), filepath.Join(root, ".well-known", "acme-challenge")} {
 		if e := os.Mkdir(dir, 0755); e != nil && !os.IsExist(e) {
@@ -95,26 +103,40 @@ func prepareWebroot(root string) error {
 }
 
 func RunAcme(env []string, args ...string) error {
+	return runAcmeAt(StateDir(), env, args...)
+}
+
+func runAcmeAt(dir string, env []string, args ...string) error {
 	bin, err := AcmeBinary()
 	if err != nil {
 		return err
 	}
-	owner, err := prepareWorker()
+	owner, err := prepareWorkerAt(dir)
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(bin, append([]string{"--home", AcmeHome, "--config-home", StateDir()}, args...)...)
-	cmd.Dir = StateDir()
+	base := []string{"--home", AcmeHome, "--config-home", dir}
+	if dir != StateDir() {
+		base = append(base, "--cert-home", dir)
+		if len(args) == 0 || args[0] != "--issue" {
+			base = append(base, "--server", CertificateProbeURL)
+		}
+	}
+	cmd := exec.Command(bin, append(base, args...)...)
+	cmd.Dir = dir
 	cmd.Env = os.Environ()
+	if dir != StateDir() {
+		cmd.Env = []string{"HOME=" + dir, "PATH=" + os.Getenv("PATH")}
+	}
 	if owner != nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(owner.UID), Gid: uint32(owner.GID), Groups: []uint32{}}}
-		cmd.Env = []string{"HOME=" + StateDir(), "USER=" + AcmeUser, "LOGNAME=" + AcmeUser, "PATH=/usr/local/bin:/usr/bin:/bin"}
+		cmd.Env = []string{"HOME=" + dir, "USER=" + AcmeUser, "LOGNAME=" + AcmeUser, "PATH=/usr/local/bin:/usr/bin:/bin"}
 	}
 	cmd.Env = append(cmd.Env, env...)
 	// DNS plugins run inside --issue and --cron. Never pass proxy credentials
 	// to the local --install-cert step or through command line arguments.
 	route := UpdateProxy{Direct: true}
-	if len(args) > 0 && (args[0] == "--issue" || args[0] == "--cron") {
+	if len(args) > 0 && (args[0] == "--issue" || args[0] == "--cron" || args[0] == "--renew") {
 		address, err := CertificateProxy()
 		if err != nil {
 			return fmt.Errorf("读取证书代理失败：%w", err)
@@ -155,11 +177,15 @@ func readWorkerFile(path string) ([]byte, error) {
 }
 
 func StagedPair(name string) ([]byte, []byte, error) {
-	cert, err := readWorkerFile(stagePath(name, ".cer"))
+	return readPair(stagePath(name, ".cer"), stagePath(name, ".key"))
+}
+
+func readPair(certPath, keyPath string) ([]byte, []byte, error) {
+	cert, err := readWorkerFile(certPath)
 	if err != nil {
 		return nil, nil, err
 	}
-	key, err := readWorkerFile(stagePath(name, ".key"))
+	key, err := readWorkerFile(keyPath)
 	if err != nil {
 		return nil, nil, err
 	}

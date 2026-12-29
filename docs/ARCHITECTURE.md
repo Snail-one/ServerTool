@@ -34,7 +34,7 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 | `internal/configuration` | `bash/`、`completion/`、`vim/`、`tmux/`、`proxy/` 配置目标用户环境；`markerupgrade/` 批量升级旧配置标记 |
 | `internal/tools` | `commands/` 常用命令行工具；`unattended/` APT 自动更新；`swap/`、`ups/` 分别管理 Swap、NUT；`startupinfo/` 展示启动信息 |
 | `internal/container` | 运行时检测；`docker/`、`podman/` 包含安装、卸载、容器列表、Compose 和资源清理；`compose/update/` 为两者共用的 Compose 命令封装；`docker/dockerconfig/` 管理服务代理、客户端代理和日志轮转 |
-| `internal/nginx` | `system/` 管理系统 Nginx、站点、证书部署和事务回滚；`container/` 管理容器 Nginx 和 Compose；`ssl/` 管理统一证书库、acme.sh 和续签，`ssl/diagnostics/` 管理独立的本地测试证书和 TLS 模拟重载；`config/` 提供原生 Nginx 词法/语法解析、语法树查询和指令级局部修改；`common/` 提供共用站点识别、配置来源判断、编辑操作、表单和公共配置管理；`templates/` 嵌入反代站点模板与默认参数 |
+| `internal/nginx` | `system/` 管理系统 Nginx、站点、证书部署和事务回滚；`container/` 管理容器 Nginx 和 Compose；`ssl/` 管理统一证书库、acme.sh 和续签，`ssl/diagnostics/` 管理独立的 Staging 测试证书和 TLS 模拟重载；`config/` 提供原生 Nginx 词法/语法解析、语法树查询和指令级局部修改；`common/` 提供共用站点识别、配置来源判断、编辑操作、表单和公共配置管理；`templates/` 嵌入反代站点模板与默认参数 |
 | `internal/network` | 网络管理菜单；`wireguard/` 管理 WireGuard 工具、接口配置、对端、运行状态和快速配置；`tcpdump/`、`tshark/` 管理抓包工具，`vnstat/` 管理 vnStat，`nettool/` 提供共用的安装、状态与抓包界面 |
 | `internal/cleanup` | 清理菜单；`backups/` 清理备份和旧备份，`softwaredata/` 删除数据目录，`temps/` 清理中断残留 |
 | `internal/development` | 开发环境菜单；`golang/` 管理 Go，`nodejs/` 管理 Node.js，`internal/versionmanager/` 共用版本列表、命令链接、归档校验及解压逻辑，`buildtools/` 管理 C/C++ 编译工具，`assemblytools/` 管理 NASM、GNU Binutils、GDB、交叉工具链和 QEMU 用户态模拟，`vscodeserver/` 彻底删除 VS Code Server |
@@ -194,13 +194,13 @@ ServerTool 是单个 Linux Go 程序（`CGO_ENABLED=0`），交互菜单和命�
 | `/var/lib/snailtool/backups/ups/` | UPS 备份目录；按来源路径创建 `etc/nut/`、`/usr/local/sbin/` 对应子目录，保存 `*.original.json`、历史备份和 `.managed.sha256` |
 | `/var/lib/snailtool/backups/nginx/` | Nginx 备份目录；系统配置按批次首个源文件路径创建子目录（通常为 `etc/nginx/`），保存整批变更的 JSON 快照；容器配置按源路径保存 `*.bak.*` 历史快照 |
 | `/var/lib/snailtool/backups/wireguard/` | WireGuard 备份目录；按来源路径创建 `etc/wireguard/`，保存接口配置历史备份 |
-| `/var/lib/snailtool/cert-diagnostics/` | 目录 0700，文件 0600。原子写入 `state.json`，模拟部署在目录锁内写入并加载 `fullchain.pem` 和 `privkey.pem`，结束后移除副本。测试 CA 私钥只在内存中使用 |
+| `/var/lib/snailtool/cert-diagnostics/` | 目录 0700，文件 0600。原子写入 `state.json`，模拟部署在目录锁内写入并加载 `fullchain.pem` 和 `privkey.pem`，结束后移除副本。测试申请和续签使用独立的 acme.sh 配置 |
 | `/var/lib/snailtool/certs/` | 统一证书库根目录 |
 | `/var/lib/snailtool/certs/<域名>/` | 单个域名的 `fullchain.pem`、`privkey.pem`、`meta.json`、`deployment.json`、`after-install.sh`；泛域名目录名把 `*.` 转为 `_wildcard.`；`meta.json` 记录来源、证书提供商和续签检查时间、确认续签时间、失败标记、连续失败次数及错误摘要 |
 | `/var/lib/snailtool/certs/renewals.json` | 最近 30 次续签检查的完成时间和错误摘要，包含手动执行，权限 0600 |
 | `/var/lib/snailtool/acme-update-proxy.json` | 权限 0600。「更多配置 → 4 → 4」管理自动更新代理、直连模式与源码归档重试。「更多配置 → 3 → 4」独立管理证书代理，`certificate_url` 缺省时关闭，启用时仅为 `--issue` 和 `--cron` 及其 DNS 插件注入 HTTP/HTTPS 代理环境变量 |
 | `/var/lib/snailtool/acme-update.json` | 记录上次自动更新 acme.sh 的时间、方式、版本和失败原因；随 `/var/lib/snailtool/` 整体删除 |
-| `/var/lib/snailtool-acme/` | root 安装的 acme.sh 与插件。独立系统账户 `snail-acme` 管理 `state/` 下的账户、DNS 凭据及待部署文件 |
+| `/var/lib/snailtool-acme/` | root 安装的 acme.sh 与插件。独立系统账户 `snail-acme` 管理 `state/` 下的账户、DNS 凭据及待部署文件。测试申请在 staging-1/ 和 staging-2/ 间轮换，成功后删除旧测试目录 |
 | `/var/lib/snailtool-acme-webroot/` | 系统和容器 Nginx 的 HTTP-01 验证目录，容器内只读挂载为 `/var/lib/nginx/snail-acme` |
 | `/var/lib/snailtool/nginx/` | 容器 Nginx 数据目录，包含 `docker-compose.yml`、站点配置和网站文件 |
 | `/var/lib/snailtool/nginx/conf.d/` | 容器 Nginx 站点配置，挂载到容器 `/etc/nginx/conf.d`；`default.conf` 为默认兜底（首行带模板内容摘要），业务站点配置命名为 `snail-*.conf` |
@@ -304,7 +304,7 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 | Swap | `fallocate`、`mkswap`、`swapon`、`swapoff`、`blkid`、`chattr` | 分配、格式化、启用/停用、识别 Swap；btrfs 上设置 `+C` |
 | UPS（NUT） | 包管理器、`dpkg-query`、`rpm`、`pacman`、`systemctl`、`lsusb`、`upsc` | 安装 NUT、管理 `nut-driver@ups`/`nut-server`/`nut-monitor`、列出 USB 设备、验证 UPS 通信 |
 | 容器管理 | `docker`、`dockerd`、`podman`、`docker compose`/`docker-compose`、`podman compose`/`podman-compose`、`systemctl`、`journalctl`、`gpg`、`dpkg`、`uname`、`runuser`、`groupdel`、`sh` | 容器、镜像、网络、卷、Compose 项目、日志和资源清理；Docker 官方脚本安装通过 `sh` 执行下载脚本；Podman 完全卸载通过 `runuser` 清理用户数据 |
-| 证书测试与诊断 | Go 标准库，无外部命令 | 本地签发、模拟续签和进程内 TLS 握手共用正式功能的证书校验、有效期显示及续签状态更新逻辑。仅代理测试经确认后发起 HTTPS GET，目标为 `acme-staging-v02.api.letsencrypt.org/directory` 或 `api.github.com/repos/acmesh-official/acme.sh`，超时 10 秒，不跟随重定向、不回退直连 |
+| 证书测试与诊断 | acme.sh、Go TLS | 官方测试申请和续签固定使用 Let’s Encrypt Staging，复用正式验证参数和证书管理锁。健康检查可直连目标域名。代理测试经确认后发起 HTTPS GET，目标为 `acme-staging-v02.api.letsencrypt.org/directory` 或 `api.github.com/repos/acmesh-official/acme.sh`，超时 10 秒，不跟随重定向、不回退直连 |
 | Nginx（系统与证书） | `nginx`、`systemctl`、`journalctl`、`tail`、`diff`、`vim`/`vi`/`nano`、`acme.sh`（`/var/lib/snailtool-acme/acme.sh`）、`/bin/sh` | 检测配置路径、测试/加载/查看配置、管理服务、查看日志、生成差异预览、编辑配置、申请/续签证书和执行证书动作 |
 | Nginx（容器） | `docker`、`podman`、对应 Compose 命令、`systemctl`（证书动作）、`diff` | 查询/管理 Nginx 容器、执行容器内 `nginx -t`/`nginx -s reload`、生成配置差异预览、Compose 拉取和启动、重启/删除容器 |
 | WireGuard | `wg`、`wg-quick`、`systemctl`、`ip`、包管理器、`vim`/`vi`/`nano` | 生成密钥、查看接口/对端/握手流量、启停接口、设置自启、编辑配置、安装/卸载 `wireguard-tools` |
@@ -350,7 +350,7 @@ Go 程序通过 PATH 查找以下命令（`/usr/sbin/sshd` 使用固定路径）
 
 | 入口 | 删除/恢复范围 |
 | --- | --- |
-| SSL 证书管理 → t 测试与诊断 → 8 清理测试数据 | 确认后仅移除 `cert-diagnostics/` 内的 `state.json`、`fullchain.pem` 和 `privkey.pem`，保留目录和其他文件，不影响生产证书及代理配置 |
+| SSL 证书管理 → t 测试与诊断 → 7 清理测试数据 | 确认后删除 acme.sh 下的 staging-1/ 和 staging-2/ 两个测试目录，并移除 `cert-diagnostics/` 内的 `state.json`、`fullchain.pem` 和 `privkey.pem`，保留目录和其他文件，不影响生产证书及代理配置 |
 | `snail update` / `scripts/install.sh` | 原子替换安装目录中的程序文件；旧程序被替换，不删除数据目录 |
 | `snail uninstall` / `snail --uninstall` / `scripts/install.sh --uninstall` | 默认只删除程序文件；询问后若输入 `y`，先调用 `snail clean-data --yes` 删除整个 `/var/lib/snailtool/`，再删除程序。系统配置和用户配置保持原状 |
 | `snail clean-backups [--yes]` | 直接清理当前数据目录中全部模块备份；`--yes` 跳过确认 |

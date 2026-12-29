@@ -1,10 +1,13 @@
 package nginx
 
 import (
+	"crypto/x509"
 	"encoding/pem"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"snail_tool/internal/nginx/ssl"
+	"strings"
 	"testing"
 	"time"
 )
@@ -39,5 +42,31 @@ func TestOverdueUsesNewerJobOrRunTime(t *testing.T) {
 	}
 	if !overdue(path, time.Time{}, 36*time.Hour) || overdue(path, time.Now(), 36*time.Hour) {
 		t.Fatal("incorrect overdue status")
+	}
+}
+
+func TestStoredChainReportsUntrustedAndInvalidKey(t *testing.T) {
+	server := httptest.NewTLSServer(nil)
+	defer server.Close()
+	leaf := server.Certificate()
+	dir := t.TempDir()
+	c := ssl.Certificate{Domain: leaf.DNSNames[0], Cert: filepath.Join(dir, "cert.pem"), Key: filepath.Join(dir, "key.pem")}
+	der, err := x509.MarshalPKCS8PrivateKey(server.TLS.Certificates[0].PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, block := range map[string]*pem.Block{c.Cert: {Type: "CERTIFICATE", Bytes: leaf.Raw}, c.Key: {Type: "PRIVATE KEY", Bytes: der}} {
+		if err := os.WriteFile(path, pem.EncodeToMemory(block), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := checkStoredChain(c); err == nil || !strings.Contains(err.Error(), "信任链") {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(c.Key, []byte("invalid"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkStoredChain(c); err == nil || strings.Contains(err.Error(), "信任链") {
+		t.Fatal(err)
 	}
 }

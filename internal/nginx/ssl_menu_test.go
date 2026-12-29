@@ -522,7 +522,7 @@ func TestSSLMenuGroupingAndReturn(t *testing.T) {
 	}{
 		{"installed", func(v *ui.UI) error { _, err := sslMoreChoice(v, true); return err }, []string{"程序与账户", "1   安装 acme.sh", "2   默认账户邮箱", "定时任务", "3   自动续签配置", "4   自动更新配置", "5   查看定时任务"}},
 		{"missing", func(v *ui.UI) error { _, err := sslMoreChoice(v, false); return err }, []string{"定时任务", "5   安装 cron"}},
-		{"diagnostics", certificateDiagnostics, []string{"测试证书", "1   生成本地测试证书", "2   模拟证书申请", "3   模拟证书即将过期", "续签与部署", "4   模拟证书续签成功", "5   模拟证书续签失败", "6   测试证书部署与重载", "网络与维护", "7   测试代理连通性", "8   清理测试数据", "9   查看测试记录"}},
+		{"diagnostics", certificateDiagnostics, []string{"Let's Encrypt Staging", "1   官方测试申请（HTTP 验证）", "2   官方测试申请（DNS 验证）", "3   官方测试续签", "4   测试证书部署与重载", "5   测试代理连通性", "6   证书健康检查", "7   清理测试数据", "8   查看测试记录"}},
 		{"renewals", autoRenewalSettings, []string{"续签计划", "1   开启自动续签", "2   设置检查时间", "3   选择时区", "网络设置", "4   证书代理配置", "手动操作", "5   立即检查续签", "6   续签检查记录"}},
 		{"updates", autoUpdateSettings, []string{"更新计划", "1   开启自动更新", "2   设置执行时间", "3   选择时区", "网络设置", "4   自动更新代理配置", "手动操作", "5   立即检查并更新"}},
 		{"proxy", autoUpdateProxySettings, []string{"连接方式", "1   跟随现有配置", "2   设置专用代理", "3   仅直连", "源码归档重试", "4   禁止直连重试"}},

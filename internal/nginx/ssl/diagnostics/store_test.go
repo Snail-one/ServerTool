@@ -2,10 +2,15 @@ package diagnostics
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"snail_tool/internal/nginx/ssl"
 )
 
 func TestScenarios(t *testing.T) {
@@ -103,5 +108,49 @@ func TestRejectUnsafeStore(t *testing.T) {
 	}
 	if err := store.Clear(); err == nil {
 		t.Fatal("cleaned symlink state")
+	}
+}
+
+func TestStagingRotation(t *testing.T) {
+	s := Store{dir: t.TempDir()}
+	o := ssl.IssueOptions{Domain: Domain, Method: "dns"}
+	var slots, removed []int
+	fail := true
+	request := func(_ ssl.IssueOptions, slot int, renew bool) ([]byte, []byte, error) {
+		slots = append(slots, slot)
+		if fail {
+			return nil, nil, errors.New("secret")
+		}
+		return issue(time.Now(), time.Hour, false)
+	}
+	run := func(renew bool) Summary {
+		err := s.staging(o, renew, request, func(i int) error { removed = append(removed, i); return nil })
+		if fail != (err != nil) {
+			t.Fatal(err)
+		}
+		summary, err := s.Summary()
+		if err != nil || strings.Contains(summary.Events[0].Result, "secret") {
+			t.Fatal(summary, err)
+		}
+		return summary
+	}
+	run(false)
+	fail = false
+	first := run(false)
+	fail = true
+	if run(false).Serial != first.Serial || run(true).Failures != 1 {
+		t.Fatal("lost active certificate")
+	}
+	fail = false
+	next := run(true)
+	if next.Serial == first.Serial || next.Failures != 0 || !next.Staging {
+		t.Fatal(next)
+	}
+	run(false)
+	if _, err := s.Run(Reload); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(slots, []int{1, 1, 2, 1, 1, 2}) || !slices.Equal(removed, []int{1, 2, 1}) {
+		t.Fatal(slots, removed)
 	}
 }
