@@ -160,12 +160,17 @@ func (session Session) editSourceRuleDetails(view *ui.UI, draft string, index in
 		rule := rules[index]
 		session.sourceRulePage(fmt.Sprintf("规则 %d", index+1), rule)
 		ui.MenuSection("规则操作")
-		ui.MenuOptionHint("1", "编辑规则", "修改来源、目标、端口和动作")
-		ui.MenuOptionHint("2", "删除规则", "仅从当前草稿移除该规则")
-		options := map[string]string{"1": "edit", "2": "delete"}
+		ui.MenuOptionHint("1", "完整编辑规则", "包括动作、网卡和来源端口")
+		ui.MenuOption("2", "修改 IP 版本")
+		ui.MenuOption("3", "修改来源地址")
+		ui.MenuOption("4", "修改目标地址")
+		ui.MenuOption("5", "修改目标端口")
+		ui.MenuOption("6", "修改协议")
+		ui.MenuOptionHint("7", "删除规则", "仅从当前草稿移除该规则")
+		options := map[string]string{"1": "edit", "2": "family", "3": "source", "4": "dest", "5": "ports", "6": "protocol", "7": "delete"}
 		if rule.Kind == "port" && session.migrate != nil {
-			ui.MenuOptionHint("3", "旧规则转入基础端口", "将端口加入公网和内网列表，再移除此规则")
-			options["3"] = "migrate"
+			ui.MenuOptionHint("8", "旧规则转入基础端口", "将端口加入公网和内网列表，再移除此规则")
+			options["8"] = "migrate"
 		}
 		ui.MenuExit("0/q", "返回规则配置")
 		action, err := ui.AskChoice(view, "请选择", "", options)
@@ -189,9 +194,18 @@ func (session Session) editSourceRuleDetails(view *ui.UI, draft string, index in
 				ui.PrintInfoCard("转换已加入草稿", ui.CardField{Label: "生效方式", Value: "统一保存后按基础端口及来源分流匹配，仍受其他手写规则约束"})
 			case "delete":
 				updated, err = ReplaceManagedRulesIn(draft, session.deleteAllowRuleDraft(rules, index), session.block)
-			case "edit":
+			default:
+				var candidate Rule
+				if action == "edit" {
+					candidate, err = session.AskAllowRule(view, rule)
+				} else {
+					candidate, err = session.askRuleField(view, rule, action)
+				}
+				if err != nil {
+					return err
+				}
 				var next []Rule
-				next, err = session.ChangeAllowRuleDraft(view, rules, rule.ID)
+				next, err = session.applyRuleDraft(rules, rule, candidate)
 				if err == nil && !reflect.DeepEqual(rules, next) {
 					updated, err = ReplaceManagedRulesIn(draft, next, session.block)
 				}
@@ -200,7 +214,7 @@ func (session Session) editSourceRuleDetails(view *ui.UI, draft string, index in
 		})
 		if updated != "" {
 			draft = updated
-			if action != "edit" {
+			if action == "delete" || action == "migrate" {
 				return draft, nil
 			}
 		}

@@ -183,7 +183,7 @@ func TestDeleteByIDStaysInDraftUntilSaved(t *testing.T) {
 	env := testenv.New(t)
 	rules := []rulespkg.Rule{{ID: "aaaaaaaa", Kind: "port", Ports: "443", Protocol: "tcp"}}
 	version := env.RuleConfig(t, rules)
-	if err := env.AccessPolicy().Run(testenv.Input(t, "5\naaaaaaaa\n2\n\nq\nq\ny\n")); !errors.Is(err, ui.ErrReturnToMenu) {
+	if err := env.AccessPolicy().Run(testenv.Input(t, "5\naaaaaaaa\n7\n\nq\nq\ny\n")); !errors.Is(err, ui.ErrReturnToMenu) {
 		t.Fatal(err)
 	}
 	if storage.ReadFileString(env.ConfigPath) != string(version.Content) {
@@ -332,11 +332,50 @@ func TestDualStackSourceRuleIsSavedMovedQueriedAndDeletedAsOneID(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(matches, []rulespkg.Rule{target}) {
 		t.Fatalf("query split dual-stack rule: %v %v", matches, err)
 	}
-	if err := env.AccessPolicy().Run(testenv.Input(t, "5\n"+target.ID+"\n2\n\nq\ns\n\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
+	if err := env.AccessPolicy().Run(testenv.Input(t, "5\n"+target.ID+"\n7\n\nq\ns\n\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
 		t.Fatal(err)
 	}
 	remaining, err := rulespkg.ManagedRules(storage.ReadFileString(env.ConfigPath))
 	if err != nil || !reflect.DeepEqual(remaining, []rulespkg.Rule{other}) {
 		t.Fatalf("deletion left part of the dual-stack rule or removed another rule: %v %v", remaining, err)
+	}
+}
+
+func TestRuleDetailsEditIndividualFields(t *testing.T) {
+	initial := rulespkg.Rule{ID: "6d01f740", Kind: "rule", Family: "ipv4", Source: "172.16.0.0/12", Dest: "192.168.31.108", Ports: "443, 52013", Protocol: "tcp"}
+	for _, tc := range []struct {
+		name, input string
+		change      func(*rulespkg.Rule)
+	}{
+		{"source", "3\n10.1.2.3/8\n", func(r *rulespkg.Rule) { r.Source = "10.0.0.0/8" }},
+		{"destination", "4\n192.168.31.109\n", func(r *rulespkg.Rule) { r.Dest = "192.168.31.109" }},
+		{"ports", "5\n8443,80\n", func(r *rulespkg.Rule) { r.Ports = "80, 8443" }},
+		{"protocol", "6\n2\n", func(r *rulespkg.Rule) { r.Protocol = "udp" }},
+		{"dual", "2\n3\n2001:db8::1\n2001:db8::2\n", func(r *rulespkg.Rule) {
+			r.Family, r.SourceIPv6, r.DestIPv6 = "both", "2001:db8::1", "2001:db8::2"
+		}},
+		{"ipv6", "2\n2\n2001:db8::1\n2001:db8::2\n", func(r *rulespkg.Rule) {
+			r.Family, r.Source, r.Dest = "ipv6", "2001:db8::1", "2001:db8::2"
+		}},
+		{"cancel-family-then-edit", "2\n2\n2001:db8::1\nq\n6\n3\n", func(r *rulespkg.Rule) { r.Protocol = "both" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := testenv.New(t)
+			version := env.RuleConfig(t, []rulespkg.Rule{initial})
+			view := testenv.Input(t, "5\n1\n"+tc.input+"\nq\nq\ns\n")
+			draft, err := env.AccessPolicy().EditPolicyDraft(view, string(version.Content), false, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := initial
+			tc.change(&want)
+			got, err := rulespkg.ManagedRules(draft)
+			if err != nil || !reflect.DeepEqual(got, []rulespkg.Rule{want}) {
+				t.Fatalf("got %+v, want %+v, err=%v", got, want, err)
+			}
+			if storage.ReadFileString(env.ConfigPath) != string(version.Content) {
+				t.Fatal("editing a field wrote the configuration")
+			}
+		})
 	}
 }

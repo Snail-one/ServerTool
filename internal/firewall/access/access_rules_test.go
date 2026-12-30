@@ -170,7 +170,7 @@ func TestMigrationIsVisibleAndOnlySavedWithTheParentDraft(t *testing.T) {
 	version := env.RuleConfig(t, rules)
 	calls := env.AcceptRuleCommands(t)
 	output := testenv.CaptureOutput(t, func() {
-		if err := env.AccessPolicy().Run(testenv.Input(t, "5\n1\n3\n\nq\np\n\ns\n\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
+		if err := env.AccessPolicy().Run(testenv.Input(t, "5\n1\n8\n\nq\np\n\ns\n\nq\n")); !errors.Is(err, ui.ErrReturnToMenu) {
 			t.Fatal(err)
 		}
 	})

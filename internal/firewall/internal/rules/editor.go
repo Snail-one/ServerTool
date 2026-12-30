@@ -114,7 +114,7 @@ func askOptionalAddress(view *ui.UI, current, family, role string, required bool
 		if ui.IsReturnChoice(value) {
 			return "", ui.ErrReturnToMenu
 		}
-		if value == "-" {
+		if value == "-" && !required {
 			return "", nil
 		}
 		if value == "" {
@@ -381,7 +381,11 @@ func (session Session) askMatchSource(view *ui.UI, current, rule Rule, second bo
 		}
 	}
 	session.sourceRulePage(title, rule)
-	ui.PrintField("说明", "回车跳过表示不限制来源。输入 - 清除")
+	if second {
+		ui.PrintField("说明", "双栈规则需要同时填写 IPv4 和 IPv6 来源地址")
+	} else {
+		ui.PrintField("说明", "留空且无原值时不限制来源。输入 - 清除来源限制")
+	}
 	ui.MenuExit("0/q", "返回上一步")
 	return askOptionalAddress(view, fallback, family, "来源", second)
 }
@@ -397,9 +401,16 @@ func (session Session) askMatchDest(view *ui.UI, current, rule Rule, second bool
 		title = "填写 IPv6 目标地址"
 		family = "ipv6"
 		fallback = current.DestIPv6
+		if fallback == "" && current.Dest != "" && !configuration.SourcePrefix(current.Dest).Addr().Is4() {
+			fallback = current.Dest
+		}
 	}
 	session.sourceRulePage(title, rule)
-	ui.PrintField("说明", "回车跳过表示不限制目标。输入 - 清除")
+	if second {
+		ui.PrintField("说明", "双栈规则需要同时填写 IPv4 和 IPv6 目标地址")
+	} else {
+		ui.PrintField("说明", "留空且无原值时不限制目标。输入 - 清除目标限制")
+	}
 	ui.MenuExit("0/q", "返回上一步")
 	return askOptionalAddress(view, fallback, family, "", second)
 }
@@ -466,6 +477,10 @@ func (session Session) ChangeAllowRuleDraft(view *ui.UI, rules []Rule, id string
 	if err != nil {
 		return nil, err
 	}
+	return session.applyRuleDraft(rules, current, draft)
+}
+
+func (session Session) applyRuleDraft(rules []Rule, current, draft Rule) ([]Rule, error) {
 	if draft == current {
 		log.Info("规则未变化")
 		return rules, nil
@@ -488,7 +503,7 @@ func (session Session) ChangeAllowRuleDraft(view *ui.UI, rules []Rule, id string
 		)
 	}
 	updated := append([]Rule(nil), rules...)
-	if id == "" {
+	if current.Kind == "" {
 		if draft.Verdict == "drop" {
 			updated = append([]Rule{draft}, updated...)
 		} else {
@@ -496,7 +511,7 @@ func (session Session) ChangeAllowRuleDraft(view *ui.UI, rules []Rule, id string
 		}
 	} else {
 		for i := range updated {
-			if updated[i].ID == id {
+			if updated[i].ID == current.ID {
 				updated[i] = draft
 			}
 		}
